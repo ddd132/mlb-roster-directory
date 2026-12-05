@@ -7,6 +7,7 @@ import { clubInPlayoffs, clubPlayerStats, gameId, leagueBatchGoal } from "./leag
 import { canField, positionFit } from "./fielding.js";
 import { positionNotes } from "./lineup.js";
 import { playerWar, warEnvironment, warText } from "./war.js";
+import { seasonReview } from "./season-review.js";
 import { eventName, halfEvents, inningSelect, playersView } from "./season-view.js";
 import { canStart } from "./pitching-roles.js";
 import { button, decimal, halfName, html, labelFor, names, panel, pct, positionName, shortDate, table } from "./view.js";
@@ -186,7 +187,7 @@ export function leagueDashboard(save, pool, plan, page, weeks, week, stats) {
     + '<div class="buttons season-controls">' + controls
     + button("調整陣容", "view", { data: 'data-view="lineup"', disabled: page.running })
     + (regularRemaining && !page.running ? '<p class="meta">本次推進 ' + regularRemaining + ' 場</p>' : '') + '</div>' + shortPlay
-    + '<div class="stack">' + replay + '<div class="league-week-bar">' + picker + nav + '</div>' + body
+    + '<div class="stack">' + seasonReview(save) + replay + '<div class="league-week-bar">' + picker + nav + '</div>' + body
     + (league.post ? panel("季後賽對戰", postseasonView(save, pool, plan)) : "")
     + (league.months.length ? panel("月底報表", league.months.map(row => button(row.month + ' · ' + row.wins + '–' + row.losses,
       "league-month-report", { cls: "btn-small", data: "data-month=" + row.month })).join(" ")) : "")
@@ -240,7 +241,7 @@ function leagueSummary(save, pool, plan, forecast) {
   const arms = award("awardPitch", row => row.O >= 330, row => row.SO - row.ER * 2.5 + row.O * 0.12,
     row => [row.GS ?? "—", innings(row.O), format(row.ER * 27 / row.O), row.SO, row.W]);
   const comparison = forecast?.table.find(row => row.id === 0);
-  return panel("162 場總結", '<p>' + recordText(own) + '</p>' + teamTotals(clubPlayerStats(save))
+  return panel("例行賽統計與獎項", '<p>' + recordText(own) + '</p>' + teamTotals(clubPlayerStats(save))
     + '<h3>全隊整季 WAR</h3>' + table(["球員", "PA", "IP", "野手 WAR", "投手 WAR", "總 WAR"], contribution, "全隊整季 WAR")
     + '<p class="meta">WAR 以 FanGraphs 公式用本局模擬數據估算。</p><h3>模擬 MVP 候選</h3>'
     + table(["球員", "球隊", "PA", "HR", "RBI", "OPS"], batting, "模擬 MVP 候選")

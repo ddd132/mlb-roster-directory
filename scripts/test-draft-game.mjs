@@ -9,6 +9,8 @@ import { canField, withFielding } from "../docs/draft/fielding.js";
 import { withRatings } from "../docs/draft/rating.js";
 import { replaceRunner, simulateGame, timingRuns } from "../docs/draft/game.js";
 import { countAfterCall, makePool, matchup, pitchTransitions, shrink } from "../docs/draft/model.js";
+import { seasonReviewData } from "../docs/draft/season-review.js";
+import { seasonView } from "../docs/draft/season-view.js";
 
 const read = path => readFileSync(new URL(path, import.meta.url));
 const snapshot = JSON.parse(read("../docs/data/rosters.json"));
@@ -133,6 +135,11 @@ assert.equal(save.phase, "complete");
 assert.ok(save.rosters.flat().every(id => save.totals[id]));
 assert.ok(automatic > 0 && forced > 0 && injuries > 0 && homers > 0);
 for (const record of save.records) assert.equal(record.w + record.l, 162);
+const review = seasonReviewData(save);
+assert.equal(review.reference, "對手");
+assert.equal(review.metrics["R/G"].benchmark, save.records[1].r / 162);
+assert.ok(Object.values(review.metrics).every(row => Number.isFinite(row.value) && Number.isFinite(row.benchmark)));
+assert.match(seasonView(save, pool, schedule, { month: "all" }), /球季總結/);
 
 for (const scheduled of schedule.slice(81)) {
   const { game, usage } = simulateGame(persisted, pool, scheduled);

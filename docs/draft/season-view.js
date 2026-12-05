@@ -6,6 +6,7 @@ import { canField } from "./fielding.js";
 import { playerWar, warEnvironment, warText } from "./war.js";
 import { OUTCOMES } from "./game.js";
 import { PITCH_NAMES, PITCH_RESULTS } from "./model.js";
+import { seasonReview } from "./season-review.js";
 import { button, decimal, halfName, html, labelFor, names, panel, pct, playerAbility, positionDisplay,
   positionName, scoreLine, shortDate, sideName, table } from "./view.js";
 
@@ -73,6 +74,7 @@ export function seasonView(save, pool, schedule, state) {
   return scoreboard(save, title, save.records.map(r => r.w + "–" + r.l), ["勝–敗", "勝–敗"],
     used + " / 162 場", '<progress id="season-progress" max="162" value="' + used + '" aria-label="球季進度"></progress><p class="score-note" id="season-status">' + plan + "</p>")
     + '<div class="buttons season-controls">' + controls + (used && !state.running ? playReport(used) : "") + "</div>"
+    + seasonReview(save)
     + '<div class="cols cols-equal"><div class="stack">'
     + panel("累計勝場", '<div class="legends"><span>' + sideName(save, 0) + "</span><span>" + sideName(save, 1)
       + '</span></div><canvas class="chart" id="wins-chart" aria-label="兩隊每場累計勝場折線圖" role="img"></canvas>')
