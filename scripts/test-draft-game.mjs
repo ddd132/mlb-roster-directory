@@ -5,13 +5,15 @@ import { gunzipSync } from "node:zlib";
 import { keyPlays, seasonAnalysis } from "../docs/draft/analysis.js";
 import { advanceSeason, boxScore } from "../docs/draft/box-score.js";
 import { draftLimits, draftRound, makeSchedule, matchText, newSave, pickRound, validateLineup } from "../docs/draft/draft.js";
+import { canField } from "../docs/draft/fielding.js";
+import { withClassicReserves } from "../docs/draft/lineup.js";
 import { replaceRunner, simulateGame, timingRuns } from "../docs/draft/game.js";
 import { countAfterCall, makePool, matchup, pitchTransitions, shrink } from "../docs/draft/model.js";
 
 const read = path => readFileSync(new URL(path, import.meta.url));
 const snapshot = JSON.parse(read("../docs/data/rosters.json"));
 const archive = JSON.parse(gunzipSync(read("../docs/data/draft-stats.json.gz")));
-const pool = makePool(snapshot, archive);
+const pool = withClassicReserves(makePool(snapshot, archive));
 const seed = "2026-TEST";
 let save = newSave(pool, "測試隊", seed, 2026);
 
@@ -83,8 +85,9 @@ for (const scheduled of schedule) {
   assert.deepEqual(boxScore(game).box, game.box);
   assert.ok(game.events.at(-1).final);
   for (const side of [0, 1]) {
-    const batting = save.rosters[side].map(id => game.box[id].bat);
-    const pitching = save.rosters[1 - side].map(id => game.box[id].pitch);
+    const batting = game.teams[side].hitters.map(id => game.box[id].bat);
+    const pitching = game.teams[1 - side].pitching.map(({ id }) => game.box[id].pitch);
+    assert.ok(game.teams[side].fielded.every(({ id, position }) => canField(pool.players[id], position)));
     const events = game.events.filter(event => event.side === side);
     const bat = key => batting.reduce((sum, stat) => sum + stat[key], 0);
     const pitch = key => pitching.reduce((sum, stat) => sum + stat[key], 0);
@@ -123,7 +126,7 @@ for (const scheduled of schedule) {
   if (scheduled.number > 81) digests.set(scheduled.number, digest(game));
 }
 assert.equal(save.phase, "complete");
-assert.equal(Object.keys(save.totals).length, 80);
+assert.ok(save.rosters.flat().every(id => save.totals[id]));
 assert.ok(automatic > 0 && forced > 0 && injuries > 0 && homers > 0);
 for (const record of save.records) assert.equal(record.w + record.l, 162);
 

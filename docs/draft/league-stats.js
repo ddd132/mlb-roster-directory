@@ -1,4 +1,5 @@
-import { BAT_KEYS, PITCH_KEYS, compareStatistic, rates, statisticValue } from "./box-score.js";
+import { playerWar } from "./war.js";
+import { BAT_KEYS, BAT_WAR_KEYS, PITCH_KEYS, PITCH_WAR_KEYS, compareStatistic, rates, statisticValue } from "./box-score.js";
 
 const original = {
   bat: ["PA", "AB", "H", "2B", "3B", "HR", "RBI", "BB", "HBP", "SF"],
@@ -6,7 +7,7 @@ const original = {
 };
 const pitchDetails = ["H", "BB", "R"];
 const withPitchDetails = { bat: original.bat, pitch: [...original.pitch, ...pitchDetails] };
-const full = { bat: BAT_KEYS, pitch: PITCH_KEYS };
+const full = { bat: [...BAT_KEYS, ...BAT_WAR_KEYS], pitch: [...PITCH_KEYS, ...PITCH_WAR_KEYS] };
 const battingTitles = ["AVG", "OBP", "SLG"];
 const rateStats = { bat: [...battingTitles, "OPS"], pitch: ["ERA", "WHIP", "RA9"] };
 
@@ -40,7 +41,7 @@ export function prepareLeagueStats(league) {
   }
 }
 
-export function leaguePlayerRanks(league, plan, type, metric) {
+export function leaguePlayerRanks(league, plan, type, metric, env) {
   const batting = type === "bat";
   const sampleKey = batting ? "PA" : "O";
   const rate = isRateStat(type, metric);
@@ -57,6 +58,10 @@ export function leaguePlayerRanks(league, plan, type, metric) {
       const player = plan.pool.players[id] ?? { id, name: "球員 #" + id };
       const detail = legacyPitchDetails ? record?.pitching?.[id] : null;
       const line = totals[id] ? rates({ ...detail, ...totals[id] }, type) : null;
+      if (env && line) {
+        const report = { bat: record.bat?.[id], pitch: record.awardPitch?.[id], field: env.clubs.get(team.id)?.field[id] };
+        line.WAR = playerWar(report, player, env, team.id)[type];
+      }
       return { team, player, line, value: statisticValue(line, metric), sample: line?.[sampleKey] ?? 0, games, minimum };
     });
   });

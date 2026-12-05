@@ -3,7 +3,8 @@ import { LEAGUE_VERSION, standings } from "./expansion.js";
 import { leagueLeadersView } from "./league-leaders.js";
 import { ROUNDS, postseasonGames } from "./league-playoffs.js";
 import { clubInPlayoffs, clubPlayerStats, gameId, leagueBatchGoal } from "./league-progress.js";
-import { wobaCounts } from "./minor-talent.js";
+import { canField, positionFit } from "./fielding.js";
+import { playerWar, warEnvironment, warText } from "./war.js";
 import { eventName, halfEvents, inningSelect, playersView } from "./season-view.js";
 import { canStart } from "./pitching-roles.js";
 import { button, decimal, halfName, html, labelFor, names, panel, pct, positionName, shortDate, table } from "./view.js";
@@ -30,16 +31,19 @@ function manualLineup(save, pool, plan, hand) {
   const lineup = data.platoon?.[hand] ?? data.lineup;
   const ids = save.rosters[0];
   const choose = (selected, candidate, attributes, emptyLabel = "") => '<select ' + attributes + '>'
-    + (selected == null ? '<option value="" selected>' + emptyLabel + '</option>' : '')
+    + (emptyLabel ? '<option value=""' + (selected == null ? " selected" : "") + '>' + emptyLabel + '</option>' : '')
     + [...candidate].sort((a, b) => pool.players[a].name.localeCompare(pool.players[b].name)).map(id =>
     '<option value="' + id + '"' + (id === selected ? ' selected' : '') + '>' + labelFor(pool, id) + '</option>').join("") + '</select>';
   const starters = ids.filter(id => canStart(pool.players[id]));
   const bullpen = ids.filter(id => pool.players[id].roles.includes("pitching") && !rotation.includes(id));
   const columns = lineup.map((row, i) => '<div class="lineup-row"><label>' + (i + 1) + " 棒 · " + positionName(row.position) + '</label>'
-    + choose(row.id, ids, 'data-league-slot="' + i + '" data-hand="' + hand + '" aria-label="第 ' + (i + 1) + ' 棒"')
+    + choose(row.id, ids.filter(id => canField(pool.players[id], row.position)),
+      'data-league-slot="' + i + '" data-hand="' + hand + '" aria-label="第 ' + (i + 1) + ' 棒 ' + positionName(row.position) + '"',
+      "由替補遞補")
     + '<div class="lineup-moves">' + button("上移", "league-order", { cls: "btn-small", data: 'data-hand="' + hand + '" data-index=' + i + ' data-step=-1', disabled: i === 0 })
     + button("下移", "league-order", { cls: "btn-small", data: 'data-hand="' + hand + '" data-index=' + i + ' data-step=1', disabled: i === 8 })
-    + '</div></div>').join("");
+    + '</div>' + (positionFit(pool.players[row.id], row.position) === "corner-to-center"
+      ? '<small class="meta row-note">角落外野轉中外野，範圍下修</small>' : '') + '</div>').join("");
   const form = '<label>打序對位<select id="league-lineup-hand"><option value="right"' + (hand === "right" ? ' selected' : '')
     + '>對右投</option><option value="left"' + (hand === "left" ? ' selected' : '') + '>對左投</option></select></label>';
   const reserve = ids.filter(id => !(save.league?.records[0].opening ?? plan.teams[0].opening).includes(id));
@@ -162,9 +166,9 @@ export function leagueDashboard(save, pool, plan, page, weeks, week, stats) {
       + '</p>' + standingsTable(page.weekRanks ?? ranked, plan)) : weeklyGames(week, plan);
   const calendar = schedule.filter(row => page.month === "all" || row.date.slice(5, 7) === page.month)
     .map(row => save.played[row.number - 1] ?? row);
-  const replay = league.cursor > 0 && league.version !== LEAGUE_VERSION ? panel("新版球季模擬",
-    '<p>接下來的比賽採用新版。要用新版重算先前的比賽，可以沿用 40 人名單及目前陣容另開一局。</p><div class="buttons">'
-    + button("沿用名單重跑球季", "replay-league", { cls: "btn-primary", disabled: page.running }) + '</div>') : '';
+  const replay = (save.played.length === 162 || league.cursor > 0 && league.version !== LEAGUE_VERSION) ? panel("重跑球季",
+    '<p>沿用 40 人名單、目前排陣及原賽程，另存一個新球季並重新模擬。</p><div class="buttons">'
+    + button("用同一陣容再模擬", "replay-season", { cls: "btn-primary", disabled: page.running }) + '</div>') : '';
   return '<section class="scoreboard league-scoreboard"><h1>' + html(save.name) + ' · 擴編聯賽</h1><div class="forecast-metrics">'
     + '<div><span>例行賽戰績</span><strong>' + recordText(own) + '</strong></div>'
     + '<div><span>全聯盟排名</span><strong>' + (ranked.indexOf(own) + 1) + ' / 31</strong></div>'
@@ -206,29 +210,20 @@ export function leagueMonthReport(row, pool, plan) {
     + standingsTable(row.standings, plan)
     + '<h3>開季主力累計</h3>' + table(["球員", "PA", "IP"], (row.opening ?? []).map(([id, pa, outs]) => [labelFor(pool, id), pa, innings(outs)]), "開季主力累計")
     + '<h3>3A 累計消耗</h3>' + table(["球員", "PA", "IP"], row.depth.map(([id, pa, outs]) => [labelFor(pool, id), pa, innings(outs)]), "3A 累計消耗")
-    + '<h3>年輕投手局數上限</h3>' + table(["投手", "已投", "上限"], limits.map(([id, outs, cap]) => [
+    + '<h3>先發投手局數上限</h3>' + table(["投手", "已投", "上限"], limits.map(([id, outs, cap]) => [
       labelFor(pool, id), innings(outs), innings(cap)]), "局數上限進度")
     + (row.catchers?.length ? '<h3>捕手負荷</h3>' + table(["球員", "蹲捕場次", "蹲捕局數", "場次上限"], row.catchers.map(([id, games, outs, cap]) =>
       [labelFor(pool, id), games, innings(outs), cap]), "捕手負荷") : '') + '</div>';
 }
 
-function simulatedWar(stats, forecast) {
-  const { bat, pitch } = stats;
-  const [n, d] = wobaCounts({ hits: bat.H, doubles: bat["2B"], triples: bat["3B"], homeRuns: bat.HR,
-    baseOnBalls: bat.BB, hitByPitch: bat.HBP, atBats: bat.AB, sacFlies: bat.SF });
-  const hitting = (d ? (n / d - 0.315) * bat.PA / 1.2 : 0) + 0.029 * bat.PA + 0.20 * bat.SB - 0.39 * bat.CS;
-  const fielding = Object.entries(stats.field).reduce((sum, [pos, row]) => sum + (forecast?.defense?.[pos] ?? 0) * row.G / 162, 0);
-  const fip = pitch.O ? (13 * pitch.HR + 3 * (pitch.BB + pitch.HBP) - 2 * pitch.SO) * 3 / pitch.O + 3.12 : 4.90;
-  return (hitting + fielding + (4.90 - fip) * pitch.O / 27) / 10;
-}
-
 function leagueSummary(save, pool, plan, forecast) {
   const stats = save.league.records[0], own = stats.regular;
-  const depth = plan.teams[0].ids.filter(id => !stats.opening.includes(id)).map(id => {
+  const env = warEnvironment(save, pool, plan);
+  const contribution = clubPlayerStats(save).rosters[0].map(id => {
     const report = save.totals[id];
-    return [labelFor(pool, id), report?.bat.PA ?? 0, innings(report?.pitch.O ?? 0),
-      report ? simulatedWar(report, pool.players[id].draftRating).toFixed(1) : "0.0"];
-  });
+    return { id, report, war: playerWar(report, pool.players[id], env, 0) };
+  }).sort((a, b) => b.war.total - a.war.total || a.id - b.id).map(({ id, report, war }) =>
+    [labelFor(pool, id), report?.bat.PA ?? 0, innings(report?.pitch.O ?? 0), warText(war.bat), warText(war.pitch), warText(war.total)]);
   const all = Object.entries(save.league.records);
   const award = (key, minimum, sort, values) => all.flatMap(([team, record]) => Object.entries(record[key])
     .filter(([id, row]) => !pool.players[id]?.replacement && minimum(row)).map(([id, row]) => ({ team, id, row })))
@@ -239,8 +234,8 @@ function leagueSummary(save, pool, plan, forecast) {
     row => [row.GS ?? "—", innings(row.O), format(row.ER * 27 / row.O), row.SO, row.W]);
   const comparison = forecast?.table.find(row => row.id === 0);
   return panel("162 場總結", '<p>' + recordText(own) + '</p>' + teamTotals(clubPlayerStats(save))
-    + '<h3>第 27–40 人貢獻</h3>' + table(["球員", "PA", "IP", "估計模擬 WAR"], depth, "深度池整季貢獻")
-    + '<p class="meta">WAR 用本局投打守事件估計替補以上貢獻。</p><h3>模擬 MVP 候選</h3>'
+    + '<h3>全隊整季 WAR</h3>' + table(["球員", "PA", "IP", "野手 WAR", "投手 WAR", "總 WAR"], contribution, "全隊整季 WAR")
+    + '<p class="meta">WAR 以 FanGraphs 公式用本局模擬數據估算。</p><h3>模擬 MVP 候選</h3>'
     + table(["球員", "球隊", "PA", "HR", "RBI", "OPS"], batting, "模擬 MVP 候選")
     + '<h3>模擬賽揚候選</h3>' + table(["球員", "球隊", "先發場次", "IP", "ERA", "K", "W"], arms, "模擬賽揚候選")
     + (comparison ? '<p>1,000 次推演中位數 ' + comparison.median + ' 勝（10%–90% 區間 ' + comparison.low + '–' + comparison.high

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { draftRound, newSave, pickRound, validateLineup } from "../docs/draft/draft.js";
 import { doubleThreshold, GM_QUOTAS } from "../docs/draft/gm.js";
+import { withFielding } from "../docs/draft/fielding.js";
 import { makePool } from "../docs/draft/model.js";
 import { withRatings } from "../docs/draft/rating.js";
 
@@ -10,7 +11,8 @@ const read = path => readFileSync(new URL("../docs/data/" + path, import.meta.ur
 const gzip = name => JSON.parse(gunzipSync(read(name + ".json.gz")));
 const archive = gzip("draft-forecast");
 archive.minor = gzip("draft-expansion");
-const pool = withRatings(makePool(JSON.parse(read("rosters.json")), gzip("draft-stats"), archive.minor), archive);
+const pool = withFielding(withRatings(makePool(JSON.parse(read("rosters.json")), gzip("draft-stats"), archive.minor), archive),
+  gzip("draft-fielding"), archive);
 assert.deepEqual([doubleThreshold(10, 8, 21), doubleThreshold(11, 8, 20), doubleThreshold(11, 9, 20),
   doubleThreshold(21, 5, 10), doubleThreshold(21, 6, 10)], [4.2, 3.5, 3, 2.8, 2.2]);
 
@@ -54,8 +56,8 @@ for (const seed of seeds) {
   const meetsAll = Object.entries(GM_QUOTAS).every(([role, [min, max]]) => totals[role] >= min && totals[role] <= max);
   if (meetsAll) quotaMatches++;
   const config = save.configs[1];
-  validateLineup(config, save.rosters[1]);
-  const ordered = config.lineup.map(row => pool.players[row.id].bats);
+  validateLineup(config, save.rosters[1], pool);
+  const ordered = config.lineup.map(row => pool.players[row.id]?.bats);
   assert.ok(ordered.filter(hand => hand === "R").length <= 6 && ordered.filter(hand => hand === "L").length <= 6);
   const durable = save.rounds.flatMap(round => round.ai).filter(pick => pick.durable && config.rotation.includes(pick.id)).length;
   assert.ok(durable >= 2);

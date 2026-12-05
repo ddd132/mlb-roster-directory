@@ -1,9 +1,12 @@
 import { fetchLiveRoster, fetchSnapshot, readLastRoster, rememberRoster } from "../mlb.js";
 import { loadArchive } from "../history-data.js";
 import { advanceSeason } from "./box-score.js";
-import { automaticLineup, draftRound, makeSchedule, makeSeed, matchText, newSave, pickRound, validateLineup } from "./draft.js";
+import { automaticLineup, draftRound, leagueLineup, makeSchedule, makeSeed, matchText, newSave, pickRound, replaySeason, validateLineup } from "./draft.js";
 import { availableList, depthTable, draftView, home, lineupView, roundReceipt, saveDescription } from "./draft-view.js";
 import { createLeague, LEAGUE_VERSION, startLeague } from "./expansion.js";
+import { canField, withFielding } from "./fielding.js";
+import { withClassicReserves } from "./lineup.js";
+import { warEnvironment } from "./war.js";
 import { FORECAST_VERSION } from "./forecast-talent.js";
 import { forecastView } from "./forecast-view.js";
 import { DEFAULT_LEADER_METRIC, leagueLeaderResults, newLeaderFilters } from "./league-leaders.js";
@@ -23,6 +26,7 @@ const dialog = document.getElementById("game-dialog");
 const dataFile = new URL("../data/draft-stats.json.gz", import.meta.url);
 const forecastFile = new URL("../data/draft-forecast.json.gz", import.meta.url);
 const expansionFile = new URL("../data/draft-expansion.json.gz", import.meta.url);
+const fieldingFile = new URL("../data/draft-fielding.json.gz", import.meta.url);
 const page = {
   view: "home", search: "", position: "", selected: new Set(), round: null, month: "all", analysisSide: 0,
   filters: { team: "all", type: "bat", search: "", sort: DEFAULT_PLAYER_SORT.bat }, leaders: newLeaderFilters(), running: false, pausing: false,
@@ -91,7 +95,7 @@ function selectedLeagueWeek(weeks, key = page.weekKey) {
 
 function leagueStatsView() {
   const report = page.statScope === "regular" ? undefined : page.leagueStats ?? { totals: {}, played: [] };
-  return clubPlayerStats(save, report);
+  return { ...clubPlayerStats(save, report), warEnv: warEnvironment(save, leaguePlan.pool, leaguePlan) };
 }
 
 function statsLabel() {
@@ -180,7 +184,8 @@ function command(type, payload, progress) {
   });
 }
 
-const leagueInput = ({ name, seed, year, rosters, configs, expansion }) => ({ name, seed, year, rosters, configs, expansion });
+const leagueInput = ({ name, seed, simulationSeed, year, rosters, configs, expansion }) =>
+  ({ name, seed, simulationSeed, year, rosters, configs, expansion });
 
 async function ensureWorker() {
   if (worker) return;
@@ -197,8 +202,9 @@ async function loadSource() {
 
 async function loadForecastData() {
   if (!forecastArchive) {
-    const [forecast, minor] = await Promise.all([loadArchive(forecastFile), loadArchive(expansionFile)]);
-    forecastArchive = { ...forecast, minor };
+    const [forecast, minor, fielding] = await Promise.all([loadArchive(forecastFile), loadArchive(expansionFile),
+      loadArchive(fieldingFile).catch(() => null)]);
+    forecastArchive = { ...forecast, minor, fielding };
   }
   return forecastArchive;
 }
@@ -246,7 +252,7 @@ async function ratedPool(source) {
   const model = await loadForecastData();
   const original = makePool(source, archive, model.minor);
   original.key = [VERSION, original.rosterCapturedAt, original.statsCapturedAt, "affiliates"].join("|");
-  return withRatings(original, model);
+  return withFielding(withRatings(original, model), model.fielding, model);
 }
 
 function changedRoster(previous, source) {
@@ -282,6 +288,11 @@ async function prepareSave(selected, data) {
     }
     if (savedPool.key !== selected.poolKey) selected = await writeSave({ ...selected, poolKey: savedPool.key }, { pool: savedPool });
   }
+  const models = await loadForecastData().catch(() => null);
+  if (models) savedPool = withFielding(savedPool, models.fielding, models);
+  if (!selected.expansion) savedPool = withClassicReserves(savedPool);
+  if (selected.configs.length) selected = { ...selected, configs: selected.configs.map((config, side) =>
+    leagueLineup(selected.rosters[side].map(id => savedPool.players[id]), config)) };
   await command("pool", { pool: savedPool });
   pool = savedPool;
   save = selected;
@@ -403,8 +414,8 @@ async function configChange(change) {
     config.closer = plan.closer;
   }
   change(config);
-  validateLineup(config, save.rosters[0], Boolean(leaguePlan));
-  for (const lineup of Object.values(config.platoon ?? {})) validateLineup({ ...config, lineup }, save.rosters[0], Boolean(leaguePlan));
+  validateLineup(config, save.rosters[0], pool);
+  for (const lineup of Object.values(config.platoon ?? {})) validateLineup({ ...config, lineup }, save.rosters[0], pool);
   save = await writeSave({ ...save, configs: save.expansion ? [config] : [config, save.configs[1]] });
   if (leaguePlan) {
     await prepareLeague();
@@ -423,19 +434,17 @@ async function beginSeason() {
     await simulateLeague("week");
     return;
   }
-  save.rosters.forEach((ids, side) => validateLineup(save.configs[side], ids));
+  save.rosters.forEach((ids, side) => validateLineup(save.configs[side], ids, pool));
   save = await writeSave({ ...save, phase: "season" });
   moveTo("season");
 }
 
-async function replayLeague() {
-  if (!save.league || save.league.version === LEAGUE_VERSION) return;
-  const original = save;
-  const replay = { ...newSave(pool, original.name, original.seed, original.year),
-    order: original.order, rounds: original.rounds, rosters: original.rosters, configs: [original.configs[0]],
-    expansion: original.expansion, phase: "lineup", replayOf: original.id };
-  announce("正在準備沿用 40 人名單的新球季…");
-  await prepareSave(await writeSave(replay, { pool }), pool);
+async function replay() {
+  const outdated = save.league?.cursor > 0 && save.league.version !== LEAGUE_VERSION;
+  if (save.played.length < 162 && !outdated) return;
+  const restarted = replaySeason(save, pool);
+  announce("正在用同一份名單與陣容開新球季…");
+  await prepareSave(await writeSave(restarted), pool);
   await beginSeason();
 }
 
@@ -488,8 +497,8 @@ async function simulate(mode) {
   try {
     await ensureWorker();
     while (save.played.length < goal && !page.pausing) {
-      const { seed, year, configs, rosters, usage } = save;
-      const { game, usage: nextUsage } = await command("game", { save: { seed, year, configs, rosters, usage },
+      const { seed, simulationSeed, year, configs, rosters, usage } = save;
+      const { game, usage: nextUsage } = await command("game", { save: { seed, simulationSeed, year, configs, rosters, usage },
         schedule: schedule[save.played.length] });
       const next = advanceSeason(save, game, nextUsage);
       save = await writeSave(next, { game });
@@ -608,7 +617,7 @@ function updateOpeningOptions() {
 function method() {
   const year = activeYear();
   const documentSource = '<div class="source-box">' + (pool ? "鎖定名單 " + html(pool.rosterDate) + " · " : "")
-    + "能力資料 2024–2026 MLB 例行賽 · 模擬規則 " + year + " 年 · 引擎 " + VERSION
+    + "能力資料 2024–2026 MLB 例行賽 · 模擬規則 " + year + " 年 · 引擎 " + LEAGUE_VERSION
     + (save ? " · 種子 " + html(save.seed) : "") + "</div>";
   const examples = save?.played.length ? '<div class="buttons">' + button("看第 " + save.played.length + " 場實際紀錄",
     "report-example", { cls: "btn-primary", data: "data-game=" + save.played.length }) + "</div>" : "";
@@ -616,11 +625,12 @@ function method() {
     + '<li><strong>選秀</strong>　每輪抽一個 MLB 球團。擴編聯賽由你選出 40 人，雙隊對戰採蛇型選秀，第一輪由你先選，之後交替。球員能力以最新季 50%、前一季 30%、再前一季 20% 為基準，並按層級換算小聯盟成績。</li>'
     + '<li><strong>雙隊對戰的電腦總管</strong>　以預估單季 WAR 計算 DPS，乘上位置需求，再加陣容搭配並扣風險。前 24 輪排除預測 FIP 超過 3.10 的一般後援。勝利組按 FIP 3.10 內配置，低於 3.00 的後援獲得 1.4 倍。BPA 差距達 1.5 即不能為補位跳過。GM 評分卡顯示每輪候選人。</li>'
     + '<li><strong>逐球能力</strong>　優先採近三季中有 100 個以上打席或面對打者的最新球季。左右拆分借用球員整體估計。擴編聯賽的小聯盟事件率會依層級換算，小樣本會往初升大聯盟球員的水準收斂。Statcast 球種比例與跑速有值時採實測，缺樣本採估計。</li>'
-    + '<li><strong>逐球</strong>　用打者、投手和聯盟的勝算算對戰，再校準 12 種球數的轉移。每球保存球種、判決與球數。投手三天負荷影響三振、保送與被轟。守備採同守位樣本、整體 OAA 輔助與跨守位估計。</li>'
-    + '<li><strong>賽況</strong>　遊戲以中立球場、模擬風勢、傷病與雨延機率運算。跑壘考量跑速和守位評級，臂力用守位評級近似。投球計時、守備重播、'
+    + '<li><strong>逐球</strong>　用打者、投手和聯盟的勝算算對戰，再校準 12 種球數的轉移。每球保存球種、判決與球數。投手三天負荷影響三振、保送與被轟。守備按同守位 OAA、DRS 與失誤率調整接殺機會，另計外野傳球、雙殺和捕手表現。角落外野轉守中外野時會折減接殺機率。</li>'
+    + '<li><strong>賽況</strong>　遊戲以中立球場、模擬風勢、傷病與雨延機率運算。跑壘考量跑速、出局數與外野傳球。近年先發場次、每場局數和單季負荷會影響換投。投球計時、守備重播、'
     + (year >= 2026 ? "ABS 挑戰、" : "")
     + '犧牲打、盜壘、傷退、再見與延長賽會留下紀錄。重播與 ABS 採簡化的臨界判決模型。</li>'
     + '<li><strong>記分</strong>　每一分的責任投手可追溯。兩隊的投打資料由同一份事件紀錄重算。投球失分以 RA9 顯示。</li>'
+    + '<li><strong>WAR</strong>　以 FanGraphs 的方法結算。野手使用 wOBA、跑壘、守備、守位與替補水準，投手使用含內野高飛球的 FIP，區分先發與後援並按登板時的情境加權。OAA、DRS 和部分跑壘及守備分項依模擬事件估計。</li>'
     + '<li><strong>分析</strong>　每個候選事件前後各用中立對戰續跑 400 次，按勝率變化找出前三個事件。球季分組可查看每一場原始紀錄。</li></ol>'
     + examples + '<p class="meta"><a href="https://baseballsavant.mlb.com/" target="_blank" rel="noopener">Baseball Savant</a> · '
     + '<a href="https://www.mlb.com/glossary/rules" target="_blank" rel="noopener">MLB 規則</a></p></div>');
@@ -701,7 +711,7 @@ const actions = {
   "order-bench": el => configChange(config => swap(config.bench, +el.dataset.index, +el.dataset.index + +el.dataset.step)),
   "auto-lineup": () => configChange(config => Object.assign(config, automaticLineup(save.rosters[0].map(id => pool.players[id])))),
   "start-season": beginSeason,
-  "replay-league": replayLeague,
+  "replay-season": replay,
   simulate: el => simulate(el.dataset.mode),
   pause: () => { page.pausing = true; render(); },
   month: el => {
@@ -753,6 +763,15 @@ const actions = {
 function platoonPlan(config, hand) {
   config.platoon ??= {};
   return config.platoon[hand] ??= structuredClone(config.lineup);
+}
+
+function setLineupPlayer(lineup, index, value) {
+  const slot = lineup[index];
+  const id = value === "" ? null : Number(value);
+  if (id != null && !canField(pool.players[id], slot.position)) throw new Error("此球員沒有這個守位的出賽資格");
+  const other = id == null ? null : lineup.find(row => row !== slot && row.id === id);
+  if (other) other.id = canField(pool.players[slot.id], other.position) ? slot.id : null;
+  slot.id = id;
 }
 
 async function inAction(operation) {
@@ -881,25 +900,17 @@ document.addEventListener("change", ({ target }) => {
     render();
     document.getElementById(target.id)?.focus({ preventScroll: true });
   }
-  if (target.dataset.lineupSlot != null) void inAction(() => configChange(config => {
-    const index = +target.dataset.lineupSlot;
-    const previous = config.lineup.findIndex(row => row.id === +value);
-    if (previous >= 0) config.lineup[previous].id = config.lineup[index].id;
-    config.lineup[index].id = +value;
-  }));
-  if (target.dataset.leagueSlot != null) void inAction(() => configChange(config => {
-    const lineup = platoonPlan(config, target.dataset.hand);
-    const index = +target.dataset.leagueSlot;
-    const previous = lineup.findIndex(row => row.id === +value);
-    if (previous >= 0) lineup[previous].id = lineup[index].id;
-    lineup[index].id = +value;
-  }));
+  if (target.dataset.lineupSlot != null) void inAction(() => configChange(config =>
+    setLineupPlayer(config.lineup, +target.dataset.lineupSlot, value)));
+  if (target.dataset.leagueSlot != null) void inAction(() => configChange(config =>
+    setLineupPlayer(platoonPlan(config, target.dataset.hand), +target.dataset.leagueSlot, value)));
   if (target.dataset.rotation != null) void inAction(() => configChange(config => {
     const index = +target.dataset.rotation;
     const selected = value === "" ? null : Number(value);
     const previous = selected == null ? -1 : config.rotation.indexOf(selected);
     if (previous >= 0) swap(config.rotation, index, previous);
     else config.rotation[index] = selected;
+    if (config.rotation.includes(config.closer)) config.closer = null;
   }));
   if (target.hasAttribute("data-closer")) void inAction(() => configChange(config => { config.closer = value === "" ? null : Number(value); }));
 });

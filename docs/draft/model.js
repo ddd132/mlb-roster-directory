@@ -175,6 +175,7 @@ function estimateDefense(player, archive, years) {
       : familiar ? athletic * 0.65 : cross ? -17 + athletic * 0.45 : position === "C" ? -52 : -36;
     positions[position] = {
       rating, familiar, cross, year,
+      recorded: years.some(year => (archive.models[year].season.fielding[player.id]?.[position]?.games ?? 0) > 0),
       games: sample?.games ?? 0, chances: sample?.chances ?? 0, errors: sample?.errors ?? null,
       errorRate: sample ? clamp(shrink(sample.errors, sample.chances, 0.02), 0.003, 0.12)
         : familiar ? 0.02 : cross ? 0.037 : 0.064,

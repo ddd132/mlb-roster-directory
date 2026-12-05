@@ -2,7 +2,8 @@ import { FORECAST_TRIALS, drawScore, log5, pythagenpat, quantile } from "./forec
 import { BASELINE } from "./forecast-talent.js";
 import { clamp, seeded } from "./model.js";
 import { playoffSeeds } from "./league-playoffs.js";
-import { canStart, reliefOutLimit } from "./pitching-roles.js";
+import { canField, fieldingValue } from "./fielding.js";
+import { canStart, reliefOutLimit, starterWorkload } from "./pitching-roles.js";
 
 const DURABILITY = [[0.05, 0.10, 0.05], [0.12, 0.20, 0.16], [0.25, 0.40, 0.49]];
 const BASE_RUNS = BASELINE.runs * BASELINE.games;
@@ -24,11 +25,10 @@ function projectedTeam(team, pool) {
       const row = weights.get(player.id) ?? { player, pa: 0, offense: 0, outs: 0, against: 0, hitBack: 75, armBack: 4.90 };
       row.pa += pa;
       row.offense += pa * (RUN_PER_PA * score / 100 + (player.draftRating.hitter.baserun ?? 0));
-      const help = reserve.filter(player => player.roles.includes("hitting") && (slot.position === "DH" || player.draftRating.field.includes(slot.position)))
+      const help = reserve.filter(player => canField(player, slot.position))
         .sort((a, b) => b.draftRating.hitter.projection - a.draftRating.hitter.projection)[0];
       if (help) row.hitBack = help.draftRating.hitter.projection;
-      const catcher = slot.position === "C" ? player.draftRating.catcher : 0;
-      defense += share * ((player.draftRating.defense[slot.position] ?? 0) + catcher);
+      defense += share * fieldingValue(player, slot.position);
       weights.set(player.id, row);
     }
   }
@@ -48,7 +48,7 @@ function projectedTeam(team, pool) {
       const outs = BASELINE.outs * share / list.length;
       const arm = player.draftRating.pitcher;
       const value = rotation ? arm.projection : reliefFip(player);
-      const cap = rotation ? arm.inningsCap ?? 660 : Math.min(arm.inningsCap ?? Infinity, reliefOutLimit(player, leverage.has(player.id)));
+      const cap = rotation ? starterWorkload(player).outs : Math.min(arm.inningsCap ?? Infinity, reliefOutLimit(player, leverage.has(player.id)));
       row.outs += outs;
       row.against += Math.min(outs, cap) * value + Math.max(0, outs - cap) * spareArm;
       weights.set(player.id, row);

@@ -49,12 +49,48 @@ export function reliefOutLimit(player, highLeverage = false) {
   return limit;
 }
 
+const workloads = new WeakMap();
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+export function starterWorkload(player) {
+  if (workloads.has(player)) return workloads.get(player);
+  const pitch = player.draftRating?.pitcher;
+  const stats = player.pitching?.stat;
+  const recent = pitch?.seasons?.length ? pitch.seasons : stats ? [
+    { outs: stats.outs, starts: stats.gamesStarted, games: stats.gamesPitched },
+  ] : [];
+  const mlb = recent.filter(row => row.starts >= 8 && row.outs >= 105);
+  const minor = recent.map(season => (season.minor ?? []).reduce((total, row) => ({
+    outs: total.outs + row.outs, starts: total.starts + row.starts, games: total.games + row.games,
+  }), { outs: 0, starts: 0, games: 0 })).filter(row => row.starts >= 8 && row.outs >= 90);
+  const top = Math.max(0, ...mlb.map(row => row.outs));
+  const recentHigh = recent.slice(0, 2).some(row => row.starts >= 29 && row.outs >= 588);
+  const workhorse = recentHigh || mlb.filter(row => row.starts >= 28 && row.outs >= 570).length >= 2;
+  const rows = (mlb.length ? mlb : minor).slice(0, 3);
+  const peak = Math.max(0, ...rows.map(row => row.outs));
+  const perStart = rows.reduce((total, row, index) =>
+    total + (1 / (index + 1)) * row.outs / Math.max(row.starts + Math.max(0, (row.games ?? row.starts) - row.starts) * 0.25, 1), 0)
+    / Math.max(1, rows.reduce((n, _, i) => n + 1 / (i + 1), 0));
+  const role = pitcherUsage(player).role;
+  const growth = mlb.length ? (recent.find(row => row.starts >= 8)?.outs ?? peak) * 0.32 + peak * 0.68 + 33 : peak + 102;
+  const season = workhorse ? clamp(top + 21, 606, 648)
+    : role === "swing" ? clamp(Math.round(growth), 306, 492) : clamp(Math.round(growth), 405, 588);
+  const result = {
+    outs: Math.min(season, pitch?.inningsCap ?? Infinity), workhorse,
+    target: Math.round(clamp(perStart ? 0.68 * perStart + 0.32 * 15.6 : 14.8, 12.5, workhorse ? 19.1 : 17.1)),
+    pitches: pitch?.inningsCap != null ? 81 : workhorse ? 99 : role === "swing" ? 86 : 92,
+    maxPitches: pitch?.inningsCap != null ? 85 : workhorse ? 104 : role === "swing" ? 91 : 97,
+  };
+  workloads.set(player, result);
+  return result;
+}
+
 export function pitchingRoom(player, usage, { starter, high = false, postseason = false }) {
   if (starter && !canStart(player)) return 0;
-  const youngCap = player.draftRating?.pitcher.inningsCap;
+  const ageCap = player.draftRating?.pitcher.inningsCap;
   const outs = usage?.outs ?? 0;
-  if (postseason) return youngCap == null ? Infinity : youngCap - outs;
-  const seasonRoom = (youngCap ?? 750) - outs;
+  if (postseason) return ageCap == null ? Infinity : ageCap - outs;
+  const seasonRoom = (canStart(player) ? starterWorkload(player).outs : ageCap ?? Infinity) - outs;
   if (starter) return seasonRoom;
   const usedInRelief = canStart(player) ? usage?.reliefOuts ?? (usage?.lastStart == null ? outs : 0) : outs;
   return Math.min(seasonRoom, reliefOutLimit(player, high) - usedInRelief);

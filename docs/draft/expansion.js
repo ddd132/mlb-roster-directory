@@ -1,37 +1,22 @@
-import { advanceSeason, rates } from "./box-score.js";
+import { addFieldStats, advanceSeason, rates } from "./box-score.js";
 import { battingValue, leagueLineup, pitchingValue, validateLineup } from "./draft.js";
 import { simulateGame } from "./game.js";
-import { catcherLimits, fieldTeam, leagueStarter, recentLoad, restingReliever } from "./lineup.js";
+import { catcherLimits, fieldTeam, leagueStarter, recentLoad, replacementPlayer, restingReliever } from "./lineup.js";
 import { POSITIONS } from "./model.js";
 import { beginPlayoffs, nextPlayoffRound, playoffMatch, playoffSeeds, ROUNDS } from "./league-playoffs.js";
 import { EXPANSION_TEAM, gameDate, makeLeagueSchedule } from "./league-schedule.js";
 import { leagueStatKeys, prepareLeagueStats } from "./league-stats.js";
 import { calibrateLeaguePlayer } from "./league-talent.js";
+import { canStart, starterWorkload } from "./pitching-roles.js";
 
-export const LEAGUE_VERSION = "1.2.0";
+export const LEAGUE_VERSION = "1.3.0";
 const BASEBALL_SEASON = 162;
 const blankRecord = () => ({ w: 0, l: 0, r: 0, ra: 0, recent: [], streak: 0 });
-const blankClub = () => ({ regular: blankRecord(), post: blankRecord(), usage: {}, pitching: {}, bat: {}, awardPitch: {},
+const blankClub = () => ({ regular: blankRecord(), post: blankRecord(), usage: {}, pitching: {}, bat: {}, awardPitch: {}, field: {},
   opening: [], active: [], startingOuts: 0, bullpenOuts: 0, games: 0 });
 const gamesPlayed = record => record.w + record.l;
 const isPlayer = match => match.home === EXPANSION_TEAM || match.away === EXPANSION_TEAM;
 const preference = player => player.roles.includes("pitching") ? pitchingValue(player) : battingValue(player);
-
-function replacementPlayer(id, position, team, league, index) {
-  const pitching = position === "P";
-  const starter = pitching && index < 5;
-  const report = value => ({ score: value, projection: pitching ? 4.90 : 75, right: pitching ? 5.32 : 75,
-    left: pitching ? 5.32 : 75, sample: 0, conversion: 0, starter, role: starter ? "starter" : "relief",
-    longRelief: starter, initial: 4.2, inningsCap: null });
-  const defense = Object.fromEntries(POSITIONS.map(pos => [pos, { rating: pos === position ? 0 : -25,
-    familiar: pos === position, errorRate: pos === position ? 0.022 : 0.056, source: "替補水準" }]));
-  const profile = { rates: league, ground: 0.44, metrics: [0, 0], splits: {}, ability: 34, sample: 0, stat: null };
-  return { id, team, position, name: "替補" + (pitching ? "投手 " + (index + 1) : position),
-    replacement: true, roles: [pitching ? "pitching" : "hitting"], bats: "R", throws: "R", speed: 26,
-    pitching: profile, hitting: profile, defense, pitchMix: { FF: 49, SI: 10, SL: 20, CH: 13, CU: 8 }, pitchContact: {},
-    draftRating: { pitcher: report(32), hitter: report(35.5), field: [position], risk: 2, catcher: 0,
-      defense: Object.fromEntries(POSITIONS.map(pos => [pos, pos === position ? 0 : -16])) } };
-}
 
 function fillClub(official, affiliates, pool) {
   const ids = official.length <= 40 ? [...official] : [...official]
@@ -56,13 +41,13 @@ function fillClub(official, affiliates, pool) {
 
 function clubConfig(roster, pool, requested, depth, calendar, site) {
   const config = leagueLineup(roster.map(id => pool.players[id]), requested ?? undefined);
-  const manualHands = Object.keys(requested?.platoon ?? {});
+  const manualHands = Object.keys(config.platoon ?? {});
   const plan = { ...config, manualHands, platoon: { right: config.lineup, left: config.lineup, ...config.platoon } };
   const opener = { ...calendar, clubs: [{ ...depth, name: site.name, games: 0 }] };
   const start = leagueStarter(roster, plan, pool, {}, opener, 0);
   const preview = ["R", "L"].map(hand => fieldTeam(roster, plan, pool, {}, opener, 0, start, hand));
   const [right, left] = preview;
-  return { config: { ...plan, platoon: { right: config.platoon?.right ?? right.original, left: config.platoon?.left ?? left.original } }, opening: [...right.active],
+  return { gameConfig: plan, config: { ...plan, platoon: { right: right.original, left: left.original } }, opening: [...right.active],
     openingPitch: [...right.activePitch], starting: start.rotation.filter(id => right.activePitch.has(id)), highLeverage: [...right.high] };
 }
 
@@ -79,7 +64,7 @@ export function createLeague(save, pool) {
     league: options.division.slice(0, 2), division: options.division,
     park: { name: save.name + "主場", runs: options.homePF, hr: options.homePF, hits: 100 + (options.homePF - 100) * 0.65 } },
   ...pool.teams.map(team => ({ id: team.id, name: team.nameZh, nameZh: team.nameZh, shortNameZh: team.shortNameZh,
-    league: team.league, division: team.division, park: pool.parks[team.id] }))];
+    league: team.league, division: team.division, park: { ...pool.parks[team.id], ...pool.warParks?.[save.year]?.[team.id] } }))];
   const teams = {};
   for (const site of sites) {
     const club = pool.teams.find(team => team.id === site.id);
@@ -97,10 +82,10 @@ export function createLeague(save, pool) {
     const promoted = club ? ids.filter(id => !original.includes(id)) : [];
     const outsideLimit = original.filter(id => !ids.includes(id));
     const depth = { opening: [], reservePitch: [], reserveHit: [] };
-    const positions = [...Array(13).fill("P"), ...POSITIONS, "C", "DH", "DH", "DH"];
+    const positions = [...Array(13).fill("P"), ...POSITIONS, "C", "DH", "DH", "DH", ...Array(12).fill("P")];
     for (const [index, position] of positions.entries()) {
       const id = -100_000 - 40 * site.id - index;
-      players[id] = replacementPlayer(id, position, site.id, pool.league, index);
+      players[id] = replacementPlayer(id, position, site.id, pool.league, index, index < 5 || index >= 25 && index < 31);
       (position === "P" ? depth.reservePitch : depth.reserveHit).push(id);
     }
     const ready = clubConfig(ids, gamePool, club ? null : save.configs[0], depth, playerSchedule[0], site);
@@ -120,10 +105,10 @@ export function startLeague(save, plan) {
   const ids = save.rosters[0];
   const config = save.configs[0];
   if (ids.length !== 40 || new Set(ids).size !== 40) throw new Error("請確認擴編隊已選滿 40 位不同球員");
-  validateLineup(config, ids, true);
+  validateLineup(config, ids, plan.pool);
   for (const [hand, lineup] of Object.entries(config.platoon ?? {})) {
     try {
-      validateLineup({ ...config, lineup }, ids, true);
+      validateLineup({ ...config, lineup }, ids, plan.pool);
     } catch (error) {
       throw new Error((hand === "left" ? "對左投打序" : "對右投打序") + "有誤。問題是" + error.message);
     }
@@ -165,8 +150,8 @@ function runMatch(save, plan, league, match, clock) {
     clubs: teams.map((team, side) => ({ name: team.name, games: records[side].games,
       startingOuts: records[side].startingOuts, bullpenOuts: records[side].bullpenOuts,
       opening: records[side].opening, reservePitch: team.reservePitch, reserveHit: team.reserveHit })) };
-  const request = { seed: save.seed + "|league|" + match.home + "|" + match.away + "|" + clock.day, year: save.year,
-    rosters: teams.map(team => team.ids), configs: teams.map(team => team.config), usage: records.map(record => record.usage) };
+  const request = { seed: (save.simulationSeed ?? save.seed) + "|league|" + match.home + "|" + match.away + "|" + clock.day, year: save.year,
+    rosters: teams.map(team => team.ids), configs: teams.map(team => team.gameConfig), usage: records.map(record => record.usage) };
   const { game, usage } = simulateGame(request, plan.pool, info);
   const starters = game.teams.map(team => team.pitching[0].id);
   const previews = records.map((record, side) => rates(record.pitching[starters[side]] ?? { O: 0, H: 0, BB: 0, R: 0, ER: 0 }, "pitch"));
@@ -192,7 +177,14 @@ function runMatch(save, plan, league, match, clock) {
       for (const key of Object.keys(totals)) totals[key] += stat[key];
       if (!post) addStats(record.awardPitch ??= {}, pitcher.id, stat, statKeys.pitch);
     }
-    if (!post) for (const id of team.hitters) addStats(record.bat ??= {}, id, game.box[id].bat, statKeys.bat);
+    if (!post) {
+      const fielders = record.field ??= {};
+      for (const id of team.hitters) {
+        addStats(record.bat ??= {}, id, game.box[id].bat, statKeys.bat);
+        const fields = game.box[id].field;
+        if (Object.keys(fields).length) addFieldStats(fielders[id] ??= {}, fields);
+      }
+    }
     applyResult(post ? record.post : record.regular, game.score[side], game.score[1 - side]);
   }
   const winner = ids[game.score[0] > game.score[1] ? 0 : 1];
@@ -247,8 +239,8 @@ function completeRegular(save, plan, league, game, former) {
     league.months.push({ month, game: game.number, wins, losses: section.length - wins, standings: ranks,
       depth: club.ids.filter(id => !counter.opening.includes(id)).map(id => [id, updated.totals[id]?.bat.PA ?? 0, updated.totals[id]?.pitch.O ?? 0]),
       opening: league.records[0].opening.map(id => [id, updated.totals[id]?.bat.PA ?? 0, updated.totals[id]?.pitch.O ?? 0]),
-      pitching: plan.teams[0].ids.filter(id => plan.pool.players[id].roles.includes("pitching"))
-        .map(id => [id, counter.usage[id]?.outs ?? 0, plan.pool.players[id].draftRating?.pitcher.inningsCap]),
+      pitching: plan.teams[0].ids.filter(id => canStart(plan.pool.players[id]))
+        .map(id => [id, counter.usage[id]?.outs ?? 0, starterWorkload(plan.pool.players[id]).outs]),
       catchers: club.ids.filter(id => counter.usage[id]?.caught).map(id =>
         [id, counter.usage[id].caught, counter.usage[id].catcherOuts, catcherLimits(plan.pool.players[id]).games]) });
   }

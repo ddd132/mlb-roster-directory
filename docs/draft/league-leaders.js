@@ -2,6 +2,7 @@ import { STAT_LABELS, innings } from "./box-score.js";
 import { matchesPlayer } from "./draft.js";
 import { gameId } from "./league-progress.js";
 import { isRateStat, leaguePlayerRanks, leagueStatKeys } from "./league-stats.js";
+import { warEnvironment } from "./war.js";
 import { formatStat } from "./season-view.js";
 import { button, html, panel, shortDate, table } from "./view.js";
 
@@ -9,10 +10,10 @@ const pageSize = 30;
 export const DEFAULT_LEADER_METRIC = { bat: "HR", pitch: "SO" };
 export const newLeaderFilters = () => ({ type: "bat", metric: DEFAULT_LEADER_METRIC.bat, search: "", index: 0 });
 const roleName = { bat: "打者", pitch: "投手" };
-const mainColumns = { bat: ["PA", "AVG", "HR", "RBI", "OPS"], pitch: ["IP", "ERA", "SO", "W", "SV"] };
+const mainColumns = { bat: ["PA", "AVG", "HR", "RBI", "OPS", "WAR"], pitch: ["IP", "ERA", "SO", "W", "SV", "WAR"] };
 
 function leaderMetrics(league, type) {
-  const keys = leagueStatKeys(league)[type];
+  const keys = leagueStatKeys(league)[type].filter(key => key === "O" || Object.hasOwn(STAT_LABELS, key));
   if (type === "bat") return [...mainColumns.bat, "OBP", "SLG", ...keys.filter(key => !mainColumns.bat.includes(key))];
   const pitchRates = keys.includes("H") ? ["WHIP", "RA9"] : [];
   return [...mainColumns.pitch, ...pitchRates, ...keys.filter(key => key !== "O" && !mainColumns.pitch.includes(key))];
@@ -22,7 +23,7 @@ export function leagueLeaderResults(save, plan, filters, running = false) {
   const { type, metric, search } = filters;
   const rate = isRateStat(type, metric);
   const columns = [metric, ...mainColumns[type].filter(key => key !== metric)];
-  const rows = leaguePlayerRanks(save.league, plan, type, metric);
+  const rows = leaguePlayerRanks(save.league, plan, type, metric, warEnvironment(save, plan.pool, plan));
   const query = search.trim().toLowerCase();
   const matching = query ? rows.filter(({ player, team }) => matchesPlayer(player, query)
     || [team.name, team.shortNameZh].some(name => name?.toLowerCase().includes(query)))
@@ -32,7 +33,7 @@ export function leagueLeaderResults(save, plan, filters, running = false) {
   const updated = lastGame ? "例行賽累計 · 截至 " + shortDate(date) + "（我方 " + gameId(lastGame) + "）" : "完成第一場例行賽後會產生名次";
   const count = '<p class="meta" role="status">' + updated + ' · ' + matching.length + ' 位' + roleName[type]
     + (query ? '符合搜尋' : rate ? '達標' : '出賽') + '</p>';
-  const rule = rate ? '<p class="meta leader-qualification">' + (type === "bat"
+  const rule = metric === "WAR" ? '<p class="meta">依所選投打類別計算的模擬 WAR。</p>' : rate ? '<p class="meta leader-qualification">' + (type === "bat"
     ? "每場需 3.1 打席，162 場需 502 PA。"
     : "每場需 1 局，162 場需 162 IP。") + '依各隊賽程進度計算。可搜尋未達標球員。'
     + ' <a href="https://www.mlb.com/glossary/standard-stats/rate-stats-qualifiers" target="_blank" rel="noopener">MLB 規則</a></p>' : '';

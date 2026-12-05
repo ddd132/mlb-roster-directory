@@ -1,4 +1,5 @@
 import { POSITION_NAMES, POSITIONS, SETTINGS, VERSION, seeded, shuffle } from "./model.js";
+import { canField, fieldingValue } from "./fielding.js";
 import { chooseGm, configureGm } from "./gm.js";
 import { RATING_VERSION, SECOND_PICK_V2, ratingParts } from "./rating.js";
 import { canStart, pitcherUsage } from "./pitching-roles.js";
@@ -24,7 +25,7 @@ export function draftLimits(selected, turn) {
 function pickRoles(player) {
   const roles = [];
   if (player.roles.includes("hitting")) {
-    const defense = player.draftRating?.field ?? POSITIONS.slice(0, -1).filter(pos => player.defense[pos].familiar);
+    const defense = POSITIONS.slice(0, -1).filter(pos => canField(player, pos));
     roles.push(...(defense.length ? defense : ["DH"]));
   }
   if (player.roles.includes("pitching")) {
@@ -158,6 +159,12 @@ export function newSave(pool, name, seed, year, aiName = "電腦隊") {
   };
 }
 
+export function replaySeason(original, pool) {
+  return { ...newSave(pool, original.name, original.seed, original.year, original.aiName),
+    order: original.order, rounds: original.rounds, rosters: original.rosters, configs: original.configs,
+    expansion: original.expansion, phase: "lineup", replayOf: original.id, simulationSeed: makeSeed() };
+}
+
 export function battingValue(player) {
   return scoreFor(player, "hitting") + player.hitting.metrics[0] * 18;
 }
@@ -171,7 +178,11 @@ export function starterDepth(players) {
     || pitchingValue(b, true) - pitchingValue(a, true) || a.id - b.id);
 }
 
-export function leagueLineup(players, config = automaticLineup(players)) {
+export function leagueLineup(players, requested = automaticLineup(players)) {
+  const lineup = eligibleLineup(players, requested.lineup);
+  const platoon = requested.platoon && Object.fromEntries(Object.entries(requested.platoon)
+    .map(([hand, order]) => [hand, eligibleLineup(players, order)]));
+  const config = { ...requested, lineup, ...(platoon ? { platoon } : {}) };
   const depth = starterDepth(players).map(player => player.id);
   const preferred = new Set(config.rotation.filter(id => depth.includes(id)));
   const backup = depth.filter(id => !preferred.has(id));
@@ -183,51 +194,67 @@ export function leagueLineup(players, config = automaticLineup(players)) {
 }
 
 export function positionValue(player, position) {
-  const defense = player.defense[position];
-  return battingValue(player) * 0.55 + defense.rating + (defense.familiar ? 49 : defense.cross ? 14 : -30);
+  return battingValue(player) * 0.55 + fieldingValue(player, position) * 1.3;
 }
 
-function orderBatters(lineup, players) {
-  const rank = new Map(players.map(player => [player.id, battingValue(player)]));
-  const powerOrder = [...lineup].sort((a, b) => rank.get(b.id) - rank.get(a.id) || a.id - b.id);
-  return [1, 0, 3, 2, 4, 5, 6, 7, 8].map(index => powerOrder[index]);
+export function eligibleLineup(players, preferred = lineupPriority.map(position => ({ position }))) {
+  const byId = new Map(players.map(player => [player.id, player]));
+  const occupied = new Set();
+  const lineup = preferred.map(({ position, id }) => {
+    const keep = !occupied.has(id) && canField(byId.get(id), position);
+    if (keep) occupied.add(id);
+    return { position, id: keep ? id : null };
+  });
+  const options = Object.fromEntries(lineup.filter(slot => slot.id == null).map(({ position }) => [position,
+    players.filter(player => !occupied.has(player.id) && canField(player, position))
+      .sort((a, b) => positionValue(b, position) - positionValue(a, position) || a.id - b.id)]));
+  const locations = new Map();
+  const fill = (slot, tried) => {
+    for (const { id } of options[slot.position]) {
+      if (tried.has(id)) continue;
+      tried.add(id);
+      const former = locations.get(id);
+      if (former && !fill(former, tried)) continue;
+      locations.set(id, slot);
+      slot.id = id;
+      return true;
+    }
+    return false;
+  };
+  const vacancies = lineup.filter(slot => slot.id == null)
+    .sort((a, b) => options[a.position].length - options[b.position].length);
+  for (const slot of vacancies) fill(slot, new Set());
+  return lineup;
 }
 
 export function automaticLineup(players) {
-  const lineup = [];
-  const batters = new Set();
-  const hitters = players.filter(player => player.roles.includes("hitting"));
-  for (const position of lineupPriority) {
-    const options = (hitters.some(player => !batters.has(player.id)) ? hitters : players)
-      .filter(player => !batters.has(player.id)).sort((a, b) => positionValue(b, position) - positionValue(a, position) || a.id - b.id);
-    lineup.push({ position, id: options[0].id });
-    batters.add(options[0].id);
-  }
-  const rotation = [...players].sort((a, b) => pitchingValue(b, true) - pitchingValue(a, true) || a.id - b.id)
-    .filter(player => player.roles.includes("pitching")).slice(0, 5).map(player => player.id);
-  for (const player of [...players].sort((a, b) => battingValue(a) - battingValue(b))) {
-    if (rotation.length === 5) break;
-    if (!rotation.includes(player.id)) rotation.push(player.id);
-  }
+  const lineup = eligibleLineup(players);
+  const batters = new Set(lineup.map(slot => slot.id));
+  const rotation = starterDepth(players).slice(0, 5).map(player => player.id);
   const relievers = players.filter(player => player.roles.includes("pitching") && !rotation.includes(player.id))
     .sort((a, b) => pitchingValue(b) - pitchingValue(a) || a.id - b.id);
   const bench = players.filter(player => !batters.has(player.id)).sort((a, b) => battingValue(b) - battingValue(a) || a.id - b.id);
-  return { lineup: orderBatters(lineup, players), rotation, closer: relievers[0]?.id ?? rotation.at(-1),
+  const scores = new Map(players.map(player => [player.id, battingValue(player)]));
+  const ranked = lineup.sort((a, b) => (scores.get(b.id) ?? -Infinity) - (scores.get(a.id) ?? -Infinity) || a.id - b.id);
+  return { lineup: [1, 0, 3, 2, 4, 5, 6, 7, 8].map(index => ranked[index]),
+    rotation: [...rotation, ...Array(5 - rotation.length).fill(null)], closer: relievers[0]?.id ?? null,
     bench: bench.map(player => player.id) };
 }
 
-export function validateLineup(config, ids, expansion = false) {
+export function validateLineup(config, ids, pool) {
   const rotation = config?.rotation;
-  const assigned = Array.isArray(rotation) ? rotation.filter(id => !expansion || id !== null) : [];
+  const assigned = Array.isArray(rotation) ? rotation.filter(id => id != null) : [];
+  const hitters = config?.lineup?.filter(row => row.id != null) ?? [];
   if (!Array.isArray(config?.lineup) || !Array.isArray(rotation) || !Array.isArray(config.bench)
-      || config.lineup.length !== 9 || new Set(config.lineup.map(row => row.id)).size !== 9
+      || config.lineup.length !== 9 || new Set(hitters.map(row => row.id)).size !== hitters.length
       || new Set(config.lineup.map(row => row.position)).size !== 9
-      || config.lineup.some(row => !ids.includes(row.id) || !POSITIONS.includes(row.position))
+      || config.lineup.some(row => !POSITIONS.includes(row.position))
+      || hitters.some(row => !ids.includes(row.id) || pool?.players && !canField(pool.players[row.id], row.position))
       || rotation.length !== 5 || new Set(assigned).size !== assigned.length
-      || assigned.some(id => !ids.includes(id))
-      || !ids.includes(config.closer) && !(expansion && config.closer === null)
+      || assigned.some(id => !ids.includes(id) || pool?.players && !canStart(pool.players[id]))
+      || config.closer != null && (!ids.includes(config.closer) || pool?.players && !pool.players[config.closer].roles.includes("pitching"))
       || new Set(config.bench).size !== config.bench.length || config.bench.some(id => !ids.includes(id))) {
-    throw new Error("請確認九個不同守位、九名打者、五名先發投手與替補順序");
+    throw new Error("請確認打序守位、先發投手和替補順序。沒有合資格球員的守位可交由替補遞補。");
   }
 }
 

@@ -1,3 +1,4 @@
+import { canField } from "./fielding.js";
 import { BASELINE } from "./forecast-talent.js";
 import { POSITIONS, clamp } from "./model.js";
 
@@ -220,16 +221,17 @@ export function configureGm(save, pool, config) {
   const arms = picks.filter(pick => pick.role === "SP").sort((a, b) => b.value - a.value);
   const durable = arms.filter(pick => pick.durable).slice(0, 2).map(pick => pick.id);
   const other = arms.filter(pick => !durable.includes(pick.id)).map(pick => pick.id);
-  replaced.rotation = [...new Set([...durable, ...other.slice(0, 5 - durable.length), ...config.rotation])].slice(0, 5)
+  replaced.rotation = [...new Set([...durable, ...other.slice(0, 5 - durable.length), ...config.rotation.filter(id => id != null)])].slice(0, 5)
     .sort((a, b) => (arms.find(row => row.id === b)?.value ?? -Infinity) - (arms.find(row => row.id === a)?.value ?? -Infinity) || a - b);
+  while (replaced.rotation.length < 5) replaced.rotation.push(null);
   const late = picks.filter(row => row.role === "RP" && !replaced.rotation.includes(row.id)).sort((a, b) => a.fip - b.fip);
   if (late.length) replaced.closer = late[0].id;
-  const handedness = player => player.bats === "L" ? "L" : player.bats === "S" ? "S" : "R";
+  const handedness = player => player?.bats === "L" ? "L" : player?.bats === "S" ? "S" : "R";
   for (const hand of ["L", "R"]) {
-    let team = replaced.lineup.filter(row => handedness(byId.get(row.id)) === hand);
+    let team = replaced.lineup.filter(row => row.id != null && handedness(byId.get(row.id)) === hand);
     while (team.length > 6) {
       const used = new Set(replaced.lineup.map(row => row.id));
-      const replacements = team.flatMap(row => players.filter(player => player.roles.includes("hitting") && !used.has(player.id)
+      const replacements = team.flatMap(row => players.filter(player => canField(player, row.position) && !used.has(player.id)
         && handedness(player) !== hand).map(player => {
         const defense = player.draftRating.defense[row.position] ?? 0;
         const original = byId.get(row.id);
@@ -239,7 +241,7 @@ export function configureGm(save, pool, config) {
       })).sort((a, b) => a.loss - b.loss || a.player.id - b.player.id);
       if (!replacements.length) break;
       replacements[0].row.id = replacements[0].player.id;
-      team = replaced.lineup.filter(row => handedness(byId.get(row.id)) === hand);
+      team = replaced.lineup.filter(row => row.id != null && handedness(byId.get(row.id)) === hand);
     }
   }
   replaced.bench = players.map(row => row.id).filter(id => !replaced.lineup.some(slot => slot.id === id));

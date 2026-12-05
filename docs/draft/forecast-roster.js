@@ -44,7 +44,7 @@ function chooseFielders(candidates, hand, plan, allowed = () => true) {
 function likelyLineup(batters, config, hand) {
   return Object.fromEntries(FIELD_ORDER.map(position => {
     const planned = config.lineup.find(slot => slot.position === position)?.id;
-    return [position, sortWith(batters, (a, b) => fieldScore(b, position, hand, planned) - fieldScore(a, position, hand, planned))];
+    return [position, sortWith(batters.filter(card => card.fieldable.includes(position)), (a, b) => fieldScore(b, position, hand, planned) - fieldScore(a, position, hand, planned))];
   }));
 }
 
@@ -135,7 +135,7 @@ export function trialRoster(blueprint, random, days) {
     const cap = model.pitch.youngCap;
     const isHigh = blueprint.highLeverage.has(model.id);
     const reliefLimit = !isHigh ? 270 : (field === 1 ? 72 : field === 2 ? 70 : 65) * 3;
-    const seasonLimit = model.pitch.starter ? cap ?? 660 : Math.min(cap ?? 270, reliefLimit);
+    const seasonLimit = model.pitch.starter ? model.pitch.seasonLimit : Math.min(cap ?? 270, reliefLimit);
     const catcherLimit = (field === 1 ? 1000 : field === 2 ? 975 : 950) * 3;
     const catcherGames = field === 1 ? 115 : field === 2 ? 110 : 105;
     const state = {
@@ -235,7 +235,7 @@ export function planHitting(team, active, hand, pa, fieldOuts, day, close, posts
     const turns = Math.floor(pa / 9) + (index < pa % 9 ? 1 : 0);
     const tired = day - card.lastBat === 1 && card.startsInRow >= 6 ? Math.min(0.012, (card.startsInRow - 5) * 0.0018) : 0;
     const reserve = close && !postseason && index >= 5
-      ? other.find(candidate => candidate.bat.vs[1 - hand] - card.bat.vs[1 - hand] >= 0.033) : null;
+      ? other.find(candidate => candidate.fieldable.includes(position) && candidate.bat.vs[1 - hand] - card.bat.vs[1 - hand] >= 0.033) : null;
     const touch = reserve && pinch < 2 ? 1 : 0;
     const realPA = turns - touch;
     const rate = card.bat.vs[hand] - tired;

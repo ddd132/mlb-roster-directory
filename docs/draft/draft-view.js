@@ -1,3 +1,5 @@
+import { canField } from "./fielding.js";
+import { canStart } from "./pitching-roles.js";
 import { matchesPlayer, roleLabel } from "./draft.js";
 import { taipeiTime } from "../mlb.js";
 import { GM_QUOTAS } from "./gm.js";
@@ -188,6 +190,7 @@ export function draftView(save, pool, round, state) {
 
 function selectPlayers(ids, selected, pool, attr, label, id = "") {
   return '<select ' + (id ? 'id="' + id + '" ' : "") + attr + ' aria-label="' + label + '">'
+    + intOption("", "由替補遞補", selected == null)
     + [...ids].sort((a, b) => pool.players[a].name.localeCompare(pool.players[b].name))
       .map(id => intOption(id, labelFor(pool, id) + " · " + html(pool.players[id].position), id === selected)).join("") + "</select>";
 }
@@ -210,14 +213,14 @@ export function lineupView(save, pool, schedule) {
   const lineup = config.lineup.map((row, index) => {
     const assign = positionWarnings([row], pool)[0];
     return '<div class="lineup-row"><label for="lineup-' + index + '">' + (index + 1) + " 棒<br>" + html(row.position) + '</label>'
-      + (editable ? selectPlayers(ids, row.id, pool, "data-lineup-slot=" + index, "第 " + (index + 1) + " 棒 " + positionName(row.position), "lineup-" + index)
+      + (editable ? selectPlayers(ids.filter(id => canField(pool.players[id], row.position)), row.id, pool, "data-lineup-slot=" + index, "第 " + (index + 1) + " 棒 " + positionName(row.position), "lineup-" + index)
         : "<strong>" + labelFor(pool, row.id) + "</strong>") + (editable ? '<div class="lineup-moves">'
         + button("上移", "order-bat", { cls: "btn-small", disabled: index === 0, data: "data-index=" + index + " data-step=-1" })
         + button("下移", "order-bat", { cls: "btn-small", disabled: index === 8, data: "data-index=" + index + " data-step=1" })
         + "</div>" : "") + (assign ? '<p class="meta row-note">' + html(assign.source) + "</p>" : "") + "</div>";
   }).join("");
   const natural = ids.filter(id => pool.players[id].roles.includes("pitching"));
-  const pitcherChoices = [...new Set([...natural, ...config.rotation, config.closer])];
+  const pitcherChoices = natural.filter(id => canStart(pool.players[id]));
   const rotations = config.rotation.map((id, index) => '<label>第 ' + (index + 1) + " 號先發"
     + (editable ? selectPlayers(pitcherChoices, id, pool, "data-rotation=" + index, "第 " + (index + 1) + " 號先發")
       : "<strong>" + labelFor(pool, id) + "</strong>") + "</label>").join("");
@@ -236,7 +239,7 @@ export function lineupView(save, pool, schedule) {
       + " 人 · " + preview.limit + " 人上限。9 月使用 28 人名單。</p>"
       + table(["安排", "人數", "預計球員"], active, "預計開季出賽名單")) + '</div><div class="stack">'
     + panel("輪值與牛棚", '<div class="form-grid">' + rotations + '<label>終結者'
-      + (editable ? selectPlayers(pitcherChoices, config.closer, pool, "data-closer", "終結者")
+      + (editable ? selectPlayers(natural.filter(id => !config.rotation.includes(id)), config.closer, pool, "data-closer", "終結者")
         : "<strong>" + labelFor(pool, config.closer) + "</strong>") + '</label></div>' + bench)
     + panel("完整 40 人名單", [0, 1].map(side => depth(save, pool, side)).join("")) + "</div></div>";
 }

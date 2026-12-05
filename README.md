@@ -67,6 +67,10 @@ node scripts/test-draft-rosters.mjs
 
 擴編聯賽支援平衡賽程與指定分區。擴編抽血會將玩家選走的球員從原隊移出，並使用同球團的 3A 遞補。平行宇宙保留原隊球員，以分開的球員紀錄運算。每隊 162 場、主客各 81 場。31 隊逐日同步推進，自己的每場比賽與季後賽會逐球保存。可以每次推進一場、一個系列賽或兩個系列賽。聯盟勝率相同時先比得失分差，再比勝場與球隊 ID。
 
+臨場守位使用近三季 MLB、AA 與 AAA 的出賽紀錄和名單守位。游擊手可支援二壘與三壘，外野手可在外野三個守位調度，角落外野轉中外野會降低接殺機率。模型使用各守位的 OAA、DRS、臂力和失誤樣本。先發投手按近年負荷、出賽角色與休息天數安排出賽。
+
+球隊例行賽和季後賽統計顯示全隊模擬 WAR，守備表列 OAA 和 DRS。WAR 使用 FanGraphs 的野手和投手公式，球場因子來自 FanGraphs Guts。比賽內的跑壘、守備和登板槓桿由模擬估算。例行賽結束後可以用原陣容、原賽程另存並重跑。
+
 全聯盟推演執行 1,000 次同步球季，依真實賽程與球場得分因子抽樣。基準使用 6,150 PA 和 1,445 IP。逐場實戰的總打席與局數依事件紀錄累加。雙隊對戰仍提供歷史門檻式的 162 場與七戰四勝推演。
 
 球員預測按最新季 50%、前一季 30%、再前一季 20% 加權。沒出賽的年份不佔權重，樣本很小的年份降低比重。MLB 例行賽與 3A 至 1A 的成績按層級合併後，再做一次聯盟平均回歸。球員數據可核對各季樣本、原始權重和實際比重。
@@ -76,6 +80,7 @@ node scripts/test-draft-rosters.mjs
 ```bash
 python3 scripts/update-draft-forecast.py
 python3 scripts/update-draft-expansion.py
+python3 scripts/update-draft-fielding.py
 node scripts/test-draft-forecast.mjs --full
 node scripts/test-draft-expansion.mjs --full
 node scripts/test-draft-gm.mjs

@@ -1,6 +1,7 @@
 import { playerUsage, seasonAnalysis, streaks } from "./analysis.js";
 import { BAT_KEYS, PITCH_KEYS, STAT_LABELS, blankStats, compareStatistic, innings, rates, statisticValue } from "./box-score.js";
 import { matchesPlayer } from "./draft.js";
+import { playerWar, warEnvironment, warText } from "./war.js";
 import { OUTCOMES } from "./game.js";
 import { PITCH_NAMES, PITCH_RESULTS } from "./model.js";
 import { button, decimal, halfName, html, labelFor, names, panel, pct, playerAbility, positionDisplay,
@@ -51,7 +52,7 @@ function runTotals(save, side) {
 export function seasonView(save, pool, schedule, state) {
   const completed = save.played.length === 162;
   const next = schedule[save.played.length];
-  const controls = completed ? "" : state.running
+  const controls = completed ? button("用同一陣容再模擬", "replay-season", { cls: "btn-primary" }) : state.running
     ? button("本場結束後暫停", "pause", { disabled: state.pausing })
     : button("模擬下一場", "simulate", { cls: "btn-primary", data: "data-mode=one" })
       + button("模擬到月底", "simulate", { data: "data-mode=month" })
@@ -164,15 +165,16 @@ export function analysisView(save, pool, side) {
 }
 
 const STAT_COLUMNS = {
-  bat: BAT_KEYS.flatMap(key => key === "AB" ? [key, "AVG", "OBP", "SLG", "OPS"] : [key]),
+  bat: [...BAT_KEYS.flatMap(key => key === "AB" ? [key, "AVG", "OBP", "SLG", "OPS"] : [key]), "WAR"],
   pitch: [
     ...PITCH_KEYS.filter(key => key !== "O").flatMap(key => key === "GS" ? [key, "IP", "ERA", "WHIP"] : [key]),
-    "RA9",
+    "RA9", "WAR",
   ],
 };
 export const DEFAULT_PLAYER_SORT = { bat: "PA", pitch: "IP", field: "GS" };
 export const formatStat = (key, value) => ["AVG", "OBP", "SLG", "OPS"].includes(key) ? decimal(value)
-  : ["ERA", "WHIP", "RA9"].includes(key) ? decimal(value, 2) : value ?? "—";
+  : ["ERA", "WHIP", "RA9"].includes(key) ? decimal(value, 2)
+    : ["WAR", "OAA", "DRS"].includes(key) ? value == null ? "—" : warText(value) : value ?? "—";
 
 function statRow(col, raw, type) {
   const line = rates(raw, type);
@@ -184,32 +186,61 @@ function statTable(type, rows, label) {
   return table(["球員", ...col], rows.map(([name, data]) => [name, ...statRow(col, data, type)]), label);
 }
 
+function fieldTotals(report) {
+  const combined = { GS: 0, Plays: 0, E: 0, OAA: null, DRS: null };
+  for (const [pos, line] of Object.entries(report.field)) {
+    if (pos === "DH") continue;
+    for (const key of ["GS", "Plays", "E"]) combined[key] += line[key];
+    if (!line.Tracked) continue;
+    if (pos !== "C") combined.OAA = (combined.OAA ?? 0) + line.OAA;
+    combined.DRS = (combined.DRS ?? 0) + line.DRS;
+  }
+  return combined;
+}
+
+function playedRoster(save, side) {
+  const all = new Set(save.rosters[side]);
+  for (const game of save.played) for (const [id] of game.statuses?.[side] ?? []) {
+    if (save.totals[id]?.bat.G || save.totals[id]?.pitch.G) all.add(id);
+  }
+  return [...all];
+}
+
 export function playerTable(save, pool, filters, period = "整季") {
-  const roles = save.expansion ? [0] : filters.team === "all" ? [0, 1] : [Number(filters.team)];
-  const list = roles.flatMap(side => save.rosters[side].map(id => [
-    pool.players[id], side, save.totals[id] ?? blankStats(),
-  ])).filter(([player]) => matchesPlayer(player, filters.search));
+  const roles = save.expansion ? [0] : filters.team === "all" || filters.team == null ? [0, 1] : [Number(filters.team)];
+  const env = save.warEnv ?? warEnvironment(save, pool, null);
   const type = filters.type;
   const sort = filters.sort ?? DEFAULT_PLAYER_SORT[type];
-  const field = report => Object.values(report.field).reduce((sum, row) => sum + row.GS, 0);
-  const get = row => type === "field" ? field(row[2]) : statisticValue(rates(row[2][type], type), sort);
-  list.sort((a, b) => compareStatistic(sort, get(a), get(b)) || a[0].name.localeCompare(b[0].name));
-  const overview = '<p class="meta">' + list.length + ' 位球員 · 共 ' + save.played.length + ' 場模擬紀錄</p>';
+  const list = roles.flatMap(side => playedRoster(save, side).map(id => {
+    const player = pool.players[id];
+    if (!player || !matchesPlayer(player, filters.search)) return null;
+    const report = save.totals[id] ?? blankStats();
+    const war = playerWar(report, player, env, side).total;
+    const line = type === "field" ? fieldTotals(report) : rates(report[type], type);
+    return { player, side, report, line: { ...line, WAR: war } };
+  })).filter(Boolean);
+  list.sort((a, b) => compareStatistic(sort, statisticValue(a.line, sort), statisticValue(b.line, sort))
+    || a.player.name.localeCompare(b.player.name));
+  const overview = '<p class="meta">' + list.length + ' 位球員 · 共 ' + save.played.length + ' 場模擬紀錄'
+    + ' · WAR 為該範圍的野手與投手合計</p>';
   if (!list.length) return overview + '<p class="empty-panel">沒有符合條件的球員。</p>';
-  const name = (player, side, report) => button(html(player.name), "player", { cls: "btn-small", data: "data-player=" + player.id })
+  const name = ({ player, side, report }) => button(html(player.name), "player", { cls: "btn-small", data: "data-player=" + player.id })
     + '<span class="stats-inline">' + sideName(save, side) + " · " + html(player.position)
     + (!report.bat.G && !report.pitch.G ? " · 未出賽" : "") + "</span>";
-  if (type === "field") return overview + table(["球員", "守位與先發場次", "守備機會", "失誤"],
-    list.map(([player, side, report]) => {
-      const states = Object.entries(report.field);
-      return [name(player, side, report), states.map(([pos, line]) => html(pos) + " " + line.GS + " 場").join(" · ") || "—",
-        states.reduce((sum, [, line]) => sum + line.Plays, 0), states.reduce((sum, [, line]) => sum + line.E, 0)];
-    }), period + "守備成績");
-  return overview + statTable(type, list.map(([player, side, report]) => [name(player, side, report), report[type]]), period + "球員成績");
+  if (type === "field") return overview + table(["球員", "守位與先發場次", "守備機會", "失誤", "OAA", "DRS", "WAR"],
+    list.map(row => {
+      const states = Object.entries(row.report.field).filter(([pos]) => pos !== "DH");
+      return [name(row), states.map(([pos, line]) => html(pos) + " " + line.GS + " 場").join(" · ") || "—",
+        ...["Plays", "E", "OAA", "DRS", "WAR"].map(key => formatStat(key, row.line[key]))];
+    }), period + "守備成績")
+    + '<p class="meta">OAA、DRS 為模擬估計。舊戰報的這兩項從新版比賽起開始累計。</p>';
+  const columns = STAT_COLUMNS[type];
+  return overview + table(["球員", ...columns], list.map(row =>
+    [name(row), ...columns.map(key => formatStat(key, row.line[key]))]), period + "球員成績");
 }
 
 export function playersView(save, pool, filters, period = "整季") {
-  const sortKeys = filters.type === "field" ? ["GS"] : STAT_COLUMNS[filters.type];
+  const sortKeys = filters.type === "field" ? ["GS", "OAA", "DRS", "WAR"] : STAT_COLUMNS[filters.type];
   return panel(period + "球員數據", '<div class="form-grid"><label>姓名搜尋<input id="season-player-search" type="search" value="'
     + html(filters.search) + '"></label>' + (save.expansion ? "" : '<label>球隊<select id="season-player-team">'
     + numberOpt("all", "兩隊（80 人）", filters.team === "all")
@@ -223,9 +254,11 @@ export function playersView(save, pool, filters, period = "整季") {
 
 export function seasonPlayer(save, pool, id, period = "整季") {
   const card = pool.players[id];
-  const side = save.rosters[0].includes(id) ? 0 : 1;
+  const side = playedRoster(save, 0).includes(id) ? 0 : 1;
   const numbers = playerUsage(save.played, side, id).sort((a, b) => b.numbers.length - a.numbers.length);
   const info = save.totals[id] ?? blankStats();
+  const war = playerWar(info, card, save.warEnv ?? warEnvironment(save, pool), side);
+  const positions = Object.entries(info.field).filter(([pos]) => pos !== "DH");
   const appearances = new Set(numbers.filter(row => ["starter", "substitute"].includes(row.status)).flatMap(row => row.numbers));
   const reason = !appearances.size && save.played.length
     ? '<p class="status-note">他目前出賽 0 場。最常見的安排是「' + status[numbers[0]?.status] + "」，共 "
@@ -234,10 +267,12 @@ export function seasonPlayer(save, pool, id, period = "整季") {
     + row.numbers.map(number => button("第 " + number + " 場", "player-game", { cls: "btn-small", data: "data-player=" + id + " data-game=" + number })).join("") + "</div></details>").join("");
   return '<div class="stack"><p class="meta">' + sideName(save, side) + " · " + positionDisplay(card) + " · 模擬出賽 "
     + appearances.size + " 場／已賽 " + save.played.length + ' 場</p>' + reason
-    + '<h3>' + period + '模擬數據</h3>' + statTable("bat", [[labelFor(pool, id), info.bat]], period + "打擊")
-    + (info.pitch.G || card.roles.includes("pitching") ? statTable("pitch", [[labelFor(pool, id), info.pitch]], period + "投球") : "")
-    + (Object.keys(info.field).length ? table(["守位", "先發", "出賽", "守備事件", "失誤"],
-      Object.entries(info.field).map(([pos, line]) => [positionName(pos), line.GS, line.G, line.Plays, line.E]), "球員守備") : "")
+    + '<p><strong>總 WAR ' + warText(war.total) + '</strong> · 野手 ' + warText(war.bat) + ' · 投手 ' + warText(war.pitch) + '</p>'
+    + '<h3>' + period + '模擬數據</h3>' + statTable("bat", [[labelFor(pool, id), { ...info.bat, WAR: war.bat }]], period + "打擊")
+    + (info.pitch.G || card.roles.includes("pitching") ? statTable("pitch", [[labelFor(pool, id), { ...info.pitch, WAR: war.pitch }]], period + "投球") : "")
+    + (positions.length ? table(["守位", "先發", "出賽", "守備局數", "守備事件", "失誤", "OAA", "DRS"],
+      positions.map(([pos, line]) => [positionName(pos), line.GS, line.G, line.Tracked ? innings(line.O) : "—", line.Plays, line.E,
+        formatStat("OAA", line.Tracked && pos !== "C" ? line.OAA : null), formatStat("DRS", line.Tracked ? line.DRS : null)]), "球員守備") : "")
     + '<div id="player-game-detail"></div><h3>各場出賽安排與數據</h3>' + (group || '<p class="help">完成比賽後可查看。</p>')
     + (card.replacement ? '<p class="meta">替補水準球員，數據來自本局模擬。</p>'
       : '<details class="subpanel"><summary>開局的真實數據與能力估計</summary>' + playerAbility(card) + '</details>') + "</div>";
@@ -320,8 +355,10 @@ function explainPlay(event, pool, save) {
     + " · 球種 " + points(event.contact.pitchEffect) + " · 風 " + points(event.contact.weather)
     + " · 疲勞 " + points(event.contact.fatigue) + " · 球場 " + points(event.contact.park ?? 0) + "</p>"
     + (event.contact.zone ? '<p class="meta">擊向 ' + positionName(event.contact.zone) + " · " + labelFor(pool, event.fielder.id)
-      + " · 守位評級 " + event.contact.rating.toFixed(1) + "（" + html(event.contact.source) + "）"
-      + " · 非全壘打安打率 " + pct(match.baseline.hit, 3) + " → " + pct(event.contact.hit, 3) + "</p>" : "") : "";
+      + (event.contact.neutralHit == null ? " · 守位評級 " + event.contact.rating.toFixed(1)
+        : " · 守備影響 " + points(event.contact.hit - event.contact.neutralHit))
+      + "（" + html(event.contact.source) + "） · 非全壘打安打率 "
+      + pct(event.contact.neutralHit ?? match.baseline.hit, 3) + " → " + pct(event.contact.hit, 3) + "</p>" : "") : "";
   const details = event.detail?.length ? '<div class="explain-grid">' + event.detail.map(row => '<div class="mini-row">'
     + '<strong>' + html(row.key) + '</strong><span class="event-value">擲值 ' + pct(row.roll, 3)
     + (row.roll < row.limit ? " &lt; " : " ≥ ") + "門檻 " + pct(row.limit, 3)

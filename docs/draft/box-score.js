@@ -1,15 +1,18 @@
 export const BAT_KEYS = ["G", "GS", "PA", "AB", "R", "H", "2B", "3B", "HR", "RBI", "BB", "HBP", "SO", "SB", "CS", "SF", "SH", "GDP"];
 export const PITCH_KEYS = ["G", "GS", "W", "L", "HLD", "SV", "BS", "O", "BF", "P", "H", "R", "ER", "HR", "BB", "HBP", "SO"];
+export const BAT_WAR_KEYS = ["IBB", "XBR"];
+export const START_KEYS = ["O", "HR", "BB", "HBP", "SO", "IFFB"];
+export const PITCH_WAR_KEYS = ["IFFB", "LI", "LIG", "Tracked", ...START_KEYS.map(key => "SP_" + key)];
 export const STAT_LABELS = {
   G: "出賽", GS: "先發", PA: "打席", AB: "打數", R: "得分／失分", H: "安打", "2B": "二壘安打",
   "3B": "三壘安打", HR: "全壘打", RBI: "打點", BB: "保送", HBP: "觸身球", SO: "三振", SB: "盜壘",
   CS: "盜壘失敗", SF: "高飛犧牲打", SH: "犧牲觸擊", GDP: "擊成雙殺", AVG: "打擊率",
   OBP: "上壘率", SLG: "長打率", OPS: "攻擊指數", W: "勝投", L: "敗投", SV: "救援成功", IP: "投球局數",
   O: "投球出局數", BF: "面對打者", P: "用球", WHIP: "每局被安打與保送", RA9: "每九局總失分",
-  ER: "自責分", ERA: "防禦率", HLD: "中繼成功", BS: "救援失敗",
+  ER: "自責分", ERA: "防禦率", HLD: "中繼成功", BS: "救援失敗", WAR: "模擬勝場貢獻", OAA: "高於平均出局數", DRS: "守備節省分數",
 };
 const zeros = keys => Object.fromEntries(keys.map(key => [key, 0]));
-export const blankStats = () => ({ bat: zeros(BAT_KEYS), pitch: zeros(PITCH_KEYS), field: {} });
+export const blankStats = () => ({ bat: zeros([...BAT_KEYS, ...BAT_WAR_KEYS]), pitch: zeros([...PITCH_KEYS, ...PITCH_WAR_KEYS]), field: {} });
 
 export function innings(outs) {
   return Math.floor(outs / 3) + "." + outs % 3;
@@ -37,7 +40,7 @@ export function compareStatistic(key, a, b) {
 }
 
 function fieldLine(stat, position) {
-  return stat.field[position] ??= { G: 0, GS: 0, E: 0, Plays: 0 };
+  return stat.field[position] ??= { G: 0, GS: 0, E: 0, Plays: 0, O: 0, Tracked: 0, OAA: 0, DRS: 0, ARM: 0, DP: 0, CAT: 0 };
 }
 
 function decisions(game, box) {
@@ -79,18 +82,40 @@ function decisions(game, box) {
   return { win, loss, save: saved };
 }
 
+export function addFieldStats(field, event) {
+  for (const [pos, line] of Object.entries(event)) {
+    const sum = field[pos] ??= {};
+    for (const [key, value] of Object.entries(line)) sum[key] = (sum[key] ?? 0) + value;
+  }
+  return field;
+}
+
 export function boxScore(game) {
   const box = Object.fromEntries(game.teams.flatMap(team => team.appearances.map(row => [row.id, blankStats()])));
+  const defense = game.teams.map(team => Object.fromEntries(team.starting.map(row => [row.position, row.id])));
   for (const team of game.teams) {
     for (const { id, position } of team.starting) {
       box[id].bat.GS = 1;
-      if (position !== "DH") fieldLine(box[id], position).GS = 1;
+      fieldLine(box[id], position).GS = 1;
     }
     for (const { id, position } of team.fielded) {
-      if (position !== "DH") fieldLine(box[id], position).G = 1;
+      const line = fieldLine(box[id], position);
+      line.G = 1;
+      line.Tracked = 1;
     }
     for (const id of team.hitters) box[id].bat.G = 1;
-    for (const { id } of team.pitching) box[id].pitch.G = 1;
+    for (const { id, entry } of team.pitching) {
+      box[id].pitch.G = 1;
+      if (entry?.leverage != null) {
+        box[id].pitch.LI = entry.leverage;
+        box[id].pitch.LIG = 1;
+      }
+    }
+    for (const [id, runs] of Object.entries(team.blockingRuns ?? {})) {
+      const line = fieldLine(box[id], "C");
+      line.CAT += runs;
+      line.DRS += runs;
+    }
     box[team.pitching[0].id].pitch.GS = 1;
   }
   let half, errorOuts = 0;
@@ -101,6 +126,17 @@ export function boxScore(game) {
     if (event.outcome === "E") { errorOuts++; unearned.add(event.batter); }
     if (event.outcome === "AUTO") unearned.add(event.runner);
     if (event.outcome === "PR" && unearned.has(event.from)) unearned.add(event.to);
+    if (event.position && ["PH", "PR", "DEF"].includes(event.outcome)) defense[event.team][event.position] = event.to;
+    const outs = event.after.outs - event.before.outs;
+    if (outs > 0) {
+      for (const [pos, id] of Object.entries(defense[1 - event.side])) fieldLine(box[id], pos).O += outs;
+    }
+    for (const advance of event.advances ?? []) box[advance.id].bat.XBR += advance.runs;
+    for (const credit of [event.catchRuns, ...(event.pitches ?? []).map(pitch => pitch.framing)].filter(Boolean)) {
+      const line = fieldLine(box[credit.id], "C");
+      line.CAT += credit.runs;
+      line.DRS += credit.runs;
+    }
     const pitcher = box[event.pitcher]?.pitch;
     if (pitcher) {
       pitcher.P += event.pitches?.filter(pitch => !pitch.automatic).length ?? 0;
@@ -115,6 +151,15 @@ export function boxScore(game) {
       const line = fieldLine(box[event.fielder.id], event.fielder.position);
       line.Plays++;
       if (event.outcome === "E") line.E++;
+      if (event.contact?.outExpected != null) {
+        const madeOut = Number(outs > 0);
+        const oaa = madeOut - event.contact.outExpected;
+        line.OAA += oaa;
+        line.ARM += event.armRuns ?? 0;
+        line.DP += event.dpRuns ?? 0;
+        const saveValue = event.contact.popup ? 0.71 : ["LF", "CF", "RF"].includes(event.fielder.position) ? 0.93 : 0.79;
+        line.DRS += oaa * saveValue + (event.armRuns ?? 0) + (event.dpRuns ?? 0);
+      }
     }
     if (event.type === "run" && ["SB", "CS"].includes(event.outcome)) box[event.runner].bat[event.outcome]++;
     if (event.type !== "pa") continue;
@@ -130,6 +175,8 @@ export function boxScore(game) {
       if (outcome !== "1B") batter[outcome]++;
       if (outcome === "HR") pitcher.HR++;
     }
+    if (outcome === "IBB") batter.IBB++;
+    if (event.contact?.popup && outcome === "FO") pitcher.IFFB++;
     if (["BB", "IBB"].includes(outcome)) {
       batter.BB++;
       pitcher.BB++;
@@ -140,6 +187,11 @@ export function boxScore(game) {
     }
     if (["HBP", "SF", "SH", "GDP"].includes(outcome)) batter[outcome]++;
     if (outcome === "HBP") pitcher.HBP++;
+  }
+  for (const team of game.teams) {
+    for (const { id } of team.pitching) box[id].pitch.Tracked = 1;
+    const starter = box[team.pitching[0].id].pitch;
+    for (const key of START_KEYS) starter["SP_" + key] = starter[key];
   }
   return { box, decisions: decisions(game, box) };
 }
@@ -173,10 +225,8 @@ export function addGameTotals(totals, game, ids = Object.keys(game.box)) {
     const next = game.box[id];
     const previous = totals[id] ?? blankStats();
     const sum = role => Object.fromEntries(Object.keys(next[role]).map(key => [key, (previous[role][key] ?? 0) + next[role][key]]));
-    const field = { ...previous.field };
-    for (const [pos, line] of Object.entries(next.field)) {
-      field[pos] = Object.fromEntries(Object.entries(line).map(([key, value]) => [key, (field[pos]?.[key] ?? 0) + value]));
-    }
+    const field = Object.fromEntries(Object.entries(previous.field).map(([pos, line]) => [pos, { ...line }]));
+    addFieldStats(field, next.field);
     combined[id] = { bat: sum("bat"), pitch: sum("pitch"), field };
   }
   return combined;

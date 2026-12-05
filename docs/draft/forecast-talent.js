@@ -1,8 +1,9 @@
 import { POSITIONS, clamp } from "./model.js";
 import { minorEvidence, wobaCounts } from "./minor-talent.js";
-import { pitcherUsageProfile } from "./pitching-roles.js";
+import { canField, fieldingValue } from "./fielding.js";
+import { pitcherUsageProfile, starterWorkload } from "./pitching-roles.js";
 
-export const FORECAST_VERSION = "3.1.0";
+export const FORECAST_VERSION = "3.2.0";
 export const BASELINE = {
   games: 162, park: 100, runs: 4.40, pa: 6150, outs: 4335, woba: 0.315, scale: 1.20,
   righthand: 0.72, runsPerEarned: 1.085, replacementRC: 75, replacementFIP: 4.90,
@@ -183,8 +184,8 @@ function pitchingProjection(player, years, minorOuts) {
   const seenStarter = rows.find(row => row.start >= 4);
   const initial = seenStarter ? clamp(seenStarter.ipOuts / 3 / Math.max(1, seenStarter.start + (seenStarter.g - seenStarter.start) * 0.2), 3.65, 6.5) : 4.55;
   const previous = mostRecent.ipOuts + (minorOuts[player.id] ?? 0);
-  const usage = pitcherUsageProfile(player.position,
-    rows.map(row => ({ starts: row.start, games: row.g, outs: row.ipOuts, minor: row.minor })), player.pitching?.stat);
+  const seasons = rows.map(row => ({ starts: row.start, games: row.g, outs: row.ipOuts, minor: row.minor }));
+  const usage = pitcherUsageProfile(player.position, seasons, player.pitching?.stat);
   const starter = usage.role !== "relief";
   const sinker = player.pitchMix?.SI ?? 0;
   const breaking = ["SL", "ST", "CU", "KC", "FS", "SV"].reduce((sum, pitch) => sum + (player.pitchMix?.[pitch] ?? 0), 0);
@@ -193,8 +194,9 @@ function pitchingProjection(player, years, minorOuts) {
   const conversion = sinker > 56 || stuff < 93 && breaking < 29 ? clamp(0.20 + (velocity - 91) * 0.018, 0.20, 0.30)
     : clamp(0.40 + (velocity - 94) * 0.025 + (stuff - 100) * 0.004 + (breaking - 30) * 0.0012, 0.35, 0.55);
   const youngCap = age <= 26 && age > 0 && previous < 375 ? Math.min(450, Math.max(108, previous + (age <= 23 ? 96 : 114))) : null;
+  const workload = starterWorkload({ ...player, draftRating: { pitcher: { ...usage, seasons, inningsCap: youngCap } } });
   return {
-    fip, ra9: fip * BASELINE.runsPerEarned + contact, vs: [platoon * -0.28, platoon * 0.72], rows, sample,
+    seasonLimit: workload.outs, fip, ra9: fip * BASELINE.runsPerEarned + contact, vs: [platoon * -0.28, platoon * 0.72], rows, sample,
     age, ageAdjustment, splitSample, initial, ...usage, starter, conversion, previous, youngCap, velocity, stuff,
     sigma: (starter ? 0.24 : 0.36) + 0.28 * (300 / (sample + 300)) + (age && age < 26 ? 0.07 : 0),
   };
@@ -259,10 +261,20 @@ export function prepareTalent(pool, archive, ids = Object.keys(pool.players)) {
     const player = pool.players[id];
     const bat = battingProjection(player, years);
     const pitch = pitchingProjection(player, years, archive.minorOuts ?? {});
+    const observed = POSITIONS.filter(position => position !== "DH" && (
+      player.fieldPositions?.includes(position) || player.position === position || player.defense?.[position]?.recorded
+      || years.some(({ info }) => info.field[player.id]?.[position] > 0)));
+    const fieldable = POSITIONS.filter(position => canField({ ...player, fieldPositions: observed }, position));
+    const field = defensiveProjection(player, years);
+    if (player.fielding) {
+      for (const position of fieldable) {
+        if (position !== "C") field.defense[position].runs = fieldingValue(player, position) / 4335;
+      }
+    }
     return [id, {
       id: player.id, name: player.name, position: player.position,
       bats: player.bats, throws: player.throws, roles: player.roles, bat, pitch,
-      ...defensiveProjection(player, years),
+      ...field, fieldable,
       durability: injuryTier(player, years, bat, pitch),
     }];
   }));
