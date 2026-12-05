@@ -2,6 +2,7 @@ import { callupInfo, isLegacyReserve } from "./callups.js";
 import { playerUsage, seasonAnalysis, streaks } from "./analysis.js";
 import { BAT_KEYS, PITCH_KEYS, STAT_LABELS, blankStats, compareStatistic, innings, rates, statisticValue } from "./box-score.js";
 import { matchesPlayer } from "./draft.js";
+import { canField } from "./fielding.js";
 import { playerWar, warEnvironment, warText } from "./war.js";
 import { OUTCOMES } from "./game.js";
 import { PITCH_NAMES, PITCH_RESULTS } from "./model.js";
@@ -172,6 +173,8 @@ const STAT_COLUMNS = {
     "RA9", "WAR",
   ],
 };
+const WAR_HEADING = { bat: "野手 WAR", pitch: "投手 WAR", field: "總 WAR" };
+const columnHeading = (type, key) => key === "WAR" ? WAR_HEADING[type] : key;
 export const DEFAULT_PLAYER_SORT = { bat: "PA", pitch: "IP", field: "GS" };
 export const formatStat = (key, value) => ["AVG", "OBP", "SLG", "OPS"].includes(key) ? decimal(value)
   : ["ERA", "WHIP", "RA9"].includes(key) ? decimal(value, 2)
@@ -184,7 +187,7 @@ function statRow(col, raw, type) {
 
 function statTable(type, rows, label) {
   const col = STAT_COLUMNS[type];
-  return table(["球員", ...col], rows.map(([name, data]) => [name, ...statRow(col, data, type)]), label);
+  return table(["球員", ...col.map(key => columnHeading(type, key))], rows.map(([name, data]) => [name, ...statRow(col, data, type)]), label);
 }
 
 function fieldTotals(report) {
@@ -208,28 +211,30 @@ function playedRoster(save, side) {
 }
 
 export function playerTable(save, pool, filters, period = "整季") {
-  const roles = save.expansion ? [0] : filters.team === "all" || filters.team == null ? [0, 1] : [Number(filters.team)];
+  const sides = save.expansion ? [0] : filters.team === "all" || filters.team == null ? [0, 1] : [Number(filters.team)];
   const env = save.warEnv ?? warEnvironment(save, pool, null);
   const type = filters.type;
   const sort = filters.sort ?? DEFAULT_PLAYER_SORT[type];
-  const list = roles.flatMap(side => playedRoster(save, side).map(id => {
+  const list = sides.flatMap(side => playedRoster(save, side).map(id => {
     const player = pool.players[id];
     if (!player || isLegacyReserve(id) || !matchesPlayer(player, filters.search)) return null;
+    if (type === "bat" && !canField(player, "DH")) return null;
+    if (type === "pitch" && !player.roles.includes("pitching")) return null;
     const report = save.totals[id] ?? blankStats();
-    const war = playerWar(report, player, env, side).total;
+    const war = playerWar(report, player, env, side);
     const line = type === "field" ? fieldTotals(report) : rates(report[type], type);
-    return { player, side, report, line: { ...line, WAR: war } };
+    return { player, side, report, line: { ...line, WAR: type === "field" ? war.total : war[type] } };
   })).filter(Boolean);
   list.sort((a, b) => compareStatistic(sort, statisticValue(a.line, sort), statisticValue(b.line, sort))
     || a.player.name.localeCompare(b.player.name));
   const overview = '<p class="meta">' + list.length + ' 位球員 · 共 ' + save.played.length + ' 場模擬紀錄'
-    + ' · WAR 為該範圍的野手與投手合計</p>';
+    + '</p>';
   if (!list.length) return overview + '<p class="empty-panel">沒有符合條件的球員。</p>';
   const name = ({ player, side, report }) => button(html(player.name), "player", { cls: "btn-small", data: "data-player=" + player.id })
     + '<span class="stats-inline">' + sideName(save, side) + " · " + html(player.position)
     + (((save.expansion ? save.league?.callups : save.callups)?.[player.id]) === side ? " · 名單外新秀遞補" : "")
     + (!report.bat.G && !report.pitch.G ? " · 未出賽" : "") + "</span>";
-  if (type === "field") return overview + table(["球員", "守位與先發場次", "守備機會", "失誤", "OAA", "DRS", "WAR"],
+  if (type === "field") return overview + table(["球員", "守位與先發場次", "守備機會", "失誤", "OAA", "DRS", WAR_HEADING.field],
     list.map(row => {
       const states = Object.entries(row.report.field).filter(([pos]) => pos !== "DH");
       return [name(row), states.map(([pos, line]) => html(pos) + " " + line.GS + " 場").join(" · ") || "—",
@@ -237,7 +242,7 @@ export function playerTable(save, pool, filters, period = "整季") {
     }), period + "守備成績")
     + '<p class="meta">OAA、DRS 為模擬估計。舊戰報的這兩項從新版比賽起開始累計。</p>';
   const columns = STAT_COLUMNS[type];
-  return overview + table(["球員", ...columns], list.map(row =>
+  return overview + table(["球員", ...columns.map(key => columnHeading(type, key))], list.map(row =>
     [name(row), ...columns.map(key => formatStat(key, row.line[key]))]), period + "球員成績");
 }
 
@@ -250,7 +255,7 @@ export function playersView(save, pool, filters, period = "整季") {
     + '<label>統計類型<select id="season-player-type">' + [["bat", "打擊"], ["pitch", "投球"], ["field", "守備"]]
       .map(([key, label]) => numberOpt(key, label, key === filters.type)).join("") + "</select></label>"
     + '<label>排序<select id="season-player-sort">'
-    + sortKeys.map(key => numberOpt(key, key + " · " + STAT_LABELS[key], key === (filters.sort ?? DEFAULT_PLAYER_SORT[filters.type]))).join("")
+    + sortKeys.map(key => numberOpt(key, columnHeading(filters.type, key) + " · " + STAT_LABELS[key], key === (filters.sort ?? DEFAULT_PLAYER_SORT[filters.type]))).join("")
     + '</select></label></div><div id="season-player-results" class="section-heading">' + playerTable(save, pool, filters, period) + "</div>");
 }
 
@@ -260,6 +265,8 @@ export function seasonPlayer(save, pool, id, period = "整季") {
   const numbers = playerUsage(save.played, side, id).sort((a, b) => b.numbers.length - a.numbers.length);
   const info = save.totals[id] ?? blankStats();
   const war = playerWar(info, card, save.warEnv ?? warEnvironment(save, pool), side);
+  const batting = canField(card, "DH") || info.bat.PA > 0;
+  const pitching = card.roles.includes("pitching") || info.pitch.G > 0;
   const called = (save.expansion ? save.league?.callups : save.callups)?.[id] === side;
   const positions = Object.entries(info.field).filter(([pos]) => pos !== "DH");
   const appearances = new Set(numbers.filter(row => ["starter", "substitute"].includes(row.status)).flatMap(row => row.numbers));
@@ -271,9 +278,11 @@ export function seasonPlayer(save, pool, id, period = "整季") {
   return '<div class="stack"><p class="meta">' + sideName(save, side) + " · " + positionDisplay(card) + " · 模擬出賽 "
     + appearances.size + " 場／已賽 " + save.played.length + ' 場</p>' + reason
     + (called ? '<p class="meta">40 人名單外新秀遞補 · ' + html(callupInfo(pool, id, positions[0]?.[0] ?? card.position)) + '</p>' : '')
-    + '<p><strong>總 WAR ' + warText(war.total) + '</strong> · 野手 ' + warText(war.bat) + ' · 投手 ' + warText(war.pitch) + '</p>'
-    + '<h3>' + period + '模擬數據</h3>' + statTable("bat", [[labelFor(pool, id), { ...info.bat, WAR: war.bat }]], period + "打擊")
-    + (info.pitch.G || card.roles.includes("pitching") ? statTable("pitch", [[labelFor(pool, id), { ...info.pitch, WAR: war.pitch }]], period + "投球") : "")
+    + (batting && pitching ? '<p><strong>總 WAR ' + warText(war.total) + '</strong> · 野手 ' + warText(war.bat)
+      + ' · 投手 ' + warText(war.pitch) + '</p>' : "")
+    + '<h3>' + period + '模擬數據</h3>'
+    + (batting ? statTable("bat", [[labelFor(pool, id), { ...info.bat, WAR: war.bat }]], period + "打擊") : "")
+    + (pitching ? statTable("pitch", [[labelFor(pool, id), { ...info.pitch, WAR: war.pitch }]], period + "投球") : "")
     + (positions.length ? table(["守位", "先發", "出賽", "守備局數", "守備事件", "失誤", "OAA", "DRS"],
       positions.map(([pos, line]) => [positionName(pos), line.GS, line.G, line.Tracked ? innings(line.O) : "—", line.Plays, line.E,
         formatStat("OAA", line.Tracked && pos !== "C" ? line.OAA : null), formatStat("DRS", line.Tracked ? line.DRS : null)]), "球員守備") : "")

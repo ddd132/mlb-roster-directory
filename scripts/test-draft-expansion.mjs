@@ -6,7 +6,7 @@ import { simulateGame } from "../docs/draft/game.js";
 import { blankStats } from "../docs/draft/box-score.js";
 import { draftRound, eligibleLineup, newSave, pickRound, replaySeason } from "../docs/draft/draft.js";
 import { canField, fieldingSkill, withFielding } from "../docs/draft/fielding.js";
-import { playerWar, warEnvironment } from "../docs/draft/war.js";
+import { playerWar, warEnvironment, warText } from "../docs/draft/war.js";
 import { advanceLeague, createLeague, standings, startLeague } from "../docs/draft/expansion.js";
 import { runLeagueForecast } from "../docs/draft/league-forecast.js";
 import { leagueLeaderResults, newLeaderFilters } from "../docs/draft/league-leaders.js";
@@ -19,7 +19,7 @@ import { leagueStarter } from "../docs/draft/lineup.js";
 import { makePool } from "../docs/draft/model.js";
 import { canStart, pitcherUsageProfile, pitchingRoom, reliefOutLimit, starterWorkload } from "../docs/draft/pitching-roles.js";
 import { withRatings } from "../docs/draft/rating.js";
-import { playerTable } from "../docs/draft/season-view.js";
+import { playerTable, seasonPlayer } from "../docs/draft/season-view.js";
 
 const read = name => readFileSync(new URL("../docs/data/" + name, import.meta.url));
 const compressed = name => JSON.parse(gunzipSync(read(name + ".json.gz")));
@@ -35,6 +35,26 @@ assert.deepEqual(["2B", "3B", "SS", "1B"].map(pos => canField(pool.players[67795
 const corner = Object.values(pool.players).find(player => player.fieldPositions.length === 1 && player.fieldPositions[0] === "RF" && canField(player, "RF"));
 assert.ok(canField(corner, "CF") && fieldingSkill(corner, "CF").range < fieldingSkill(corner, "RF").range);
 assert.ok(!canField(pool.players[671922], "DH") && !canField(pool.players[671922], "2B"));
+const [judge, smith, ohtani] = [592450, 671922, 660271];
+const playerReports = { [judge]: blankStats(), [smith]: blankStats(), [ohtani]: blankStats() };
+Object.assign(playerReports[judge].bat, { G: 29, PA: 125, AB: 110, H: 34, "2B": 6, HR: 10, BB: 15 });
+Object.assign(playerReports[smith].pitch, { G: 16, O: 62, HR: 1, BB: 4, SO: 33 });
+Object.assign(playerReports[ohtani].bat, { G: 29, PA: 125, AB: 110, H: 49, "2B": 11, HR: 12, BB: 15 });
+Object.assign(playerReports[ohtani].pitch, { G: 6, GS: 6, O: 86, HR: 12, BB: 18, SO: 16 });
+const roleSave = { name: "WAR 測試隊", year: 2026, expansion: true, rosters: [[judge, smith, ohtani], []],
+  records: [{ r: 40 }, { r: 0 }], played: Array(30).fill({}), totals: playerReports };
+const roleEnv = warEnvironment(roleSave, pool);
+for (const [type, order] of [["bat", [ohtani, judge]], ["pitch", [smith, ohtani]]]) {
+  const markup = playerTable(roleSave, pool, { type, sort: "WAR", search: "" });
+  const rows = [...markup.matchAll(/data-player=(\d+)[^>]*>[\s\S]*?<td>([^<]+)<\/td><\/tr>/g)];
+  assert.deepEqual(rows.map(([, id]) => +id), order);
+  assert.deepEqual(rows.map(([, , value]) => value),
+    order.map(id => warText(playerWar(playerReports[id], pool.players[id], roleEnv, 0)[type])));
+}
+assert.ok(!seasonPlayer(roleSave, pool, smith).includes('scope="col">野手 WAR'));
+assert.ok(!seasonPlayer(roleSave, pool, judge).includes('scope="col">投手 WAR'));
+const twoWayStats = seasonPlayer(roleSave, pool, ohtani);
+assert.ok(twoWayStats.includes('scope="col">野手 WAR') && twoWayStats.includes('scope="col">投手 WAR'));
 const seed = process.env.DRAFT_TEST_SEED ?? "2026-TEST";
 const base = leagueOptions();
 assert.equal(leaderMinimum("bat", 5), 16);
@@ -261,7 +281,7 @@ while (save.phase !== "complete" && number < goal) {
     const env = warEnvironment(save, plan.pool, plan);
     const teamStats = { ...clubPlayerStats(save), warEnv: env };
     const ownStats = playerTable(teamStats, plan.pool, { type: "bat", search: "" });
-    assert.ok(ownStats.includes('scope="col">WAR'));
+    assert.ok(ownStats.includes('scope="col">野手 WAR'));
     const defense = playerTable(teamStats, plan.pool, { type: "field", search: "" });
     assert.ok(defense.includes('scope="col">OAA') && defense.includes('scope="col">DRS'));
     for (const role of ["bat", "pitch"]) {
