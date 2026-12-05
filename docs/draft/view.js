@@ -1,3 +1,4 @@
+import { isLegacyReserve } from "./callups.js";
 import { escape } from "../mlb.js";
 import { BASELINE } from "./forecast-talent.js";
 import { POSITION_NAMES } from "./model.js";
@@ -9,7 +10,7 @@ export const sideName = (save, side) => escape(side === 0 ? save.name : save.aiN
 export const positionName = key => escape(POSITION_NAMES[key] ?? key);
 export const pct = (value, digits = 1) => value == null ? "—" : (value * 100).toFixed(digits) + "%";
 export const decimal = (value, digits = 3) => value == null ? "—" : value.toFixed(digits).replace(/^0[.]/, ".");
-export const labelFor = (pool, id) => escape(pool.players[id]?.name ?? "—");
+export const labelFor = (pool, id) => escape(isLegacyReserve(id) ? "舊版模擬替補" : pool.players[id]?.name ?? "—");
 export const positionDisplay = player => escape(player.positionZh || POSITION_NAMES[player.position] || player.position);
 export const names = (pool, ids) => ids.map(id => labelFor(pool, id)).join("、");
 export const shortDate = date => Number(date.slice(5, 7)) + "/" + Number(date.slice(8, 10));

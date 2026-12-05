@@ -1,3 +1,4 @@
+import { isLegacyReserve } from "./callups.js";
 import { playerWar } from "./war.js";
 import { BAT_KEYS, BAT_WAR_KEYS, PITCH_KEYS, PITCH_WAR_KEYS, compareStatistic, rates, statisticValue } from "./box-score.js";
 
@@ -53,7 +54,7 @@ export function leaguePlayerRanks(league, plan, type, metric, env) {
     const games = (record?.regular?.w ?? 0) + (record?.regular?.l ?? 0);
     const minimum = leaderMinimum(type, games);
     const ids = new Set(team.ids.filter(id => plan.pool.players[id]?.roles.includes(role)));
-    for (const id of Object.keys(totals)) ids.add(Number(id));
+    for (const id of Object.keys(totals)) if (!isLegacyReserve(id)) ids.add(Number(id));
     return [...ids].map(id => {
       const player = plan.pool.players[id] ?? { id, name: "球員 #" + id };
       const detail = legacyPitchDetails ? record?.pitching?.[id] : null;

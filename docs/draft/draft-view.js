@@ -1,3 +1,4 @@
+import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { canField } from "./fielding.js";
 import { canStart } from "./pitching-roles.js";
 import { matchesPlayer, roleLabel } from "./draft.js";
@@ -190,7 +191,7 @@ export function draftView(save, pool, round, state) {
 
 function selectPlayers(ids, selected, pool, attr, label, id = "") {
   return '<select ' + (id ? 'id="' + id + '" ' : "") + attr + ' aria-label="' + label + '">'
-    + intOption("", "由替補遞補", selected == null)
+    + intOption("", "依守位自動調度", selected == null)
     + [...ids].sort((a, b) => pool.players[a].name.localeCompare(pool.players[b].name))
       .map(id => intOption(id, labelFor(pool, id) + " · " + html(pool.players[id].position), id === selected)).join("") + "</select>";
 }
@@ -198,7 +199,9 @@ function selectPlayers(ids, selected, pool, attr, label, id = "") {
 export function lineupView(save, pool, schedule) {
   const config = save.configs[0], ids = save.rosters[0];
   const editable = save.phase === "lineup";
-  const preview = fieldTeam(ids, config, pool, {}, schedule[0], 0);
+  const claims = { ...save.callups };
+  const opening = { ...schedule[0], callUp: callupSelector(pool, callupBoard(pool, save.rosters), claims, [0, 1]) };
+  const preview = fieldTeam(ids.concat(teamCallups(claims, 0)), config, pool, {}, opening, 0);
   const active = [];
   for (const [title, condition] of [
     ["先發與打線", row => row.status === "starter"],

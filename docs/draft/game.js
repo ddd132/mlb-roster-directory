@@ -1,7 +1,8 @@
 import { clamp, countAfterCall, matchup, samplePitch, seeded } from "./model.js";
 import { battingValue } from "./draft.js";
 import { chooseReliever, defenseSlots, eligibleSlot, fieldTeam, leagueStarter, pitcherFatigue, recentLoad,
-  restingReliever, withClassicReserves } from "./lineup.js";
+  injuryReplacement, restingReliever } from "./lineup.js";
+import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { boxScore } from "./box-score.js";
 import { fieldingSkill, fieldingValue, isOutfield, neutralErrorRate } from "./fielding.js";
 import { canStart, pitchingRoom, starterWorkload } from "./pitching-roles.js";
@@ -213,7 +214,7 @@ function checkInjury(context, batting, pitching) {
     const choice = chooseReliever(pitching, pool, context.usage[pitching.side], context.schedule,
       { inning: state.inning, lead: state.score[pitching.side] - state.score[batting.side], outs: state.outs }, true);
     const slot = pitching.lineup.find(slot => slot.id === current.id);
-    const replacement = slot ? eligibleSlot(pitching, pool, slot, "field") : null;
+    const replacement = slot && choice ? injuryReplacement(pitching, pool, slot, context.usage[pitching.side], context.schedule) : null;
     if (choice && (!slot || replacement && replacement.id !== choice.id)) {
       injury(context, pitching, pool.players[current.id], 2 + Math.floor(random() * 11), "手臂不適");
       switchPitcher(context, pitching, choice, "先前投手傷退");
@@ -223,7 +224,7 @@ function checkInjury(context, batting, pitching) {
   const battingSlot = batting.lineup[batting.order % 9];
   if (battingSlot.id !== batting.pitcher && !pool.players[battingSlot.id].replacement && random() < 0.00042) {
     const player = pool.players[battingSlot.id];
-    const replacement = eligibleSlot(batting, pool, battingSlot, "field");
+    const replacement = injuryReplacement(batting, pool, battingSlot, context.usage[batting.side], context.schedule);
     if (replacement) {
       const base = state.bases.findIndex(runner => runner?.id === player.id);
       injury(context, batting, player, 1 + Math.floor(random() * 9), "跑動時拉傷");
@@ -595,11 +596,21 @@ function beginHalf(context) {
 }
 
 export function simulateGame(save, pool, schedule) {
-  if (!schedule.clubs) pool = withClassicReserves(pool);
+  const clubs = save.clubIds ?? [0, 1];
+  const claims = { ...save.callups };
+  const recruits = [];
+  const board = save.callupBoard ?? callupBoard(pool, save.rosters);
+  const recruit = callupSelector(pool, board, claims, clubs);
+  schedule = { ...schedule, callUp: (side, role, ready) => {
+    const player = recruit(side, role, ready);
+    if (player) recruits.push({ side, role, id: player.id });
+    return player;
+  } };
+  const rosters = save.rosters.map((ids, side) => [...ids, ...teamCallups(claims, clubs[side])]);
   const random = seeded((save.simulationSeed ?? save.seed) + "|game|" + schedule.number);
   const usage = structuredClone(save.usage);
-  const starts = schedule.clubs ? save.rosters.map((ids, side) => leagueStarter(ids, save.configs[side], pool, usage[side], schedule, side)) : [];
-  const teams = save.rosters.map((ids, side) => fieldTeam(ids, save.configs[side], pool, usage[side], schedule, side,
+  const starts = schedule.clubs ? rosters.map((ids, side) => leagueStarter(ids, save.configs[side], pool, usage[side], schedule, side)) : [];
+  const teams = rosters.map((ids, side) => fieldTeam(ids, save.configs[side], pool, usage[side], schedule, side,
     starts[side], pool.players[starts[1 - side]?.starter]?.throws));
   for (const team of teams) {
     team.fielded = team.original.map(slot => ({ ...slot }));
@@ -664,13 +675,13 @@ export function simulateGame(save, pool, schedule) {
     }
     if (schedule.clubs) finishLeagueTeam(context, team, sideUsage);
   }
-  const { clubs, ...clock } = schedule;
+  const { clubs: scheduledClubs, callUp, ...clock } = schedule;
   const game = {
     ...clock, inning: state.inning, score: state.score, lines: context.lines, events: context.events,
-    injuries: context.injuries, weather: { wind: context.wind, rain: context.rain }, year: save.year,
+    injuries: context.injuries, ...(recruits.length ? { callups: recruits } : {}), weather: { wind: context.wind, rain: context.rain }, year: save.year,
     teams: teams.map(team => ({
-      name: clubs?.[team.side].name ?? teamLabel(team.side), starting: team.original, fielded: team.fielded, pitching: team.pitching,
-      ...(clubs ? { platoon: team.platoon === "L" ? "L" : "R", expected: team.expected } : {}),
+      name: scheduledClubs?.[team.side].name ?? teamLabel(team.side), starting: team.original, fielded: team.fielded, pitching: team.pitching,
+      ...(scheduledClubs ? { platoon: team.platoon === "L" ? "L" : "R", expected: team.expected } : {}),
       hitters: [...team.hitters], blockingRuns: team.blockingRuns, limit: team.limit, appearances: team.appearances.map(row => {
         if (row.status === "bench" && !team.active.has(row.id)) return { ...row, status: "reserve", reason: "應急遞補調整" };
         if (row.status === "bench" && team.used.has(row.id)) return { ...row, status: "substitute", reason: "替補上場" };
@@ -679,7 +690,7 @@ export function simulateGame(save, pool, schedule) {
     })),
   };
   const scored = boxScore(game);
-  return { game: { ...game, ...scored }, usage };
+  return { game: { ...game, ...scored }, usage, callups: claims };
 }
 
 function finishLeagueTeam(context, team, sideUsage) {

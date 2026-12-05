@@ -96,9 +96,9 @@ def resolve(payload, value):
     return payload[value["__ref"]] if value and "__ref" in value else value or {}
 
 
-def pipeline_rankings(organization, organization_ids, season):
-    slug = urlparse(organization["rosterUrl"]).path.split("/")[1] if organization else "top100"
-    limit = 30 if organization else 100
+def pipeline_rankings(organization, organization_ids, season, position=None):
+    slug = position or (urlparse(organization["rosterUrl"]).path.split("/")[1] if organization else "top100")
+    limit = 10 if position else 30 if organization else 100
     url = f"{PIPELINE}/{season}/{slug}"
     page = PipelinePage()
     page.feed(download(url).decode("utf-8"))

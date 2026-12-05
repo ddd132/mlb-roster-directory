@@ -1,3 +1,4 @@
+import { callupInfo, isLegacyReserve } from "./callups.js";
 import { innings, rates } from "./box-score.js";
 import { LEAGUE_VERSION, standings } from "./expansion.js";
 import { leagueLeadersView } from "./league-leaders.js";
@@ -39,7 +40,7 @@ function manualLineup(save, pool, plan, hand) {
   const columns = lineup.map((row, i) => '<div class="lineup-row"><label>' + (i + 1) + " 棒 · " + positionName(row.position) + '</label>'
     + choose(row.id, ids.filter(id => canField(pool.players[id], row.position)),
       'data-league-slot="' + i + '" data-hand="' + hand + '" aria-label="第 ' + (i + 1) + ' 棒 ' + positionName(row.position) + '"',
-      "由替補遞補")
+      "依守位自動調度")
     + '<div class="lineup-moves">' + button("上移", "league-order", { cls: "btn-small", data: 'data-hand="' + hand + '" data-index=' + i + ' data-step=-1', disabled: i === 0 })
     + button("下移", "league-order", { cls: "btn-small", data: 'data-hand="' + hand + '" data-index=' + i + ' data-step=1', disabled: i === 8 })
     + '</div>' + (positionFit(pool.players[row.id], row.position) === "corner-to-center"
@@ -64,12 +65,15 @@ export function leagueOpening(save, pool, plan, hand) {
   const team = plan.teams[0];
   const opening = save.league?.openingReport ?? { ...team, platoon: team.config.platoon };
   const pitch = new Set(opening.openingPitch);
-  const roster = opening.opening.map(id => [labelFor(pool, id), positionName(pool.players[id].position),
-    pitch.has(id) ? opening.starting.includes(id) ? "先發輪值" : "牛棚" : "野手"]);
+  const roster = opening.opening.filter(id => pool.players[id] && !isLegacyReserve(id)).map(id => {
+    const role = pitch.has(id) ? opening.starting.includes(id) ? "先發輪值" : "牛棚" : "野手";
+    return [labelFor(pool, id), positionName(pool.players[id].position),
+      role + ((opening.callups ?? []).includes(id) ? " · 名單外新秀遞補" : "")];
+  });
   const draftLoss = Object.values(plan.teams).filter(club => club.id !== 0 && (club.gone.length || club.outsideLimit.length)).map(club => [
     clubName(plan, club.id), save.expansion.ownership === "expansion" ? names(pool, club.gone) : "原隊保留",
     names(pool, club.promoted) || "—", names(pool, club.outsideLimit) || "—"]);
-  const converted = opening.openingPitch.filter(id => !opening.starting.includes(id) && pool.players[id].draftRating.pitcher.conversion > 0);
+  const converted = opening.openingPitch.filter(id => !opening.starting.includes(id) && pool.players[id]?.draftRating?.pitcher.conversion > 0);
   const controls = save.phase === "lineup" ? button("確認陣容，開始聯賽", "start-season", { cls: "btn-primary" }) : button("回到聯賽", "view", { data: 'data-view="season"', cls: "btn-primary" });
   const platoon = opening.platoon.right.map((slot, i) => [i + 1, positionName(slot.position), labelFor(pool, slot.id),
     positionName(opening.platoon.left[i].position), labelFor(pool, opening.platoon.left[i].id)]);
@@ -192,8 +196,8 @@ export function leagueDashboard(save, pool, plan, page, weeks, week, stats) {
 
 function postseasonView(save, pool, plan) {
   const post = save.league.post;
-  const batting = Object.entries(save.league.postBat ?? {}).sort((a, b) => b[1].RBI - a[1].RBI);
-  const pitchers = Object.entries(save.league.postPitch ?? {}).sort((a, b) => b[1].O - a[1].O);
+  const batting = Object.entries(save.league.postBat ?? {}).filter(([id]) => !isLegacyReserve(id)).sort((a, b) => b[1].RBI - a[1].RBI);
+  const pitchers = Object.entries(save.league.postPitch ?? {}).filter(([id]) => !isLegacyReserve(id)).sort((a, b) => b[1].O - a[1].O);
   return (post.champion != null ? '<p><b>冠軍 · ' + clubName(plan, post.champion) + '</b></p>' : '')
     + table(["輪次", "對戰", "系列賽戰績", "勝隊"], postseasonGames(post).map(series => [ROUNDS[series.round],
       series.clubs.map(id => clubName(plan, id)).join(" 對 "), series.wins.join("–"), clubName(plan, series.winner)]), "季後賽對戰")
@@ -209,7 +213,7 @@ export function leagueMonthReport(row, pool, plan) {
   return '<div class="stack"><p>' + row.wins + ' 勝 ' + row.losses + ' 敗 · 讀取至 G' + String(row.game).padStart(3, "0") + '</p>'
     + standingsTable(row.standings, plan)
     + '<h3>開季主力累計</h3>' + table(["球員", "PA", "IP"], (row.opening ?? []).map(([id, pa, outs]) => [labelFor(pool, id), pa, innings(outs)]), "開季主力累計")
-    + '<h3>3A 累計消耗</h3>' + table(["球員", "PA", "IP"], row.depth.map(([id, pa, outs]) => [labelFor(pool, id), pa, innings(outs)]), "3A 累計消耗")
+    + '<h3>備用與遞補球員累計</h3>' + table(["球員", "PA", "IP"], row.depth.map(([id, pa, outs]) => [labelFor(pool, id), pa, innings(outs) ]), "備用與遞補球員累計")
     + '<h3>先發投手局數上限</h3>' + table(["投手", "已投", "上限"], limits.map(([id, outs, cap]) => [
       labelFor(pool, id), innings(outs), innings(cap)]), "局數上限進度")
     + (row.catchers?.length ? '<h3>捕手負荷</h3>' + table(["球員", "蹲捕場次", "蹲捕局數", "場次上限"], row.catchers.map(([id, games, outs, cap]) =>
@@ -219,14 +223,14 @@ export function leagueMonthReport(row, pool, plan) {
 function leagueSummary(save, pool, plan, forecast) {
   const stats = save.league.records[0], own = stats.regular;
   const env = warEnvironment(save, pool, plan);
-  const contribution = clubPlayerStats(save).rosters[0].map(id => {
+  const contribution = clubPlayerStats(save).rosters[0].filter(id => !isLegacyReserve(id)).map(id => {
     const report = save.totals[id];
     return { id, report, war: playerWar(report, pool.players[id], env, 0) };
   }).sort((a, b) => b.war.total - a.war.total || a.id - b.id).map(({ id, report, war }) =>
     [labelFor(pool, id), report?.bat.PA ?? 0, innings(report?.pitch.O ?? 0), warText(war.bat), warText(war.pitch), warText(war.total)]);
   const all = Object.entries(save.league.records);
   const award = (key, minimum, sort, values) => all.flatMap(([team, record]) => Object.entries(record[key])
-    .filter(([id, row]) => !pool.players[id]?.replacement && minimum(row)).map(([id, row]) => ({ team, id, row })))
+    .filter(([id, row]) => !isLegacyReserve(id) && minimum(row)).map(([id, row]) => ({ team, id, row })))
     .sort((a, b) => sort(b.row) - sort(a.row)).slice(0, 5).map(({ team, id, row }) => [labelFor(pool, id), clubName(plan, team), ...values(row)]);
   const batting = award("bat", row => row.PA >= 350, row => (rates(row, "bat").OPS ?? 0) * Math.sqrt(row.PA),
     row => [row.PA, row.HR, row.RBI, decimal(rates(row, "bat").OPS)]);
@@ -313,11 +317,14 @@ function postgame(game, pool, plan) {
     + (row.il ? row.il + ' 天 IL' : '預計缺陣 ' + row.days + ' 天'));
   const rested = game.league.bullpen?.filter(row => row.rest).map(row => row.id)
     ?? (listed.rested ?? []).filter(id => id !== game.teams[0].pitching[0].id);
+  const rookies = (listed.rookies ?? []).map(({ id, role }) => labelFor(pool, id) + " · " + positionName(role)
+    + " · " + html(callupInfo(pool, id, role) ?? "MLB Pipeline"));
   const score = seriesScore ? '<p>系列賽 · ' + seriesClubs.map((id, i) => clubName(plan, id) + " " + seriesScore[i]).join("–") + '</p>' : '';
   return '<p><b>' + recordText(after[0]) + '</b> · ' + (game.postseason ? "季後賽戰績" : "全聯盟第 " + (ranks.indexOf(rank) + 1)
     + ' 名 · 勝差 ' + (first.w - rank.w + rank.l - first.l) / 2) + '</p>' + score
     + table(["賽後通報", "球員"], [["下場強制休兵", names(pool, rested) || "—"], ["傷兵", injury.join("、") || "—"],
-      ["復出", names(pool, listed.returned) || "—"], ["由 3A 遞補", names(pool, listed.called) || "—"],
+      ["復出", names(pool, listed.returned) || "—"], ["由隊內遞補", names(pool, listed.called.filter(id => !isLegacyReserve(id))) || "—"],
+      ...(rookies.length ? [["40 人名單外新秀遞補", rookies.join("、")]] : []),
       ["退出本場登錄名單", names(pool, listed.optioned) || "—"],
       ["下一場預計先發", next ? labelFor(pool, next.starter) + " · 對 " + clubName(plan, next.opponent) : "—"]], "賽後狀態與名單異動")
     + bullpenReport(game, pool);

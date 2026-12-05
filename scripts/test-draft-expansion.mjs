@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
+import { callupSelector, isLegacyReserve } from "../docs/draft/callups.js";
+import { simulateGame } from "../docs/draft/game.js";
 import { blankStats } from "../docs/draft/box-score.js";
-import { draftRound, newSave, pickRound, replaySeason } from "../docs/draft/draft.js";
+import { draftRound, eligibleLineup, newSave, pickRound, replaySeason } from "../docs/draft/draft.js";
 import { canField, fieldingSkill, withFielding } from "../docs/draft/fielding.js";
 import { playerWar, warEnvironment } from "../docs/draft/war.js";
 import { advanceLeague, createLeague, standings, startLeague } from "../docs/draft/expansion.js";
@@ -129,9 +131,38 @@ assert.ok(Object.values(plan.teams).every(team => team.opening.length === 26 && 
 assert.ok(Object.values(plan.teams).every(team => team.starting.length === 5
   && team.starting.every(id => canStart(plan.pool.players[id]))));
 const team = plan.teams[114];
+const allowed = Object.values(plan.callupBoard).flat();
+const active40 = new Set(snapshot.teams.flatMap(club => club.players.concat(club.exemptPlayers ?? []).map(player => player.id)));
+const occupied = new Set(Object.values(plan.teams).flatMap(club => club.ids));
+assert.ok(allowed.length > 100);
+assert.ok(allowed.every(id => id > 0 && !active40.has(id) && !occupied.has(id)));
+const claims = {};
+const callUp = callupSelector(plan.pool, plan.callupBoard, claims, [0, 114]);
+const [firstCatcher, secondCatcher] = plan.callupBoard.C;
+assert.equal(callUp(0, "C").id, firstCatcher);
+assert.equal(callUp(1, "C").id, secondCatcher);
+assert.deepEqual(claims, { [firstCatcher]: 0, [secondCatcher]: 114 });
+assert.equal(plan.pool.players[firstCatcher].name, "Rainiel Rodriguez");
+const catcherOnly = { ...hicks, id: 1, fieldPositions: ["C"] };
+assert.deepEqual(eligibleLineup([hicks, catcherOnly], [{ id: hicks.id, position: "C" }, { id: null, position: "1B" }]),
+  [{ id: 1, position: "C" }, { id: hicks.id, position: "1B" }]);
 const fallback = leagueStarter(shortRelievers, { rotation: [...shortRelievers, null, null, null] }, plan.pool, {},
-  { ...plan.playerSchedule[0], clubs: [{ ...team, games: 0 }] }, 0).starter;
-assert.ok(team.reservePitch.includes(fallback) && canStart(plan.pool.players[fallback]));
+  { ...plan.playerSchedule[0], clubs: [{ ...team, games: 0 }], callUp }, 0).starter;
+assert.equal(fallback, plan.callupBoard.SP.find(id => id !== firstCatcher && id !== secondCatcher));
+assert.ok(canStart(plan.pool.players[fallback]));
+const sides = [plan.teams[0], team];
+const injuredCatchers = sides.map(club => Object.fromEntries(club.ids.filter(id => canField(plan.pool.players[id], "C"))
+  .map(id => [id, { until: 200 }])));
+const shortage = simulateGame({ ...save, clubIds: sides.map(club => club.id), callupBoard: plan.callupBoard,
+  rosters: sides.map(club => club.ids), configs: sides.map(club => club.gameConfig), usage: injuredCatchers }, plan.pool,
+{ ...plan.playerSchedule[0], clubs: sides.map(club => ({ name: club.name, opening: club.opening, games: 0 })) });
+assert.deepEqual(shortage.game.callups.filter(row => row.role === "C").map(row => row.id), [firstCatcher, secondCatcher]);
+for (const [side, id] of [firstCatcher, secondCatcher].entries()) {
+  assert.equal(shortage.game.teams[side].starting.find(row => row.position === "C").id, id);
+  assert.ok(shortage.game.box[id].bat.PA > 0 && shortage.game.box[id].field.C.GS === 1);
+  assert.equal(shortage.callups[id], sides[side].id);
+}
+console.log("Forced catcher shortages verified", [firstCatcher, secondCatcher].map(id => plan.pool.players[id].name));
 const full = process.argv.includes("--full");
 const forecast = runLeagueForecast(save, plan, { count: full ? 1000 : 6 });
 assert.equal(forecast.table.length, 31);
@@ -171,6 +202,8 @@ while (save.phase !== "complete" && number < goal) {
   assert.equal(game.league.ids[0], 0);
   assert.ok(game.events.length > 20);
   assert.ok(game.teams.every(team => team.appearances.filter(row => ["starter", "bench", "substitute"].includes(row.status)).length === 26));
+  assert.ok(game.teams.every(team => team.appearances.every(({ id }) => !isLegacyReserve(id))));
+  assert.ok((game.callups ?? []).every(row => save.league.callups[row.id] === game.league.ids[row.side]));
   assert.ok(game.teams.every(team => team.starting.length === 9 && team.pitching.length >= 1));
   assert.ok(game.teams.every(team => team.pitching.every(row => game.box[row.id].pitch.R >= game.box[row.id].pitch.ER)));
   for (const team of game.teams) {

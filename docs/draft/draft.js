@@ -197,18 +197,21 @@ export function positionValue(player, position) {
   return battingValue(player) * 0.55 + fieldingValue(player, position) * 1.3;
 }
 
-export function eligibleLineup(players, preferred = lineupPriority.map(position => ({ position }))) {
+export function eligibleLineup(players, preferred = lineupPriority.map(position => ({ position })), eligible = canField) {
   const byId = new Map(players.map(player => [player.id, player]));
   const occupied = new Set();
   const lineup = preferred.map(({ position, id }) => {
-    const keep = !occupied.has(id) && canField(byId.get(id), position);
+    const keep = byId.has(id) && !occupied.has(id) && eligible(byId.get(id), position);
     if (keep) occupied.add(id);
     return { position, id: keep ? id : null };
   });
-  const options = Object.fromEntries(lineup.filter(slot => slot.id == null).map(({ position }) => [position,
-    players.filter(player => !occupied.has(player.id) && canField(player, position))
-      .sort((a, b) => positionValue(b, position) - positionValue(a, position) || a.id - b.id)]));
-  const locations = new Map();
+  const vacancies = lineup.filter(slot => slot.id == null);
+  if (!vacancies.length) return lineup;
+  const options = Object.fromEntries(lineup.map(({ position }) => [position,
+    players.filter(player => eligible(player, position))
+      .sort((a, b) => Number(occupied.has(a.id)) - Number(occupied.has(b.id))
+        || positionValue(b, position) - positionValue(a, position) || a.id - b.id)]));
+  const locations = new Map(lineup.filter(slot => slot.id != null).map(slot => [slot.id, slot]));
   const fill = (slot, tried) => {
     for (const { id } of options[slot.position]) {
       if (tried.has(id)) continue;
@@ -221,8 +224,7 @@ export function eligibleLineup(players, preferred = lineupPriority.map(position 
     }
     return false;
   };
-  const vacancies = lineup.filter(slot => slot.id == null)
-    .sort((a, b) => options[a.position].length - options[b.position].length);
+  vacancies.sort((a, b) => options[a.position].length - options[b.position].length);
   for (const slot of vacancies) fill(slot, new Set());
   return lineup;
 }

@@ -219,6 +219,18 @@ export function makePool(snapshot, archive, minor = null) {
       seen.add(card.id);
     }
   }
+  const callupRankings = Object.fromEntries((minor?.callups ?? []).map(player => [player.id, player]));
+  for (const card of minor?.callups ?? []) {
+    if (seen.has(card.id)) continue;
+    const positions = card.position?.split("/") ?? [];
+    const primary = card.listedPosition ?? positions[0];
+    const position = ["LHP", "RHP"].includes(primary) ? "P" : primary === "INF" ? "IF" : primary;
+    const fieldPositions = [...new Set([card.listedPosition, ...positions])].filter(pos => POSITIONS.includes(pos) && pos !== "DH");
+    entries.push([card.orgId, { ...minor.people[card.id], ...card, position: position || "UT", fieldPositions,
+      affiliate: card.affiliate ?? "小聯盟新秀",
+      throws: minor.people[card.id]?.throws ?? (positions.includes("LHP") ? "L" : "R") }]);
+    seen.add(card.id);
+  }
   const players = entries.map(([team, card]) => {
     const { id, name, position, positionZh, bats, throws, searchAliases, age } = card;
     const hitting = profile(id, "hitting", archive, refs, years, minor);
@@ -228,7 +240,7 @@ export function makePool(snapshot, archive, minor = null) {
     const roles = [hasHitting ? "hitting" : null, hasPitching ? "pitching" : null].filter(Boolean);
     return {
       id, name, position, positionZh, bats, throws, age, aliases: searchAliases ?? [],
-      team, affiliate: card.affiliate, roles, hitting, pitching, defense: estimateDefense(card, archive, years),
+      team, affiliate: card.affiliate, fieldPositions: card.fieldPositions, roles, hitting, pitching, defense: estimateDefense(card, archive, years),
       speed: archive.speed?.[id] ?? (hasHitting ? 27 : 25),
       speedObserved: Number.isFinite(archive.speed?.[id]),
       pitchMix: archive.mix[id] ?? { FF: 48, SI: 9, SL: 21, CH: 13, CU: 9 },
@@ -242,7 +254,8 @@ export function makePool(snapshot, archive, minor = null) {
     rosterDate: snapshot.rosterDate, rosterCapturedAt: snapshot.capturedAt, sourceSeason: archive.season,
     rosterSource: snapshot.rosterSource,
     statsCapturedAt: archive.capturedAt, league: refs[archive.season],
-    ...(minor ? { affiliates, parks: minor.parks, aaaDate: minor.aaaDate } : {}) };
+    ...(minor ? { affiliates, parks: minor.parks, aaaDate: minor.aaaDate,
+      ...(minor.callups ? { callupRankings } : {}) } : {}) };
 }
 
 export function sourceRates(profile, side) {

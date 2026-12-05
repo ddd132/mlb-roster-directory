@@ -5,17 +5,20 @@ import { gunzipSync } from "node:zlib";
 import { keyPlays, seasonAnalysis } from "../docs/draft/analysis.js";
 import { advanceSeason, boxScore } from "../docs/draft/box-score.js";
 import { draftLimits, draftRound, makeSchedule, matchText, newSave, pickRound, validateLineup } from "../docs/draft/draft.js";
-import { canField } from "../docs/draft/fielding.js";
-import { withClassicReserves } from "../docs/draft/lineup.js";
+import { canField, withFielding } from "../docs/draft/fielding.js";
+import { withRatings } from "../docs/draft/rating.js";
 import { replaceRunner, simulateGame, timingRuns } from "../docs/draft/game.js";
 import { countAfterCall, makePool, matchup, pitchTransitions, shrink } from "../docs/draft/model.js";
 
 const read = path => readFileSync(new URL(path, import.meta.url));
 const snapshot = JSON.parse(read("../docs/data/rosters.json"));
 const archive = JSON.parse(gunzipSync(read("../docs/data/draft-stats.json.gz")));
-const pool = withClassicReserves(makePool(snapshot, archive));
+const compressed = name => JSON.parse(gunzipSync(read("../docs/data/" + name + ".json.gz")));
+const forecast = { ...compressed("draft-forecast"), minor: compressed("draft-expansion") };
+const pool = withFielding(withRatings(makePool(snapshot, archive, forecast.minor), forecast), compressed("draft-fielding"), forecast);
 const seed = "2026-TEST";
-let save = newSave(pool, "測試隊", seed, 2026);
+const draftPool = makePool(snapshot, archive);
+let save = newSave(draftPool, "測試隊", seed, 2026);
 
 assert.equal(shrink(20, 100, 0.22), 0.21);
 assert.deepEqual(draftLimits(20, 20), { min: 2, max: 2, doubles: 10 });
@@ -48,13 +51,13 @@ function terminalModel(balls, strikes) {
 terminalModel(0, 0).forEach((p, i) => assert.ok(Math.abs(p - targets[i]) < 1e-12));
 
 while (save.phase === "draft") {
-  const round = draftRound(save, pool);
+  const round = draftRound(save, draftPool);
   assert.equal(round.first, (round.number - 1) % 2);
   const choices = round.recommendations.slice(0, round.limits.max).map(p => p.id);
   const previous = save;
-  save = pickRound(save, pool, round.number, choices);
-  assert.throws(() => pickRound(save, pool, round.number, choices));
-  assert.deepEqual(draftRound(previous, pool).ai, round.ai);
+  save = pickRound(save, draftPool, round.number, choices);
+  assert.throws(() => pickRound(save, draftPool, round.number, choices));
+  assert.deepEqual(draftRound(previous, draftPool).ai, round.ai);
   const confirmed = save.rounds.at(-1);
   assert.ok(confirmed.ai.every(pick => !choices.includes(pick.id)));
   if (round.first === 0) {
@@ -87,6 +90,7 @@ for (const scheduled of schedule) {
   for (const side of [0, 1]) {
     const batting = game.teams[side].hitters.map(id => game.box[id].bat);
     const pitching = game.teams[1 - side].pitching.map(({ id }) => game.box[id].pitch);
+    assert.ok(game.teams[side].appearances.every(({ id }) => id > 0));
     assert.ok(game.teams[side].fielded.every(({ id, position }) => canField(pool.players[id], position)));
     const events = game.events.filter(event => event.side === side);
     const bat = key => batting.reduce((sum, stat) => sum + stat[key], 0);

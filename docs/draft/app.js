@@ -5,7 +5,6 @@ import { automaticLineup, draftRound, leagueLineup, makeSchedule, makeSeed, matc
 import { availableList, depthTable, draftView, home, lineupView, roundReceipt, saveDescription } from "./draft-view.js";
 import { createLeague, LEAGUE_VERSION, startLeague } from "./expansion.js";
 import { canField, withFielding } from "./fielding.js";
-import { withClassicReserves } from "./lineup.js";
 import { warEnvironment } from "./war.js";
 import { FORECAST_VERSION } from "./forecast-talent.js";
 import { forecastView } from "./forecast-view.js";
@@ -184,8 +183,8 @@ function command(type, payload, progress) {
   });
 }
 
-const leagueInput = ({ name, seed, simulationSeed, year, rosters, configs, expansion }) =>
-  ({ name, seed, simulationSeed, year, rosters, configs, expansion });
+const leagueInput = ({ name, seed, simulationSeed, year, rosters, configs, expansion, league }) =>
+  ({ name, seed, simulationSeed, year, rosters, configs, expansion, callups: league?.callups });
 
 async function ensureWorker() {
   if (worker) return;
@@ -290,7 +289,14 @@ async function prepareSave(selected, data) {
   }
   const models = await loadForecastData().catch(() => null);
   if (models) savedPool = withFielding(savedPool, models.fielding, models);
-  if (!selected.expansion) savedPool = withClassicReserves(savedPool);
+  if (!savedPool.callupRankings && models?.minor.callups) {
+    const current = await ratedPool(snapshot);
+    const prospects = Object.keys(current.callupRankings).filter(id => !savedPool.players[id])
+      .map(id => [id, current.players[id]]).filter(([, player]) => player);
+    savedPool = { ...savedPool, key: savedPool.key + "|callups|" + models.minor.capturedAt,
+      players: { ...savedPool.players, ...Object.fromEntries(prospects) }, callupRankings: current.callupRankings };
+    selected = await writeSave({ ...selected, poolKey: savedPool.key }, { pool: savedPool });
+  }
   if (selected.configs.length) selected = { ...selected, configs: selected.configs.map((config, side) =>
     leagueLineup(selected.rosters[side].map(id => savedPool.players[id]), config)) };
   await command("pool", { pool: savedPool });
@@ -497,8 +503,8 @@ async function simulate(mode) {
   try {
     await ensureWorker();
     while (save.played.length < goal && !page.pausing) {
-      const { seed, simulationSeed, year, configs, rosters, usage } = save;
-      const { game, usage: nextUsage } = await command("game", { save: { seed, simulationSeed, year, configs, rosters, usage },
+      const { seed, simulationSeed, year, configs, rosters, usage, callups } = save;
+      const { game, usage: nextUsage } = await command("game", { save: { seed, simulationSeed, year, configs, rosters, usage, callups },
         schedule: schedule[save.played.length] });
       const next = advanceSeason(save, game, nextUsage);
       save = await writeSave(next, { game });

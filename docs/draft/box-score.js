@@ -216,7 +216,9 @@ export function advanceSeason(save, game, usage) {
   };
   const totals = addGameTotals(save.totals, game);
   const played = save.played.concat(summary);
-  return { ...save, played, totals, records, usage, phase: played.length === 162 ? "complete" : "season" };
+  const callups = !save.expansion && game.callups?.length
+    ? { callups: { ...save.callups, ...Object.fromEntries(game.callups.map(({ id, side }) => [id, side])) } } : {};
+  return { ...save, ...callups, played, totals, records, usage, phase: played.length === 162 ? "complete" : "season" };
 }
 
 export function addGameTotals(totals, game, ids = Object.keys(game.box)) {
