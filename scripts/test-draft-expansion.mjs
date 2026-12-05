@@ -5,7 +5,7 @@ import { callupSelector, isLegacyReserve } from "../docs/draft/callups.js";
 import { simulateGame } from "../docs/draft/game.js";
 import { blankStats } from "../docs/draft/box-score.js";
 import { draftRound, eligibleLineup, newSave, pickRound, replaySeason } from "../docs/draft/draft.js";
-import { canField, fieldingSkill, withFielding } from "../docs/draft/fielding.js";
+import { canField, fieldingSkill, positionFit, withFielding } from "../docs/draft/fielding.js";
 import { playerWar, warEnvironment, warText } from "../docs/draft/war.js";
 import { advanceLeague, createLeague, standings, startLeague } from "../docs/draft/expansion.js";
 import { runLeagueForecast } from "../docs/draft/league-forecast.js";
@@ -15,7 +15,7 @@ import { playoffSeeds, postseasonGames } from "../docs/draft/league-playoffs.js"
 import { clubPlayerStats, clubReportStats, leagueBatchComplete, leagueBatchGoal, leagueWeeks } from "../docs/draft/league-progress.js";
 import { leaguePlayerRanks, leagueStatKeys, leaderMinimum, prepareLeagueStats } from "../docs/draft/league-stats.js";
 import { leagueDashboard, leagueReport } from "../docs/draft/league-view.js";
-import { leagueStarter } from "../docs/draft/lineup.js";
+import { injuryReplacement, leagueStarter } from "../docs/draft/lineup.js";
 import { makePool } from "../docs/draft/model.js";
 import { canStart, pitcherUsageProfile, pitchingRoom, reliefOutLimit, starterWorkload } from "../docs/draft/pitching-roles.js";
 import { withRatings } from "../docs/draft/rating.js";
@@ -26,15 +26,34 @@ const compressed = name => JSON.parse(gunzipSync(read(name + ".json.gz")));
 const archive = compressed("draft-forecast");
 archive.minor = compressed("draft-expansion");
 const snapshot = JSON.parse(read("rosters.json"));
-const pool = withFielding(withRatings(makePool(snapshot, compressed("draft-stats"), archive.minor), archive),
-  compressed("draft-fielding"), archive);
-const hicks = Object.values(pool.players).find(player => player.name === "Liam Hicks");
+const fieldingArchive = compressed("draft-fielding");
+const pool = withFielding(withRatings(makePool(snapshot, compressed("draft-stats"), archive.minor), archive), fieldingArchive, archive);
+const players = Object.values(pool.players);
+const hicks = players.find(player => player.name === "Liam Hicks");
 assert.ok(canField(hicks, "C") && canField(hicks, "1B"));
 assert.ok(!canField(hicks, "SS") && !canField(hicks, "RF"));
-assert.deepEqual(["2B", "3B", "SS", "1B"].map(pos => canField(pool.players[677951], pos)), [true, true, true, false]);
-const corner = Object.values(pool.players).find(player => player.fieldPositions.length === 1 && player.fieldPositions[0] === "RF" && canField(player, "RF"));
+const witt = pool.players[677951];
+assert.deepEqual(["2B", "3B", "SS", "1B"].map(pos => canField(witt, pos)), [true, true, true, true]);
+for (const position of ["2B", "3B", "SS"]) {
+  const infielder = players.find(player => player.position === position && player.fieldPositions.includes(position)
+    && !player.fieldPositions.includes("1B"));
+  assert.equal(positionFit(infielder, "1B"), "infield-to-first");
+  assert.ok(fieldingSkill(infielder, "1B").range < fieldingSkill(infielder, position).range);
+  assert.deepEqual(eligibleLineup([infielder], [{ id: null, position: "1B" }]), [{ id: infielder.id, position: "1B" }]);
+}
+const firstBaseman = players.find(player => player.position === "1B" && player.fieldPositions.length === 1);
+assert.equal(positionFit(firstBaseman, "1B"), "recorded");
+assert.ok(!canField(firstBaseman, "SS"));
+const backup = { bench: [witt.id], active: new Set([witt.id]), used: new Set(), injured: new Set() };
+assert.equal(injuryReplacement(backup, pool, { position: "1B" }, {}, { day: 0 }), witt);
+const legacyWitt = { ...witt, fielding: { SS: witt.fielding.SS } };
+const legacyPool = { players: { [witt.id]: legacyWitt }, fieldingVersion: fieldingArchive.capturedAt };
+const refreshedWitt = withFielding(legacyPool, fieldingArchive, archive).players[witt.id];
+assert.deepEqual(refreshedWitt.fielding["1B"], witt.fielding["1B"]);
+const corner = players.find(player => player.fieldPositions.length === 1 && player.fieldPositions[0] === "RF" && canField(player, "RF"));
 assert.ok(canField(corner, "CF") && fieldingSkill(corner, "CF").range < fieldingSkill(corner, "RF").range);
-assert.ok(!canField(pool.players[671922], "DH") && !canField(pool.players[671922], "2B"));
+assert.ok(!canField(corner, "1B"));
+assert.ok(["DH", "2B", "1B"].every(pos => !canField(pool.players[671922], pos)));
 const [judge, smith, ohtani] = [592450, 671922, 660271];
 const playerReports = { [judge]: blankStats(), [smith]: blankStats(), [ohtani]: blankStats() };
 Object.assign(playerReports[judge].bat, { G: 29, PA: 125, AB: 110, H: 34, "2B": 6, HR: 10, BB: 15 });

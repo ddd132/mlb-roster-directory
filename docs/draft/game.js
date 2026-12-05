@@ -4,7 +4,7 @@ import { chooseReliever, defenseSlots, eligibleSlot, fieldTeam, leagueStarter, p
   injuryReplacement, restingReliever } from "./lineup.js";
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { boxScore } from "./box-score.js";
-import { fieldingSkill, fieldingValue, isOutfield, neutralErrorRate } from "./fielding.js";
+import { fieldingSkill, fieldingValue, isOutfield, neutralErrorRate, positionFit } from "./fielding.js";
 import { canStart, pitchingRoom, starterWorkload } from "./pitching-roles.js";
 
 export const OUTCOMES = {
@@ -344,8 +344,10 @@ function contact(context, event, batter, pitcher, pitch) {
   const baseline = shape.baseline.hit * ((park?.hits ?? 100) / 100);
   const neutralHit = popup ? 0.014 : clamp(ground ? baseline : (baseline - 0.095 * 0.014) / 0.905, 0.10, 0.65);
   const adjusted = clamp(neutralHit - fielding.range * (popup ? 0.12 : 1), 0.003, 0.70);
+  const source = zone === "1B" && positionFit(fielder, zone) === "infield-to-first"
+    ? "內野轉守一壘，套用守備折減" : "同守位 OAA、DRS 與失誤率";
   Object.assign(event.contact, { zone, rating: fielding.range * 100, hit: adjusted, neutralHit, popup,
-    source: "同守位 OAA、DRS 與失誤率", outExpected: (1 - neutralHit) * (1 - neutralErrorRate) });
+    source, outExpected: (1 - neutralHit) * (1 - neutralErrorRate) });
   event.fielder = { id: fielder.id, position: zone };
   if (sample(context, event.detail, "非全壘打安打", adjusted)) {
     const length = random();

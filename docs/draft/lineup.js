@@ -303,12 +303,17 @@ export function eligibleSlot(team, pool, slot, strategy) {
   return ranked[0] ?? null;
 }
 
+export const positionNotes = {
+  "corner-to-center": "角落外野轉中外野，範圍下修",
+  "infield-to-first": "內野轉守一壘，套用守備折減",
+};
+
 export function positionWarnings(lineup, pool) {
   return lineup.flatMap(({ id, position }) => {
     if (id == null) return [{ id, position, source: "缺位時由合資格新秀遞補" }];
     const fit = positionFit(pool.players[id], position);
     if (fit === "recorded") return [];
-    return [{ id, position, source: fit === "corner-to-center" ? "角落外野轉中外野，範圍下修" : "相近守位，套用轉換折減" }];
+    return [{ id, position, source: positionNotes[fit] ?? "相近守位，套用轉換折減" }];
   });
 }
 

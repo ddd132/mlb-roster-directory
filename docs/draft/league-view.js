@@ -5,6 +5,7 @@ import { leagueLeadersView } from "./league-leaders.js";
 import { ROUNDS, postseasonGames } from "./league-playoffs.js";
 import { clubInPlayoffs, clubPlayerStats, gameId, leagueBatchGoal } from "./league-progress.js";
 import { canField, positionFit } from "./fielding.js";
+import { positionNotes } from "./lineup.js";
 import { playerWar, warEnvironment, warText } from "./war.js";
 import { eventName, halfEvents, inningSelect, playersView } from "./season-view.js";
 import { canStart } from "./pitching-roles.js";
@@ -37,14 +38,16 @@ function manualLineup(save, pool, plan, hand) {
     '<option value="' + id + '"' + (id === selected ? ' selected' : '') + '>' + labelFor(pool, id) + '</option>').join("") + '</select>';
   const starters = ids.filter(id => canStart(pool.players[id]));
   const bullpen = ids.filter(id => pool.players[id].roles.includes("pitching") && !rotation.includes(id));
-  const columns = lineup.map((row, i) => '<div class="lineup-row"><label>' + (i + 1) + " 棒 · " + positionName(row.position) + '</label>'
-    + choose(row.id, ids.filter(id => canField(pool.players[id], row.position)),
-      'data-league-slot="' + i + '" data-hand="' + hand + '" aria-label="第 ' + (i + 1) + ' 棒 ' + positionName(row.position) + '"',
-      "依守位自動調度")
-    + '<div class="lineup-moves">' + button("上移", "league-order", { cls: "btn-small", data: 'data-hand="' + hand + '" data-index=' + i + ' data-step=-1', disabled: i === 0 })
-    + button("下移", "league-order", { cls: "btn-small", data: 'data-hand="' + hand + '" data-index=' + i + ' data-step=1', disabled: i === 8 })
-    + '</div>' + (positionFit(pool.players[row.id], row.position) === "corner-to-center"
-      ? '<small class="meta row-note">角落外野轉中外野，範圍下修</small>' : '') + '</div>').join("");
+  const columns = lineup.map((row, i) => {
+    const note = positionNotes[positionFit(pool.players[row.id], row.position)];
+    return '<div class="lineup-row"><label>' + (i + 1) + " 棒 · " + positionName(row.position) + '</label>'
+      + choose(row.id, ids.filter(id => canField(pool.players[id], row.position)),
+        'data-league-slot="' + i + '" data-hand="' + hand + '" aria-label="第 ' + (i + 1) + ' 棒 ' + positionName(row.position) + '"',
+        "依守位自動調度")
+      + '<div class="lineup-moves">' + button("上移", "league-order", { cls: "btn-small", data: 'data-hand="' + hand + '" data-index=' + i + ' data-step=-1', disabled: i === 0 })
+      + button("下移", "league-order", { cls: "btn-small", data: 'data-hand="' + hand + '" data-index=' + i + ' data-step=1', disabled: i === 8 })
+      + '</div>' + (note ? '<small class="meta row-note">' + html(note) + '</small>' : '') + '</div>';
+  }).join("");
   const form = '<label>打序對位<select id="league-lineup-hand"><option value="right"' + (hand === "right" ? ' selected' : '')
     + '>對右投</option><option value="left"' + (hand === "left" ? ' selected' : '') + '>對左投</option></select></label>';
   const reserve = ids.filter(id => !(save.league?.records[0].opening ?? plan.teams[0].opening).includes(id));

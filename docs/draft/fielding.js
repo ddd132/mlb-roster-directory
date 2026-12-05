@@ -3,6 +3,7 @@ import { POSITIONS, clamp } from "./model.js";
 const fieldPositions = POSITIONS.slice(0, -1);
 const outfield = ["LF", "CF", "RF"];
 const infield = ["2B", "3B", "SS"];
+const FIELDING_RULES_VERSION = 2;
 export const isOutfield = position => outfield.includes(position);
 export const rangeRunValue = position => isOutfield(position) ? 0.90 : 0.75;
 export const neutralErrorRate = 0.02;
@@ -14,6 +15,7 @@ export function positionFit(player, position) {
   const known = player.fieldPositions ?? fieldPositions.filter(pos =>
     pos === player.position || player.defense[pos]?.recorded || player.defense[pos]?.games > 0);
   if (known.includes(position)) return "recorded";
+  if (position === "1B" && (player.position === "IF" || known.some(pos => infield.includes(pos)))) return "infield-to-first";
   if (isOutfield(position) && known.some(isOutfield)) return position === "CF" ? "corner-to-center" : "outfield";
   if (infield.includes(position) && known.includes("SS")) return "shortstop";
   return null;
@@ -22,7 +24,7 @@ export function positionFit(player, position) {
 export const canField = (player, position) => positionFit(player, position) !== null;
 
 const weights = [1, 0.65, 0.4];
-const shift = { "corner-to-center": 0.029, outfield: 0.012, shortstop: 0.018 };
+const shift = { "corner-to-center": 0.029, outfield: 0.012, shortstop: 0.018, "infield-to-first": 0.015 };
 
 function skillFor(player, pos, years) {
   let range = 0, rangeSample = 0, arm = 0, armSample = 0, doublePlay = 0, dpSample = 0;
@@ -62,7 +64,8 @@ function skillFor(player, pos, years) {
 }
 
 export function withFielding(pool, data, forecast) {
-  if (pool.fieldingVersion === data?.capturedAt && pool.fieldingVersion) return pool;
+  const version = data?.capturedAt ? `${data.capturedAt}|${FIELDING_RULES_VERSION}` : null;
+  if (version && pool.fieldingVersion === version) return pool;
   const seasons = Object.keys(forecast?.years ?? data?.years ?? {}).sort().reverse();
   const players = Object.fromEntries(Object.entries(pool.players).map(([id, player]) => {
     const years = seasons.slice(0, weights.length).map((year, index) => ({
@@ -74,11 +77,15 @@ export function withFielding(pool, data, forecast) {
       || years.some(row => row.outs?.[pos] > 0 || row.field?.[pos]?.[0] > 0)));
     const updated = { ...player, fieldPositions: observed };
     updated.fielding = Object.fromEntries(fieldPositions.filter(pos => canField(updated, pos)).map(pos => [pos, skillFor(updated, pos, years)]));
+    const primary = observed.includes(player.position) ? player.position : null;
     for (const [pos, skill] of Object.entries(updated.fielding)) {
       const fit = positionFit(updated, pos);
       if (fit === "recorded") continue;
-      const origin = observed.includes(player.position) && isOutfield(pos) === isOutfield(player.position) ? player.position
+      let origin = primary && isOutfield(pos) === isOutfield(primary) ? primary
         : isOutfield(pos) ? observed.find(isOutfield) : "SS";
+      if (fit === "infield-to-first") {
+        origin = infield.includes(primary) ? primary : observed.find(position => infield.includes(position));
+      }
       const actual = updated.fielding[origin];
       if (actual) {
         skill.range = clamp(actual.range - shift[fit], -0.097, 0.068);
@@ -87,7 +94,7 @@ export function withFielding(pool, data, forecast) {
     }
     return [id, updated];
   }));
-  return { ...pool, players, warParks: data?.parks, fieldingVersion: data?.capturedAt };
+  return { ...pool, players, warParks: data?.parks, fieldingVersion: version };
 }
 
 export function fieldingSkill(player, position) {
