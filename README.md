@@ -38,6 +38,45 @@ python scripts/update-rosters.py --verify-current-pages
 
 - `docs/data/rosters.json` 包含取樣時間、球隊分區、名單來源、球員 ID、守備位置與球員基本資料。
 - `docs/data/mlb-40-man.csv` 每位球員一列，以帶有 BOM 的 UTF-8 儲存。
-- 各隊的 40 人名單取自 MLB Stats API `rosterType=40Man`。採計 MLB 40 人名額，排除 60 天傷兵等不占名額的項目。
+- 各隊的 40 人名單直接取自 MLB Stats API `rosterType=40Man`，以 MLB 球員 ID 核對 30 隊全批資料。不占名額的項目另存，API 回傳超過 40 筆時保留原始球員。模擬登錄依遊戲的 40 人上限安排。
 - 球員照片採用 MLB 提供的連結。球場照片為 Wikimedia Commons 的 [Dodger Stadium Field](https://commons.wikimedia.org/wiki/File:Dodger_Stadium_Field.jpg)，Jesuiseduardo 攝影，[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 授權。網站中使用縮放後的照片。
 - 以靜態伺服器提供 `docs/` 即可運行。
+
+## MLB 文字選秀對戰
+
+用 30 隊名單選秀。新局預設為 31 隊擴編聯賽，由玩家單獨選出 40 人。雙隊對戰採蛇型選秀，第一輪玩家先選，第二輪電腦先選，依序交替。從首頁的「功能選單」進入，或直接開啟 `draft-game.html`。
+
+```bash
+python3 -m http.server 8000 --directory docs
+```
+
+在 `http://localhost:8000/draft-game.html` 開局。選秀和逐場紀錄會儲存在同一台裝置、同一個網址的 IndexedDB。背景工作逐場模擬，每場透過同一筆交易保存戰報和進度。
+
+在遊戲首頁的「繼續遊戲」可逐筆刪除存檔。確認後移除該局選秀、戰報與分析。
+
+擴編聯賽確認陣容後會開始第一週。每週推進兩個系列賽，結束後可在同一頁模擬下一週、回看逐場戰報、切換球員數據與 31 隊排名。每場比賽存檔後，重開頁面可從該進度接續。
+
+新局及未完成的選秀會直接向 MLB Stats API 核對最新完整名單。取得較新的名單時，已確認的選秀保留球員 ID 與紀錄，剩餘輪次使用新名單。連線失敗時顯示最近完整快照的日期。能力資料由 2024–2026 年 MLB 例行賽、2026 年左右拆分與 Baseball Savant 組成。較新的名單球員若沒有統計樣本，使用同季聯盟先驗估計。
+
+```bash
+python3 scripts/update-draft-data.py --season 2026
+python3 scripts/update-rosters.py
+node scripts/test-draft-game.mjs
+node scripts/test-draft-rosters.mjs
+```
+
+擴編聯賽支援平衡賽程與指定分區。擴編抽血會將玩家選走的球員從原隊移出，並使用同球團的 3A 遞補。平行宇宙保留原隊球員，以分開的球員紀錄運算。每隊 162 場、主客各 81 場。31 隊逐日同步推進，自己的每場比賽與季後賽會逐球保存。可以每次推進一場、一個系列賽或兩個系列賽。聯盟勝率相同時先比得失分差，再比勝場與球隊 ID。
+
+全聯盟推演執行 1,000 次同步球季，依真實賽程與球場得分因子抽樣。基準使用 6,150 PA 和 1,445 IP。逐場實戰的總打席與局數依事件紀錄累加。雙隊對戰仍提供歷史門檻式的 162 場與七戰四勝推演。
+
+球員預測按最新季 50%、前一季 30%、再前一季 20% 加權。沒出賽的年份不佔權重，樣本很小的年份降低比重。MLB 例行賽與 3A 至 1A 的成績按層級合併後，再做一次聯盟平均回歸。球員數據可核對各季樣本、原始權重和實際比重。
+
+電腦每輪以預估單季 WAR 計算 DPS。建隊各角色按缺額與飽和程度調整，BPA 差距達 1.5 WAR 時不能跳過。前 24 輪排除預估 FIP 高於 3.10 的一般後援。勝利組 WAR 使用預定 LI 1.8 的後援角色，預估 FIP 低於 3.00 再乘 1.4。Stuff+ 至少 108 才算高球威，近兩季任一季滿 150 MLB 局與 24 場先發才算耐戰型。依各隊第二名預估價值選出前八隊，用於保留雙選額度。配額與 BPA 或牛棚紅線互斥時，完成 40 人名單並列出差異。
+
+```bash
+python3 scripts/update-draft-forecast.py
+python3 scripts/update-draft-expansion.py
+node scripts/test-draft-forecast.mjs --full
+node scripts/test-draft-expansion.mjs --full
+node scripts/test-draft-gm.mjs
+```

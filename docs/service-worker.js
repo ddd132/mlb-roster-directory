@@ -1,6 +1,6 @@
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = `mlb-directory:${SCOPE.pathname}:`;
-const CORE = PREFIX + "core-v1";
+const CORE = PREFIX + "core-v11";
 const STATS = PREFIX + "stats-v1";
 const STATS_LIMIT = 48;
 const MLB_API = "https://statsapi.mlb.com";
@@ -24,6 +24,13 @@ const ESSENTIALS = [
   "data/rosters.json", "data/league-trends.json", "finder-labels.json",
 ];
 const OPTIONAL = [
+  "draft-game.html", "draft-game.css", "draft/app.js", "draft/model.js", "draft/draft.js", "draft/lineup.js",
+  "draft/game.js", "draft/box-score.js", "draft/analysis.js", "draft/storage.js", "draft/worker.js", "draft/view.js",
+  "draft/draft-view.js", "draft/season-view.js", "data/draft-stats.json.gz",
+  "draft/forecast.js", "draft/forecast-roster.js", "draft/forecast-talent.js", "draft/forecast-view.js", "draft/rating.js",
+  "draft/minor-talent.js", "data/draft-forecast.json.gz", "data/draft-expansion.json.gz",
+  "draft/expansion.js", "draft/league-schedule.js", "draft/league-playoffs.js", "draft/league-forecast.js", "draft/league-view.js", "draft/league-progress.js",
+  "draft/gm.js", "draft/pitching-roles.js", "draft/league-stats.js", "draft/league-leaders.js", "draft/league-talent.js",
   "assets/inter.woff2", "assets/barlow-normal-800.woff2", "assets/barlow-italic-800.woff2", "assets/dodger-stadium.webp",
   "data/player-search.json.gz", "history-archive.json.gz", "standings-archive.json.gz",
   "team-details.json.gz", "data/minor-league-rosters.json", "data/pipeline-rankings.json",

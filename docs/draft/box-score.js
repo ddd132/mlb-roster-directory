@@ -1,0 +1,183 @@
+export const BAT_KEYS = ["G", "GS", "PA", "AB", "R", "H", "2B", "3B", "HR", "RBI", "BB", "HBP", "SO", "SB", "CS", "SF", "SH", "GDP"];
+export const PITCH_KEYS = ["G", "GS", "W", "L", "HLD", "SV", "BS", "O", "BF", "P", "H", "R", "ER", "HR", "BB", "HBP", "SO"];
+export const STAT_LABELS = {
+  G: "出賽", GS: "先發", PA: "打席", AB: "打數", R: "得分／失分", H: "安打", "2B": "二壘安打",
+  "3B": "三壘安打", HR: "全壘打", RBI: "打點", BB: "保送", HBP: "觸身球", SO: "三振", SB: "盜壘",
+  CS: "盜壘失敗", SF: "高飛犧牲打", SH: "犧牲觸擊", GDP: "擊成雙殺", AVG: "打擊率",
+  OBP: "上壘率", SLG: "長打率", OPS: "攻擊指數", W: "勝投", L: "敗投", SV: "救援成功", IP: "投球局數",
+  O: "投球出局數", BF: "面對打者", P: "用球", WHIP: "每局被安打與保送", RA9: "每九局總失分",
+  ER: "自責分", ERA: "防禦率", HLD: "中繼成功", BS: "救援失敗",
+};
+const zeros = keys => Object.fromEntries(keys.map(key => [key, 0]));
+export const blankStats = () => ({ bat: zeros(BAT_KEYS), pitch: zeros(PITCH_KEYS), field: {} });
+
+export function innings(outs) {
+  return Math.floor(outs / 3) + "." + outs % 3;
+}
+
+export function rates(summary, role) {
+  const ratio = (a, b) => b > 0 ? a / b : null;
+  if (role === "pitch") return { ...summary, IP: innings(summary.O),
+    WHIP: ratio((summary.H + summary.BB) * 3, summary.O), RA9: ratio(summary.R * 27, summary.O),
+    ERA: summary.ER == null ? null : ratio(summary.ER * 27, summary.O) };
+  const avg = ratio(summary.H, summary.AB);
+  const obp = ratio(summary.H + summary.BB + summary.HBP, summary.AB + summary.BB + summary.HBP + summary.SF);
+  const slg = ratio(summary.H + summary["2B"] + 2 * summary["3B"] + 3 * summary.HR, summary.AB);
+  return { ...summary, AVG: avg, OBP: obp, SLG: slg, OPS: obp != null && slg != null ? obp + slg : null };
+}
+
+export function statisticValue(line, key) {
+  const value = line?.[key === "IP" ? "O" : key];
+  return Number.isFinite(value) ? value : null;
+}
+
+export function compareStatistic(key, a, b) {
+  if (a == null || b == null) return Number(a == null) - Number(b == null);
+  return ["ERA", "WHIP", "RA9"].includes(key) ? a - b : b - a;
+}
+
+function fieldLine(stat, position) {
+  return stat.field[position] ??= { G: 0, GS: 0, E: 0, Plays: 0 };
+}
+
+function decisions(game, box) {
+  const winner = game.score[0] > game.score[1] ? 0 : 1;
+  const loser = 1 - winner;
+  const lead = game.events.find(event => event.scored?.length && event.side === winner
+    && event.before.score[winner] <= game.score[loser] && event.after.score[winner] > game.score[loser]);
+  const loss = lead?.scored[game.score[loser] - lead.before.score[winner]]?.pitcher;
+  if (loss) box[loss].pitch.L++;
+  const list = game.teams[winner].pitching;
+  const active = list.filter(row => row.entry == null || row.entry.event < lead?.id).at(-1);
+  let win = active?.id ?? list[0].id;
+  if (win === list[0].id && box[win].pitch.O < 15) {
+    win = list.slice(1).filter(row => box[row.id].pitch.O > 0)
+      .sort((a, b) => (box[b.id].pitch.O - 3 * box[b.id].pitch.R) - (box[a.id].pitch.O - 3 * box[a.id].pitch.R))[0]?.id ?? win;
+  }
+  box[win].pitch.W++;
+  const finish = list.at(-1);
+  for (const [side, team] of game.teams.entries()) {
+    for (const [index, arm] of team.pitching.entries()) {
+      if (!arm.entry) continue;
+      const margin = arm.entry.score[side] - arm.entry.score[1 - side];
+      if (margin <= 0 || (margin > 3 && margin > arm.entry.onBase + 2)) continue;
+      const nextEvent = team.pitching[index + 1]?.entry.event ?? Infinity;
+      const lost = game.events.some(event => event.id >= arm.entry.event && event.id < nextEvent
+        && event.after.score[side] <= event.after.score[1 - side]);
+      if (lost) box[arm.id].pitch.BS++;
+      else if (index < team.pitching.length - 1 && arm.id !== win && box[arm.id].pitch.O > 0) box[arm.id].pitch.HLD++;
+    }
+  }
+  if (finish.id === win || !finish.entry) return { win, loss, save: null };
+  const margin = finish.entry.score[winner] - finish.entry.score[loser];
+  const outs = box[finish.id].pitch.O;
+  const keepsLead = game.events.every(event => event.id < finish.entry.event
+    || event.after.score[winner] > event.after.score[loser]);
+  const qualifies = margin > 0 && (outs >= 9 || (margin <= 3 && outs >= 3) || margin <= finish.entry.onBase + 2);
+  const saved = keepsLead && outs > 0 && qualifies ? finish.id : null;
+  if (saved) box[saved].pitch.SV++;
+  return { win, loss, save: saved };
+}
+
+export function boxScore(game) {
+  const box = Object.fromEntries(game.teams.flatMap(team => team.appearances.map(row => [row.id, blankStats()])));
+  for (const team of game.teams) {
+    for (const { id, position } of team.starting) {
+      box[id].bat.GS = 1;
+      if (position !== "DH") fieldLine(box[id], position).GS = 1;
+    }
+    for (const { id, position } of team.fielded) {
+      if (position !== "DH") fieldLine(box[id], position).G = 1;
+    }
+    for (const id of team.hitters) box[id].bat.G = 1;
+    for (const { id } of team.pitching) box[id].pitch.G = 1;
+    box[team.pitching[0].id].pitch.GS = 1;
+  }
+  let half, errorOuts = 0;
+  const unearned = new Set();
+  for (const event of game.events) {
+    const key = event.before.inning + "-" + event.side;
+    if (key !== half) { half = key; errorOuts = 0; unearned.clear(); }
+    if (event.outcome === "E") { errorOuts++; unearned.add(event.batter); }
+    if (event.outcome === "AUTO") unearned.add(event.runner);
+    if (event.outcome === "PR" && unearned.has(event.from)) unearned.add(event.to);
+    const pitcher = box[event.pitcher]?.pitch;
+    if (pitcher) {
+      pitcher.P += event.pitches?.filter(pitch => !pitch.automatic).length ?? 0;
+      pitcher.O += event.after.outs - event.before.outs;
+    }
+    for (const runner of event.scored ?? []) {
+      box[runner.id].bat.R++;
+      box[runner.pitcher].pitch.R++;
+      if (!unearned.has(runner.id) && event.before.outs + errorOuts < 3 && event.outcome !== "PB") box[runner.pitcher].pitch.ER++;
+    }
+    if (event.fielder) {
+      const line = fieldLine(box[event.fielder.id], event.fielder.position);
+      line.Plays++;
+      if (event.outcome === "E") line.E++;
+    }
+    if (event.type === "run" && ["SB", "CS"].includes(event.outcome)) box[event.runner].bat[event.outcome]++;
+    if (event.type !== "pa") continue;
+    const batter = box[event.batter].bat;
+    const { outcome } = event;
+    batter.PA++;
+    batter.RBI += event.rbi ?? 0;
+    pitcher.BF++;
+    if (!["BB", "IBB", "HBP", "SF", "SH"].includes(outcome)) batter.AB++;
+    if (["1B", "2B", "3B", "HR"].includes(outcome)) {
+      batter.H++;
+      pitcher.H++;
+      if (outcome !== "1B") batter[outcome]++;
+      if (outcome === "HR") pitcher.HR++;
+    }
+    if (["BB", "IBB"].includes(outcome)) {
+      batter.BB++;
+      pitcher.BB++;
+    }
+    if (["SO", "D3K"].includes(outcome)) {
+      batter.SO++;
+      pitcher.SO++;
+    }
+    if (["HBP", "SF", "SH", "GDP"].includes(outcome)) batter[outcome]++;
+    if (outcome === "HBP") pitcher.HBP++;
+  }
+  return { box, decisions: decisions(game, box) };
+}
+
+export function advanceSeason(save, game, usage) {
+  const winner = game.score[0] > game.score[1] ? 0 : 1;
+  const records = save.records.map((row, side) => ({
+    w: row.w + (side === winner ? 1 : 0), l: row.l + (side !== winner ? 1 : 0),
+    r: row.r + game.score[side], ra: row.ra + game.score[1 - side],
+  }));
+  const batting = (side, start) => game.teams[side].pitching.reduce((acc, row, index) => {
+    if ((index === 0) !== start) return acc;
+    const stat = game.box[row.id].pitch;
+    for (const key of ["O", "R", "SO", "BB", "BF"]) acc[key] += stat[key];
+    return acc;
+  }, { O: 0, R: 0, SO: 0, BB: 0, BF: 0 });
+  const summary = {
+    number: game.number, date: game.date, home: game.home, score: game.score, winner,
+    inning: game.inning, starters: game.teams.map(team => team.pitching[0].id), injuries: game.injuries,
+    statuses: game.teams.map(team => team.appearances.map(row => [row.id, row.status])),
+    pitching: [0, 1].map(side => [batting(side, true), batting(side, false)]),
+  };
+  const totals = addGameTotals(save.totals, game);
+  const played = save.played.concat(summary);
+  return { ...save, played, totals, records, usage, phase: played.length === 162 ? "complete" : "season" };
+}
+
+export function addGameTotals(totals, game, ids = Object.keys(game.box)) {
+  const combined = { ...totals };
+  for (const id of ids) {
+    const next = game.box[id];
+    const previous = totals[id] ?? blankStats();
+    const sum = role => Object.fromEntries(Object.keys(next[role]).map(key => [key, (previous[role][key] ?? 0) + next[role][key]]));
+    const field = { ...previous.field };
+    for (const [pos, line] of Object.entries(next.field)) {
+      field[pos] = Object.fromEntries(Object.entries(line).map(([key, value]) => [key, (field[pos]?.[key] ?? 0) + value]));
+    }
+    combined[id] = { bat: sum("bat"), pitch: sum("pitch"), field };
+  }
+  return combined;
+}

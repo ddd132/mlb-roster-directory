@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101f35">
+  <meta name="description" content="從 MLB 30 隊選出你的 40 人名單，逐球模擬 162 場。">
+  <title>MLB 文字選秀對戰｜球員圖鑑</title>
+  <link rel="manifest" href="app.webmanifest">
+  <link rel="icon" href="pwa-icon-192.png">
+  <link rel="apple-touch-icon" href="pwa-icon-180.png">
+  <link rel="stylesheet" href="draft-game.css">
+  <script type="module" src="draft/app.js"></script>
+</head>
+<body>
+  <a class="game-skip" href="#game-main">跳至遊戲</a>
+  <header class="game-header">
+    <div class="game-wrap game-header-inner">
+      <a class="game-brand" href="./"><img src="pwa-icon-180.png" width="40" height="40" alt="">球員圖鑑</a>
+      <div class="header-actions">
+        <button data-action="home" type="button">遊戲首頁</button>
+        <button data-action="method" type="button">玩法與模擬方法</button>
+      </div>
+    </div>
+  </header>
+  <main id="game-main" class="game-wrap" tabindex="-1">
+    <p id="game-message" class="game-message" role="status" hidden></p>
+    <div id="game-content"><p class="empty-panel">正在讀取 MLB 名單與本機存檔…</p></div>
+    <noscript>請在瀏覽器啟用 JavaScript 後開啟遊戲。</noscript>
+  </main>
+  <dialog id="game-dialog" aria-labelledby="game-dialog-title"></dialog>
+</body>
+</html>

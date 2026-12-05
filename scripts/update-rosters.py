@@ -149,9 +149,9 @@ def player_record(row, snapshot):
     bio = row["person"]
     player_id = bio["id"]
     name = bio["fullName"]
-    position = row["position"]
-    code = position["abbreviation"]
-    group, position_zh = POSITIONS.get(code, ("other", position["name"]))
+    position = row.get("position") or bio.get("primaryPosition") or {}
+    code = position.get("abbreviation", "—")
+    group, position_zh = POSITIONS.get(code, ("other", position.get("name", "—")))
     return {
         "id": player_id,
         "name": name,
@@ -160,10 +160,10 @@ def player_record(row, snapshot):
         "lastName": bio.get("lastName"),
         "jersey": row.get("jerseyNumber") or None,
         "position": code,
-        "positionName": position["name"],
+        "positionName": position.get("name", "—"),
         "positionZh": position_zh,
         "positionGroup": group,
-        "status": row["status"],
+        "status": row.get("status") or {"code": "UNK", "description": ""},
         "birthDate": bio.get("birthDate"),
         "age": age_at(bio.get("birthDate"), snapshot),
         "birthCity": bio.get("birthCity"),
@@ -196,7 +196,7 @@ def load_team(raw_team, snapshot, verify_web):
     if payload.get("teamId") != team_id or payload.get("rosterType") != "40Man":
         raise ValueError(f"Unexpected roster response for {name_zh}")
     all_rows = payload["roster"]
-    if any(row.get("parentTeamId") != team_id for row in all_rows):
+    if any(row.get("parentTeamId", team_id) != team_id for row in all_rows):
         raise ValueError(f"Unexpected parent team in {name_zh}")
     official_ids = {row["person"]["id"] for row in all_rows}
     if len(official_ids) != len(all_rows):
@@ -207,10 +207,11 @@ def load_team(raw_team, snapshot, verify_web):
         if official_ids != web_ids:
             raise ValueError(f"{name_zh}: MLB.com IDs differ from API. API only {official_ids - web_ids}, page only {web_ids - official_ids}")
 
-    included = [row for row in all_rows if not excludes_slot(row["status"])]
-    if not 0 < len(included) <= 40:
+    included = [row for row in all_rows if not excludes_slot(row.get("status") or {})]
+    exempt = [row for row in all_rows if excludes_slot(row.get("status") or {})]
+    if len(included) < 4:
         raise ValueError(f"Unexpected roster size in {name_zh}: {len(included)}")
-    omitted_statuses = Counter(row["status"]["code"] for row in all_rows if excludes_slot(row["status"]))
+    omitted_statuses = Counter(row["status"].get("code", "UNK") for row in exempt)
     print(f"{raw_team['abbreviation']}: {len(included)} on roster, {dict(omitted_statuses)} exempt", flush=True)
     return {
         "id": team_id,
@@ -228,8 +229,10 @@ def load_team(raw_team, snapshot, verify_web):
         "logoUrl": f"https://www.mlbstatic.com/team-logos/{team_id}.svg",
         "rosterUrl": roster_page,
         "sourceUrl": source,
+        "apiRosterCount": len(all_rows),
         "exemptStatusCounts": dict(omitted_statuses),
         "players": [player_record(row, snapshot) for row in included],
+        "exemptPlayers": [player_record(row, snapshot) for row in exempt],
     }
 
 
@@ -241,9 +244,11 @@ def write_snapshot(teams, snapshot, teams_url, verified):
     data = {
         "season": snapshot.year,
         "rosterDate": snapshot.isoformat(),
+        "apiRosterDate": snapshot.isoformat(),
         "capturedAt": datetime.now(TAIPEI).isoformat(timespec="seconds"),
         "timezone": "Asia/Taipei",
         "rosterType": "40Man",
+        "rosterSource": "mlb-api",
         "teamCount": len(teams),
         "playerCount": count,
         "teamPagesVerified": verified,
@@ -265,7 +270,7 @@ def write_snapshot(teams, snapshot, teams_url, verified):
         "weightLb", "weightKg", "debutDate", "draftYear", "profileUrl", "headshotUrl",
     ]
     with (OUTPUT / "mlb-40-man.csv").open("w", encoding="utf-8-sig", newline="") as stream:
-        writer = csv.writer(stream)
+        writer = csv.writer(stream, lineterminator="\n")
         writer.writerow([
             "rosterDate", "league", "division", "teamId", "team", "teamZh", "teamAbbr",
             "statusCode", "statusDescription", *keys,

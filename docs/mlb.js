@@ -4,7 +4,9 @@ const PHOTO_ROOT = "https://img.mlbstatic.com/mlb-photos/image/upload";
 const ROSTER_FIELDS = "teamId,rosterType,roster,person,id,fullName,position,code,name,abbreviation,status,description,jerseyNumber,parentTeamId";
 const MINOR_ROSTER_FIELDS = "teamId,rosterType,roster,person,id,fullName,position,abbreviation,status,description";
 const TRANSACTION_FIELDS = "transactions,id,person,fullName,fromTeam,toTeam,name,date,typeCode,typeDesc,description";
-const LIVE_CACHE_KEY = "mlb-40-man-latest-v2";
+const LIVE_CACHE_KEY = "mlb-40-man-latest-v3";
+const MLB_CLUB_IDS = new Set([108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 133,
+  134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 158]);
 const MINOR_LEVELS = [11, 12, 13, 14, 15, 16];
 const dateFormatter = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit" });
 const mlbDateFormatter = new Intl.DateTimeFormat("en-CA", {
@@ -101,25 +103,29 @@ function readLastRoster(base) {
   try {
     const cached = JSON.parse(localStorage.getItem(LIVE_CACHE_KEY));
     const time = Date.parse(cached?.capturedAt);
-    if (cached?.rosterType !== base.rosterType || !(time > Date.parse(base.capturedAt))
+    if (cached?.rosterType !== base.rosterType || cached.rosterSource !== "mlb-api" || !(time > Date.parse(base.capturedAt))
       || time > Date.now() + 300_000 || !Array.isArray(cached.teams) || cached.teams.length !== base.teams.length) return base;
     const rosterDate = taipeiDate(new Date(time));
     const seen = new Set();
     const teams = base.teams.map((team, i) => {
       const row = cached.teams[i];
-      if (row?.id !== team.id || !Array.isArray(row.players) || !row.players.length || row.players.length > 40) {
+      if (row?.id !== team.id || !Array.isArray(row.players) || row.players.length < 4) {
         throw new Error("Invalid cached team");
       }
+      const exempt = row.exemptPlayers ?? [];
+      if (!Array.isArray(exempt) || row.apiRosterCount !== row.players.length + exempt.length) throw new Error("Incomplete cached roster");
       const exemptions = Object.entries(row.exemptStatusCounts ?? {});
       if (!exemptions.every(([key, count]) => /^[A-Z0-9-]+$/.test(key) && Number.isSafeInteger(count) && count >= 0)) {
         throw new Error("Invalid cached roster counts");
       }
-      return {...team, exemptStatusCounts: Object.fromEntries(exemptions),
-        sourceUrl: apiUrl(`/teams/${team.id}/roster`, {rosterType: "40Man", fields: ROSTER_FIELDS}),
-        players: row.players.map(player => cachedPlayer(player, rosterDate, seen))};
+      return {...team, apiRosterCount: row.apiRosterCount, exemptStatusCounts: Object.fromEntries(exemptions),
+        sourceUrl: apiUrl(`/teams/${team.id}/roster`, {rosterType: "40Man", date: cached.apiRosterDate ?? rosterDate}),
+        players: row.players.map(player => cachedPlayer(player, rosterDate, seen)),
+        exemptPlayers: exempt.map(player => cachedPlayer(player, rosterDate, new Set()))};
     });
-    return {...base, teams, rosterDate, season: Number(rosterDate.slice(0, 4)), capturedAt: new Date(time).toISOString(),
-      playerCount: seen.size, teamPagesVerified: false};
+    if (cached.playerCount !== seen.size) return base;
+    return {...base, teams, rosterDate, apiRosterDate: cached.apiRosterDate, season: cached.season, capturedAt: new Date(time).toISOString(),
+      playerCount: seen.size, rosterSource: "mlb-api", teamPagesVerified: false};
   } catch {
     // The bundled fallback is available even when browser storage is disabled.
   }
@@ -208,30 +214,40 @@ function rosterRows(payload, teamId) {
   if (payload.teamId !== teamId || payload.rosterType !== "40Man" || !Array.isArray(payload.roster)) {
     throw new Error(`MLB did not return a 40-man roster for team ${teamId}`);
   }
-  const included = [];
+  const included = [], exempt = [];
   const exceptions = {};
   const players = new Set();
   for (const row of payload.roster) {
-    if (!Number.isSafeInteger(row.person?.id) || !row.person.fullName || !row.position?.abbreviation
-      || !row.status?.code || row.parentTeamId !== teamId || players.has(row.person.id)) {
+    if (!Number.isSafeInteger(row.person?.id) || row.person.id <= 0 || typeof row.person.fullName !== "string" || !row.person.fullName.trim()
+      || (row.parentTeamId != null && row.parentTeamId !== teamId) || players.has(row.person.id)) {
       throw new Error(`Invalid MLB roster row for team ${teamId}`);
     }
     players.add(row.person.id);
-    if (isExempt(row.status)) exceptions[row.status.code] = (exceptions[row.status.code] ?? 0) + 1;
-    else included.push(row);
+    const status = { code: String(row.status?.code ?? "UNK"), description: String(row.status?.description ?? "") };
+    if (isExempt(status)) {
+      exceptions[status.code] = (exceptions[status.code] ?? 0) + 1;
+      exempt.push({ ...row, status });
+    } else included.push({ ...row, status });
   }
-  if (!included.length || included.length > 40) throw new Error(`Invalid MLB roster size for team ${teamId}`);
-  return { included, exceptions };
+  if (included.length < 4) throw new Error(`Invalid MLB roster size for team ${teamId}`);
+  return { included, exempt, exceptions, apiRosterCount: players.size };
 }
 
 async function fetchLiveRoster(previous) {
   if (globalThis.navigator?.onLine === false) throw new Error("MLB roster refresh requires a connection");
+  const clubs = new Set(previous.teams.map(team => team.id));
+  if (previous.teams.length !== MLB_CLUB_IDS.size || ![...MLB_CLUB_IDS].every(id => clubs.has(id))) {
+    throw new Error("Expected all 30 MLB clubs before refreshing rosters");
+  }
   const checkedAt = new Date();
   const rosterDate = taipeiDate(checkedAt);
-  const known = new Map(previous.teams.flatMap(team => team.players.map(player => [player.id, player])));
+  const apiRosterDate = mlbCalendarDate(checkedAt);
+  const season = Number(apiRosterDate.slice(0, 4));
+  const known = new Map(previous.teams.flatMap(team => [...team.players, ...(team.exemptPlayers ?? [])]
+    .map(player => [player.id, player])));
   const liveTeams = await inBatches(previous.teams, 10, async team => {
-    const sourceUrl = apiUrl(`/teams/${team.id}/roster`, { rosterType: "40Man", fields: ROSTER_FIELDS });
-    const roster = rosterRows(await requestJson(sourceUrl, { cache: "no-cache" }), team.id);
+    const sourceUrl = apiUrl(`/teams/${team.id}/roster`, { rosterType: "40Man", date: apiRosterDate, season, fields: ROSTER_FIELDS });
+    const roster = rosterRows(await requestJson(sourceUrl, { cache: "no-store" }), team.id);
     return { team, sourceUrl, ...roster };
   });
   const players = liveTeams.flatMap(team => team.included);
@@ -239,7 +255,8 @@ async function fetchLiveRoster(previous) {
     throw new Error("MLB team endpoints disagree about a recent roster move");
   }
 
-  const missing = players.filter(row => !known.get(row.person.id)?.birthDate).map(row => row.person.id);
+  const missing = [...new Set(liveTeams.flatMap(team => [...team.included, ...team.exempt])
+    .filter(row => !known.get(row.person.id)?.birthDate).map(row => row.person.id))];
   const bios = new Map();
   for (let index = 0; index < missing.length; index += 50) {
     const batch = missing.slice(index, index + 50);
@@ -251,21 +268,21 @@ async function fetchLiveRoster(previous) {
     }
   }
 
+  const playerFromApi = row => {
+    const bio = bios.get(row.person.id);
+    return { ...normalizePerson({ ...bio, ...row.person }, row.position ?? bio?.primaryPosition,
+      row.jerseyNumber, known.get(row.person.id), rosterDate), status: row.status };
+  };
   return {
     ...previous,
-    season: Number(rosterDate.slice(0, 4)),
-    rosterDate,
+    season, rosterDate, apiRosterDate,
     capturedAt: checkedAt.toISOString(),
     playerCount: players.length,
+    rosterSource: "mlb-api",
     teamPagesVerified: false,
-    teams: liveTeams.map(({ team, sourceUrl, included, exceptions }) => ({
-      ...team,
-      sourceUrl,
-      exemptStatusCounts: exceptions,
-      players: included.map(row => ({
-        ...normalizePerson(bios.get(row.person.id) ?? row.person, row.position, row.jerseyNumber, known.get(row.person.id), rosterDate),
-        status: row.status,
-      })),
+    teams: liveTeams.map(({ team, sourceUrl, included, exempt, exceptions, apiRosterCount }) => ({
+      ...team, sourceUrl, apiRosterCount, exemptStatusCounts: exceptions,
+      players: included.map(playerFromApi), exemptPlayers: exempt.map(playerFromApi),
     })),
   };
 }

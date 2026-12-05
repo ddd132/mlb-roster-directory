@@ -1,0 +1,247 @@
+import { POSITION_NAMES, POSITIONS, SETTINGS, VERSION, seeded, shuffle } from "./model.js";
+import { chooseGm, configureGm } from "./gm.js";
+import { RATING_VERSION, SECOND_PICK_V2, ratingParts } from "./rating.js";
+import { canStart, pitcherUsage } from "./pitching-roles.js";
+
+const lineupPriority = ["C", "SS", "CF", "2B", "3B", "RF", "LF", "1B", "DH"];
+const count = ids => ids.length;
+const roster = (save, side, pool) => save.rosters[side].map(id => pool.players[id]);
+export const makeSeed = () => crypto.getRandomValues(new Uint32Array(1))[0].toString(36).toUpperCase();
+
+function scoreFor(player, role) {
+  const projected = player.draftRating?.[role === "hitting" ? "hitter" : "pitcher"];
+  if (projected && player.roles.includes(role)) return projected.score;
+  return player[role].ability ?? (role === "hitting" ? 4 : 1);
+}
+
+export function draftLimits(selected, turn) {
+  const rounds = 30 - turn;
+  const spots = 40 - selected;
+  return { min: Math.max(1, spots - 2 * (rounds - 1)),
+    max: Math.min(2, spots - (rounds - 1)), doubles: spots - rounds };
+}
+
+function pickRoles(player) {
+  const roles = [];
+  if (player.roles.includes("hitting")) {
+    const defense = player.draftRating?.field ?? POSITIONS.slice(0, -1).filter(pos => player.defense[pos].familiar);
+    roles.push(...(defense.length ? defense : ["DH"]));
+  }
+  if (player.roles.includes("pitching")) {
+    const { gamesStarted = 0, gamesPitched = 0 } = player.pitching.stat ?? {};
+    if (gamesStarted >= 3 || !gamesPitched) roles.push("SP");
+    if (gamesPitched - gamesStarted >= 5 || !roles.includes("SP")) roles.push("RP");
+  }
+  return roles;
+}
+
+function filledRoles(current) {
+  const assignments = {};
+  const candidates = current.map(player => ({ player, roles: pickRoles(player) }))
+    .sort((a, b) => a.roles.length - b.roles.length || a.player.id - b.player.id);
+  for (const { roles } of candidates) {
+    const finish = role => (assignments[role] ?? 0) / SETTINGS.requirements[role];
+    const chosen = [...roles].sort((a, b) => finish(a) - finish(b))[0];
+    if (chosen) assignments[chosen] = (assignments[chosen] ?? 0) + 1;
+  }
+  return assignments;
+}
+
+function ratePicks(candidates, current) {
+  const assignments = filledRoles(current);
+  return candidates.map(player => {
+    const roles = pickRoles(player);
+    const flexibility = Math.min(100, (roles.length - 1) * 50);
+    const candidates = roles.map(role => {
+      const type = role === "SP" || role === "RP" ? "pitching" : "hitting";
+      const vacancies = Math.max(0, SETTINGS.requirements[role] - (assignments[role] ?? 0));
+      if (player.draftRating) return { id: player.id, role, type, vacancies,
+        ...ratingParts(player, role, vacancies, SETTINGS.requirements[role], roles) };
+      const ability = scoreFor(player, type);
+      const need = 100 * vacancies / SETTINGS.requirements[role];
+      const score = ability * 0.65 + need * 0.25 + flexibility * 0.10;
+      return { id: player.id, role, type, score, ability, need, flexibility, vacancies };
+    });
+    candidates.sort((a, b) => b.score - a.score);
+    return candidates[0];
+  }).filter(Boolean).sort((a, b) => b.score - a.score || a.id - b.id);
+}
+
+function aiPicks(candidates, current, limits, pool) {
+  const first = ratePicks(candidates, current)[0];
+  const choices = [first];
+  if (limits.max === 2) {
+    const second = ratePicks(candidates.filter(player => player.id !== first.id), [...current, pool.players[first.id]])[0];
+    if (limits.min === 2 || second.score >= (second.ratingVersion ? SECOND_PICK_V2 : SETTINGS.secondPick)) choices.push(second);
+  }
+  return choices;
+}
+
+function computerTurn(save, pool, candidates) {
+  const aiLimits = draftLimits(count(save.rosters[1]), save.rounds.length);
+  const gm = pool.ratingVersion === RATING_VERSION ? chooseGm(save, pool, candidates, aiLimits) : null;
+  const ai = gm?.choices ?? aiPicks(candidates, roster(save, 1, pool), aiLimits, pool);
+  return { ai, gm: gm?.audit };
+}
+
+export function draftRound(save, pool) {
+  const turn = save.rounds.length;
+  if (turn === 30) return null;
+  const team = pool.teams.find(team => team.id === save.order[turn]);
+  const candidates = team.players.map(id => pool.players[id]);
+  const solo = Boolean(save.expansion);
+  const first = solo || turn === 0 ? 0 : 1 - (save.rounds.at(-1).first ?? 1);
+  const owned = new Map(save.rosters[0].map(id => [id, 0]));
+  if (!solo) for (const id of save.rosters[1]) owned.set(id, 1);
+  const unclaimed = candidates.filter(player => !owned.has(player.id));
+  const { ai, gm } = first === 1 ? computerTurn(save, pool, unclaimed) : { ai: [] };
+  for (const pick of ai) owned.set(pick.id, 1);
+  const available = unclaimed.filter(player => !owned.has(player.id));
+  const limits = draftLimits(count(save.rosters[0]), turn);
+  return { number: turn + 1, team, solo, first, candidates, owned, ai, limits, available, gm,
+    recommendations: ratePicks(available, roster(save, 0, pool)) };
+}
+
+export const normalizeName = name => name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
+  .replace(/[^\p{L}\p{N}]/gu, "");
+
+export function matchesPlayer(player, search) {
+  const input = normalizeName(search);
+  return [player.name, ...(player.aliases ?? [])].some(name => normalizeName(name).includes(input));
+}
+
+export function matchText(input, candidates) {
+  const terms = input.replace(/^(?:我(?:要|想)?選(?:擇)?|選擇|pick)\s*/iu, "")
+    .split(/\s+(?:and|&)\s+|[、,，；;&＆]|和|與|跟/u).map(part => part.trim()).filter(part => normalizeName(part));
+  return terms.map(term => {
+    const exact = candidates.filter(player => [player.name, ...player.aliases]
+      .some(name => normalizeName(name) === normalizeName(term)));
+    return { term, matches: exact.length ? exact : candidates.filter(player => matchesPlayer(player, term)) };
+  });
+}
+
+export function pickRound(save, pool, number, ids) {
+  const round = draftRound(save, pool);
+  if (!round || number !== round.number) throw new Error("這一輪已完成");
+  if (new Set(ids).size !== ids.length || ids.length < round.limits.min || ids.length > round.limits.max
+      || ids.some(id => !round.available.some(player => player.id === id))) {
+    throw new Error("請依這一輪的名額，從尚未選走的球員中確認選擇");
+  }
+  const { ai, gm } = !round.solo && round.first === 0
+    ? computerTurn(save, pool, round.available.filter(player => !ids.includes(player.id))) : round;
+  const rosters = [save.rosters[0].concat(ids), round.solo ? [] : save.rosters[1].concat(ai.map(pick => pick.id))];
+  const rounds = save.rounds.concat({ number, team: round.team.id, player: ids, first: round.first, ai, gm });
+  const updated = { ...save, rounds, rosters };
+  if (number === 30) {
+    const teams = round.solo ? rosters.slice(0, 1) : rosters;
+    if (teams.some(list => list.length !== 40) || new Set(teams.flat()).size !== 40 * teams.length) {
+      throw new Error("每支參加選秀的球隊必須選滿 40 位不同球員");
+    }
+    updated.configs = teams.map(ids => {
+      const players = ids.map(id => pool.players[id]);
+      return round.solo ? leagueLineup(players) : automaticLineup(players);
+    });
+    if (gm) updated.configs[1] = configureGm(updated, pool, updated.configs[1]);
+    updated.phase = "lineup";
+  }
+  return updated;
+}
+
+export function newSave(pool, name, seed, year, aiName = "電腦隊") {
+  const now = new Date().toISOString();
+  return {
+    id: crypto.randomUUID(), version: VERSION, name, aiName, seed, year,
+    order: shuffle(pool.teams.map(team => team.id), seeded(seed + "|draft")),
+    poolKey: pool.key, createdAt: now, updatedAt: now, phase: "draft", rounds: [], rosters: [[], []],
+    configs: [], played: [], records: [{ w: 0, l: 0, r: 0, ra: 0 }, { w: 0, l: 0, r: 0, ra: 0 }],
+    usage: [{}, {}], totals: {},
+  };
+}
+
+export function battingValue(player) {
+  return scoreFor(player, "hitting") + player.hitting.metrics[0] * 18;
+}
+
+export function pitchingValue(player, start = false) {
+  return scoreFor(player, "pitching") + (start ? Math.min(20, (player.pitching.stat?.gamesStarted ?? 0)) : 0);
+}
+
+export function starterDepth(players) {
+  return players.filter(canStart).sort((a, b) => (pitcherUsage(a).role === "swing") - (pitcherUsage(b).role === "swing")
+    || pitchingValue(b, true) - pitchingValue(a, true) || a.id - b.id);
+}
+
+export function leagueLineup(players, config = automaticLineup(players)) {
+  const depth = starterDepth(players).map(player => player.id);
+  const preferred = new Set(config.rotation.filter(id => depth.includes(id)));
+  const backup = depth.filter(id => !preferred.has(id));
+  const rotation = config.rotation.map(id => preferred.delete(id) ? id : backup.shift() ?? null);
+  const relievers = players.filter(player => player.roles.includes("pitching") && !rotation.includes(player.id))
+    .sort((a, b) => pitchingValue(b) - pitchingValue(a) || a.id - b.id);
+  const closer = relievers.find(player => player.id === config.closer)?.id ?? relievers[0]?.id ?? null;
+  return { ...config, rotation, closer };
+}
+
+export function positionValue(player, position) {
+  const defense = player.defense[position];
+  return battingValue(player) * 0.55 + defense.rating + (defense.familiar ? 49 : defense.cross ? 14 : -30);
+}
+
+function orderBatters(lineup, players) {
+  const rank = new Map(players.map(player => [player.id, battingValue(player)]));
+  const powerOrder = [...lineup].sort((a, b) => rank.get(b.id) - rank.get(a.id) || a.id - b.id);
+  return [1, 0, 3, 2, 4, 5, 6, 7, 8].map(index => powerOrder[index]);
+}
+
+export function automaticLineup(players) {
+  const lineup = [];
+  const batters = new Set();
+  const hitters = players.filter(player => player.roles.includes("hitting"));
+  for (const position of lineupPriority) {
+    const options = (hitters.some(player => !batters.has(player.id)) ? hitters : players)
+      .filter(player => !batters.has(player.id)).sort((a, b) => positionValue(b, position) - positionValue(a, position) || a.id - b.id);
+    lineup.push({ position, id: options[0].id });
+    batters.add(options[0].id);
+  }
+  const rotation = [...players].sort((a, b) => pitchingValue(b, true) - pitchingValue(a, true) || a.id - b.id)
+    .filter(player => player.roles.includes("pitching")).slice(0, 5).map(player => player.id);
+  for (const player of [...players].sort((a, b) => battingValue(a) - battingValue(b))) {
+    if (rotation.length === 5) break;
+    if (!rotation.includes(player.id)) rotation.push(player.id);
+  }
+  const relievers = players.filter(player => player.roles.includes("pitching") && !rotation.includes(player.id))
+    .sort((a, b) => pitchingValue(b) - pitchingValue(a) || a.id - b.id);
+  const bench = players.filter(player => !batters.has(player.id)).sort((a, b) => battingValue(b) - battingValue(a) || a.id - b.id);
+  return { lineup: orderBatters(lineup, players), rotation, closer: relievers[0]?.id ?? rotation.at(-1),
+    bench: bench.map(player => player.id) };
+}
+
+export function validateLineup(config, ids, expansion = false) {
+  const rotation = config?.rotation;
+  const assigned = Array.isArray(rotation) ? rotation.filter(id => !expansion || id !== null) : [];
+  if (!Array.isArray(config?.lineup) || !Array.isArray(rotation) || !Array.isArray(config.bench)
+      || config.lineup.length !== 9 || new Set(config.lineup.map(row => row.id)).size !== 9
+      || new Set(config.lineup.map(row => row.position)).size !== 9
+      || config.lineup.some(row => !ids.includes(row.id) || !POSITIONS.includes(row.position))
+      || rotation.length !== 5 || new Set(assigned).size !== assigned.length
+      || assigned.some(id => !ids.includes(id))
+      || !ids.includes(config.closer) && !(expansion && config.closer === null)
+      || new Set(config.bench).size !== config.bench.length || config.bench.some(id => !ids.includes(id))) {
+    throw new Error("請確認九個不同守位、九名打者、五名先發投手與替補順序");
+  }
+}
+
+export function roleLabel(role) {
+  return POSITION_NAMES[role] ?? role;
+}
+
+export function makeSchedule(year, seed) {
+  const start = Date.UTC(year, 2, 26);
+  const homeFirst = seeded(seed + "|schedule")() < 0.5 ? 0 : 1;
+  return Array.from({ length: 162 }, (_, index) => {
+    const series = Math.floor(index / 3);
+    const day = index + Math.floor(series / 2);
+    const date = new Date(start + day * 86400000).toISOString().slice(0, 10);
+    return { number: index + 1, date, day, home: (homeFirst + series) % 2 };
+  });
+}

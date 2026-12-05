@@ -1,0 +1,154 @@
+import { FORECAST_TRIALS, drawScore, log5, pythagenpat, quantile } from "./forecast.js";
+import { BASELINE } from "./forecast-talent.js";
+import { clamp, seeded } from "./model.js";
+import { playoffSeeds } from "./league-playoffs.js";
+import { canStart, reliefOutLimit } from "./pitching-roles.js";
+
+const DURABILITY = [[0.05, 0.10, 0.05], [0.12, 0.20, 0.16], [0.25, 0.40, 0.49]];
+const BASE_RUNS = BASELINE.runs * BASELINE.games;
+const RUN_PER_PA = BASE_RUNS / BASELINE.pa;
+const sum = (rows, value) => rows.reduce((total, row) => total + value(row), 0);
+
+function projectedTeam(team, pool) {
+  const people = ids => ids.map(id => pool.players[id]);
+  const reserve = people(team.reserves);
+  const left = team.config.platoon.left;
+  const right = team.config.platoon.right;
+  const weights = new Map();
+  let defense = 0;
+  for (const [lineup, share] of [[right, BASELINE.righthand], [left, 1 - BASELINE.righthand]]) {
+    for (const [spot, slot] of lineup.entries()) {
+      const player = pool.players[slot.id];
+      const pa = (BASELINE.pa / 9) * share * (1.10 - spot * 0.025);
+      const score = share === BASELINE.righthand ? player.draftRating.hitter.right : player.draftRating.hitter.left;
+      const row = weights.get(player.id) ?? { player, pa: 0, offense: 0, outs: 0, against: 0, hitBack: 75, armBack: 4.90 };
+      row.pa += pa;
+      row.offense += pa * (RUN_PER_PA * score / 100 + (player.draftRating.hitter.baserun ?? 0));
+      const help = reserve.filter(player => player.roles.includes("hitting") && (slot.position === "DH" || player.draftRating.field.includes(slot.position)))
+        .sort((a, b) => b.draftRating.hitter.projection - a.draftRating.hitter.projection)[0];
+      if (help) row.hitBack = help.draftRating.hitter.projection;
+      const catcher = slot.position === "C" ? player.draftRating.catcher : 0;
+      defense += share * ((player.draftRating.defense[slot.position] ?? 0) + catcher);
+      weights.set(player.id, row);
+    }
+  }
+  const starters = new Set(team.starting);
+  const start = people(team.openingPitch).filter(player => starters.has(player.id));
+  const bullpen = people(team.openingPitch).filter(player => !starters.has(player.id));
+  const spareArm = reserve.filter(player => player.roles.includes("pitching")).sort((a, b) =>
+    a.draftRating.pitcher.projection - b.draftRating.pitcher.projection)[0]?.draftRating.pitcher.projection ?? 4.90;
+  const averageDuration = start.length ? sum(start, p => p.draftRating.pitcher.initial) / start.length : 4.3;
+  const startingShare = clamp(averageDuration * 162 / (BASELINE.outs / 3), 0.45, 0.70);
+  const leverage = new Set(team.highLeverage);
+  const reliefFip = player => player.draftRating.pitcher.projection
+    - (canStart(player) ? player.draftRating.pitcher.conversion : 0);
+  const split = (list, share, rotation) => {
+    for (const player of list) {
+      const row = weights.get(player.id) ?? { player, pa: 0, offense: 0, outs: 0, against: 0, hitBack: 75, armBack: spareArm };
+      const outs = BASELINE.outs * share / list.length;
+      const arm = player.draftRating.pitcher;
+      const value = rotation ? arm.projection : reliefFip(player);
+      const cap = rotation ? arm.inningsCap ?? 660 : Math.min(arm.inningsCap ?? Infinity, reliefOutLimit(player, leverage.has(player.id)));
+      row.outs += outs;
+      row.against += Math.min(outs, cap) * value + Math.max(0, outs - cap) * spareArm;
+      weights.set(player.id, row);
+    }
+  };
+  split(start, startingShare, true);
+  split(bullpen, 1 - startingShare, false);
+  const bestRelief = bullpen.map(reliefFip).sort((a, b) => a - b).slice(0, 3);
+  const high = clamp((BASELINE.fip - sum(bestRelief, value => value) / Math.max(1, bestRelief.length)) * 1.45, -2.5, 3.0);
+  const tax = BASELINE.outs * (1 - startingShare) > 1800 && averageDuration < 5.2 ? 0.33 * (1 - startingShare) : 0;
+  return { rows: [...weights.values()], defense, high, tax };
+}
+
+const normal = random => Math.sqrt(-2 * Math.log(Math.max(1e-9, random()))) * Math.cos(2 * Math.PI * random());
+
+function drawStrength(team, random, end) {
+  const attack = new Float32Array(end + 2), allow = new Float32Array(end + 2);
+  const { rows, defense, high, tax } = team;
+  let bat = 0, pitch = 0;
+  for (const row of rows) {
+    const sample = row.player.draftRating;
+    const batNoise = clamp(normal(random), -2.6, 2.6) * (0.06 + 0.08 * 180 / (180 + sample.hitter.sample));
+    const armNoise = clamp(normal(random), -2.6, 2.6) * (sample.pitcher.starter ? 0.29 : 0.42);
+    const rs = (row.offense + batNoise * row.pa * RUN_PER_PA) / 162;
+    const ra = (row.against + armNoise * row.outs) * BASELINE.runsPerEarned / (27 * 162);
+    bat += rs;
+    pitch += ra;
+    if (row.player.replacement) continue;
+    const [lo, hi, long] = DURABILITY[(sample.risk ?? 2) - 1];
+    const share = lo + (hi - lo) * random();
+    const short = row.outs ? 15 : 10;
+    const hazard = share / (1 - share) / ((1 - long) * (short + 2) + long * 62);
+    const hitReplacement = row.hitBack * RUN_PER_PA * row.pa / (100 * 162) - rs;
+    const armReplacement = row.armBack * row.outs * BASELINE.runsPerEarned / (27 * 162) - ra;
+    for (let day = 0; day <= end;) {
+      day += Math.floor(Math.log(Math.max(1e-9, random())) / Math.log1p(-hazard));
+      if (day > end) break;
+      const until = Math.min(end + 1, day + (random() < long ? 60 : short) + Math.floor(random() * 6));
+      attack[day] += hitReplacement;
+      attack[until] -= hitReplacement;
+      allow[day] += armReplacement;
+      allow[until] -= armReplacement;
+      day = until;
+    }
+  }
+  let changedBat = 0, changedArm = 0;
+  for (let day = 0; day <= end; day++) {
+    changedBat += attack[day];
+    changedArm += allow[day];
+    attack[day] = clamp(bat + changedBat, 2.6, 7.5);
+    allow[day] = clamp(pitch + changedArm + tax - defense / 162, 2.6, 7.5);
+  }
+  return { attack, allow, high };
+}
+
+export function runLeagueForecast(save, plan, { count = FORECAST_TRIALS, progress = () => {} } = {}) {
+  const { teams, pool, days } = plan;
+  const solid = Object.values(teams);
+  const index = new Map(solid.map((team, i) => [team.id, i]));
+  const inputs = solid.map(team => projectedTeam(team, pool));
+  const schedule = days.flatMap(day => day.games.map(row => [day.day, index.get(row.home), index.get(row.away), teams[row.home].park.runs / 100]));
+  const result = solid.map(team => ({ id: team.id, wins: [], postseason: 0, bye: 0, runs: 0, allowed: 0 }));
+  const end = days.at(-1).day;
+  for (let trial = 0; trial < count; trial++) {
+    const random = seeded(save.seed + "|31-team-forecast|" + trial);
+    const state = inputs.map(input => drawStrength(input, random, end));
+    const wins = new Uint16Array(solid.length), runs = new Uint16Array(solid.length), allowed = new Uint16Array(solid.length);
+    for (const [day, host, visitor, park] of schedule) {
+      const a = state[host], b = state[visitor];
+      const strength = team => clamp(pythagenpat(team.attack[day] * park, team.allow[day] * park, 1) + team.high / 162, 0.22, 0.78);
+      const chance = clamp(log5(strength(a), strength(b)) + 0.0375, 0.12, 0.88);
+      const homeWins = random() < chance;
+      const mean = park * (a.attack[day] + b.allow[day]) / 2;
+      const opponent = park * (b.attack[day] + a.allow[day]) / 2;
+      let rs, ra;
+      do {
+        rs = drawScore(random, mean);
+        ra = drawScore(random, opponent);
+      } while (rs === ra || (rs > ra) !== homeWins);
+      wins[homeWins ? host : visitor]++;
+      runs[host] += rs;
+      runs[visitor] += ra;
+      allowed[host] += ra;
+      allowed[visitor] += rs;
+    }
+    const ranked = solid.map((team, i) => ({ id: team.id, w: wins[i], rd: runs[i] - allowed[i] }))
+      .sort((a, b) => b.w - a.w || b.rd - a.rd || a.id - b.id);
+    for (const group of playoffSeeds(ranked, teams, save.expansion)) {
+      group.forEach((id, seed) => {
+        result[index.get(id)].postseason++;
+        if (seed < (group.length === 12 ? 4 : 2)) result[index.get(id)].bye++;
+      });
+    }
+    result.forEach((row, i) => { row.wins.push(wins[i]); row.runs += runs[i]; row.allowed += allowed[i]; });
+    if ((trial + 1) % 20 === 0 || trial + 1 === count) progress(trial + 1, count);
+  }
+  const table = result.map(({ wins, ...row }) => {
+    wins.sort((a, b) => a - b);
+    return { ...row, low: quantile(wins, 0.1), median: quantile(wins, 0.5), high: quantile(wins, 0.9),
+      postseason: row.postseason / count, bye: row.bye / count, runs: row.runs / count, allowed: row.allowed / count };
+  }).sort((a, b) => b.median - a.median || b.postseason - a.postseason || a.id - b.id);
+  return { count, table };
+}

@@ -1,0 +1,661 @@
+import { clamp, countAfterCall, matchup, samplePitch, seeded } from "./model.js";
+import { battingValue } from "./draft.js";
+import { chooseReliever, defenseSlots, eligibleSlot, fieldTeam, leagueStarter, pitcherFatigue, recentLoad,
+  restingReliever } from "./lineup.js";
+import { boxScore } from "./box-score.js";
+import { canStart, pitchingRoom } from "./pitching-roles.js";
+
+export const OUTCOMES = {
+  "1B": "一壘安打", "2B": "二壘安打", "3B": "三壘安打", HR: "全壘打",
+  SO: "三振", D3K: "不死三振上壘", BB: "四壞保送", IBB: "故意四壞", HBP: "觸身球",
+  GO: "滾地出局", FO: "飛球出局", E: "守備失誤上壘", FC: "野手選擇", GDP: "擊成雙殺",
+  SF: "高飛犧牲打", SH: "犧牲觸擊", BUNT: "觸擊出局",
+  SB: "盜壘成功", CS: "盜壘失敗", PK: "牽制出局", WP: "暴投", PB: "捕逸", BK: "投手犯規",
+  AUTO: "延長局二壘跑者", PITCH: "換投", PH: "代打", PR: "代跑", DEF: "守備替換",
+  INJ: "傷退", RAIN: "雨延", LINEUP: "開賽陣容調整", PARTIAL: "打席途中達用球上限",
+};
+const ids = bases => bases.map(runner => runner?.id ?? null);
+const onBase = bases => bases.filter(Boolean).length;
+const other = side => 1 - side;
+const isLate = state => state.inning >= 9 && state.side === state.home;
+const view = state => ({
+  inning: state.inning, side: state.side, outs: state.outs, bases: ids(state.bases), score: [...state.score],
+  balls: state.balls, strikes: state.strikes,
+});
+const teamLabel = side => side === 0 ? "你的球隊" : "電腦隊";
+
+export function timingRuns(runners, { forceThird = false, walkOff = null, homeRun = false } = {}) {
+  if (forceThird) return [];
+  return walkOff !== null && !homeRun ? runners.slice(0, Math.max(0, walkOff)) : runners;
+}
+
+export function replaceRunner(runner, id) {
+  return { ...runner, id };
+}
+
+function gameIsOver(state) {
+  if (state.inning < 9) return false;
+  const homeLead = state.score[state.home] - state.score[other(state.home)];
+  return state.side === state.home
+    ? homeLead > 0 || (state.outs >= 3 && homeLead < 0)
+    : state.outs >= 3 && homeLead > 0;
+}
+
+function append(context, event) {
+  const { state, events } = context;
+  const before = event.before;
+  const needed = isLate(state) ? state.score[other(state.home)] - state.score[state.home] + 1 : null;
+  event.scored = timingRuns(event.scored ?? [], {
+    forceThird: event.forceThird, walkOff: needed, homeRun: event.outcome === "HR",
+  });
+  state.score[state.side] += event.scored.length;
+  if (event.scored.length) context.lines[state.side][state.inning - 1] += event.scored.length;
+  event.after = view(state);
+  event.before = before;
+  event.id = events.length + 1;
+  event.side = state.side;
+  event.final = gameIsOver(state);
+  events.push(event);
+  if (context.schedule.clubs && event.pitcher != null) {
+    const row = context.teams[other(state.side)].pitching.at(-1);
+    if (row.id === event.pitcher) row.outs += event.after.outs - before.outs;
+    const fielding = context.teams[other(state.side)];
+    const catcher = fielding.lineup.find(slot => slot.position === "C").id;
+    fielding.caughtOuts[catcher] = (fielding.caughtOuts[catcher] ?? 0) + event.after.outs - before.outs;
+  }
+  return event;
+}
+
+function sample(context, detail, key, limit) {
+  const roll = context.random();
+  detail.push({ key, limit, roll });
+  return roll < limit;
+}
+
+function runnerFor(id, pitcher) {
+  return { id, pitcher };
+}
+
+function advanceAll(state, destination) {
+  for (let index = 2; index >= 0; index--) {
+    const runner = state.bases[index];
+    if (!runner) continue;
+    state.bases[index] = null;
+    if (index === 2) destination.push(runner);
+    else state.bases[index + 1] = runner;
+  }
+}
+
+function firstBase(state, newRunner, destination) {
+  if (state.bases[0] && state.bases[1] && state.bases[2]) destination.push(state.bases[2]);
+  if (state.bases[0] && state.bases[1]) state.bases[2] = state.bases[1];
+  if (state.bases[0]) state.bases[1] = state.bases[0];
+  state.bases[0] = newRunner;
+}
+
+function switchPitcher(context, team, player, reason) {
+  const previous = team.pitcher;
+  team.pitcher = player.id;
+  team.used.add(player.id);
+  team.pitching.push({ id: player.id, pitches: 0, outs: 0, bf: 0, entry: {
+    event: context.events.length + 1, score: [...context.state.score], onBase: onBase(context.state.bases),
+  } });
+  append(context, { type: "change", outcome: "PITCH", before: view(context.state), team: team.side,
+    from: previous, to: player.id, reason, emergency: !player.roles.includes("pitching") });
+}
+
+function considerPitcher(context, team, opening = false, forced = "") {
+  const { state, usage, schedule, pool } = context;
+  const current = team.pitching.at(-1);
+  const isStarter = current.id === team.starter;
+  const workload = recentLoad(usage[team.side][current.id], schedule.day);
+  const lead = state.score[team.side] - state.score[other(team.side)];
+  const pitcher = pool.players[current.id];
+  const capped = pitcher.draftRating?.pitcher.inningsCap != null;
+  const thirdTrip = isStarter && current.bf >= 18;
+  const limit = schedule.clubs ? isStarter ? (capped ? 81 : Math.abs(lead) <= 2 ? 98 : 101) : 29
+    : isStarter ? (Math.abs(lead) <= 2 ? 100 : 107) : (Math.abs(lead) <= 2 ? 29 : 37);
+  let seasonalLimitReached = false;
+  if (schedule.clubs) {
+    const room = pitchingRoom(pitcher, usage[team.side][current.id], {
+      starter: isStarter, high: team.high.has(current.id), postseason: schedule.postseason,
+    });
+    seasonalLimitReached = current.outs + Math.min(2, 3 - state.outs) > room;
+    if (seasonalLimitReached) forced ||= "已到單季投球局數上限";
+    if (current.pitches >= limit) forced ||= isStarter ? "先發已到用球上限" : "後援已到單場用球警戒";
+    if (thirdTrip && state.inning >= 6 && onBase(state.bases) >= 2 && Math.abs(lead) <= 3 && current.pitches >= 70) {
+      forced ||= "第三輪面對打線且壘上受威脅";
+    }
+  }
+  const preserve = opening && state.inning >= 9 && lead > 0 && lead <= 3
+    && current.id !== team.closer && team.active.has(team.closer) && !team.used.has(team.closer) && current.bf >= 3;
+  if (!forced && !preserve && current.pitches + workload * 0.30 < limit) return;
+  const choice = chooseReliever(team, pool, usage[team.side], schedule,
+    { inning: state.inning, lead, outs: opening ? 0 : state.outs }, Boolean(forced));
+  if (!choice && seasonalLimitReached) throw new Error("投球局數上限已到，球隊可用投手與遞補皆已耗盡");
+  if (!choice) return;
+  const reason = forced || (preserve ? "九局小幅領先，安排終結者" :
+    isStarter ? "先發接近用球上限" : "後援用球與近期負荷偏高");
+  const taxed = schedule.clubs && restingReliever(usage[team.side][choice.id], schedule.day);
+  switchPitcher(context, team, choice, taxed ? reason + "，休兵後援緊急登板（FIP +0.50）" : reason);
+}
+
+function swapHitter(context, team, slot, player, outcome, reason, base = null) {
+  const before = view(context.state);
+  const old = slot.id;
+  team.used.add(player.id);
+  team.hitters.add(player.id);
+  if (slot.position !== "DH") team.fielded.push({ id: player.id, position: slot.position });
+  team.removed.add(old);
+  slot.id = player.id;
+  if (base !== null) context.state.bases[base] = replaceRunner(context.state.bases[base], player.id);
+  append(context, { type: "change", outcome, before, team: team.side, from: old, to: player.id, reason, position: slot.position });
+}
+
+function tactics(context, batting, pitching) {
+  const { state, pool, random } = context;
+  const margin = state.score[batting.side] - state.score[pitching.side];
+  if (state.inning >= 8 && margin >= -1 && margin <= 1) {
+    const base = state.bases.findIndex(runner => runner && pool.players[runner.id].speed < 25.3);
+    if (base >= 0 && random() < 0.18) {
+      const slot = batting.lineup.find(slot => slot.id === state.bases[base].id);
+      const faster = slot && eligibleSlot(batting, pool, slot, "runner");
+      if (faster && faster.speed >= pool.players[slot.id].speed + 2) {
+        swapHitter(context, batting, slot, faster, "PR", "比分接近，換上較快的跑者", base);
+      }
+    }
+    const slot = batting.lineup[batting.order % 9];
+    const hitter = eligibleSlot(batting, pool, slot, "hit");
+    if (hitter && battingValue(hitter) - battingValue(pool.players[slot.id]) >= 15 && random() < 0.15) {
+      swapHitter(context, batting, slot, hitter, "PH", "後段比分接近，替補的估計打擊能力較高");
+    }
+  }
+}
+
+function considerDefense(context, team) {
+  const { state, pool } = context;
+  if (state.inning < 8 || state.score[team.side] <= state.score[other(team.side)] || context.random() >= 0.21) return;
+  for (const slot of team.lineup) {
+    if (slot.position === "DH" || slot.id === team.pitcher) continue;
+    const defender = eligibleSlot(team, pool, slot, "field");
+    if (defender && defender.defense[slot.position].rating - pool.players[slot.id].defense[slot.position].rating >= 19) {
+      swapHitter(context, team, slot, defender, "DEF", "後段領先，換上較熟悉這個守位的球員");
+      return;
+    }
+  }
+}
+
+function injury(context, team, player, severity, reason) {
+  const { usage, schedule, state, injuries } = context;
+  const entry = usage[team.side][player.id] ??= {};
+  entry.until = schedule.day + severity + 1;
+  team.injured.add(player.id);
+  injuries.push({ id: player.id, side: team.side, days: severity, until: entry.until, reason });
+  append(context, { type: "injury", outcome: "INJ", before: view(state), team: team.side, player: player.id, days: severity, reason });
+}
+
+function checkInjury(context, batting, pitching) {
+  const { state, pool, random } = context;
+  const current = pitching.pitching.at(-1);
+  if (current.pitches > 12 && !pitching.injured.has(current.id)
+      && random() < (current.pitches > 85 ? 0.0018 : 0.00026)) {
+    const choice = chooseReliever(pitching, pool, context.usage[pitching.side], context.schedule,
+      { inning: state.inning, lead: state.score[pitching.side] - state.score[batting.side], outs: state.outs }, true);
+    const slot = pitching.lineup.find(slot => slot.id === current.id);
+    const replacement = slot ? eligibleSlot(pitching, pool, slot, "field") : null;
+    if (choice && (!slot || replacement && replacement.id !== choice.id)) {
+      injury(context, pitching, pool.players[current.id], 2 + Math.floor(random() * 11), "手臂不適");
+      switchPitcher(context, pitching, choice, "先前投手傷退");
+      if (slot) swapHitter(context, pitching, slot, replacement, "DEF", "二刀流球員傷退，替換其打序");
+    }
+  }
+  const battingSlot = batting.lineup[batting.order % 9];
+  if (battingSlot.id !== batting.pitcher && random() < 0.00042) {
+    const player = pool.players[battingSlot.id];
+    const replacement = eligibleSlot(batting, pool, battingSlot, "field");
+    if (replacement) {
+      const base = state.bases.findIndex(runner => runner?.id === player.id);
+      injury(context, batting, player, 1 + Math.floor(random() * 9), "跑動時拉傷");
+      swapHitter(context, batting, battingSlot, replacement, base >= 0 ? "PR" : "PH",
+        "原球員傷退", base >= 0 ? base : null);
+    }
+  }
+}
+
+function runEvent(context, batting, pitching) {
+  const { state, pool, random } = context;
+  if (!state.bases.some(Boolean)) return;
+  const event = { type: "run", before: view(state), pitcher: pitching.pitcher, scored: [], detail: [] };
+  const options = [
+    ["BK", 0.0007], ["WP", 0.0045], ["PB", 0.0011],
+  ];
+  for (const [outcome, chance] of options) {
+    if (!sample(context, event.detail, OUTCOMES[outcome], chance)) continue;
+    advanceAll(state, event.scored);
+    if (outcome !== "BK") {
+      event.pitches = [{ type: "FF", balls: state.balls, strikes: state.strikes,
+        afterBalls: state.balls + 1, afterStrikes: state.strikes, result: 0, special: OUTCOMES[outcome] }];
+      state.balls++;
+      pitching.pitching.at(-1).pitches++;
+    }
+    append(context, { ...event, outcome });
+    return;
+  }
+  const base = state.bases[1] && !state.bases[2] ? 1 : state.bases[0] && !state.bases[1] ? 0 : -1;
+  if (base < 0) return;
+  const runner = state.bases[base];
+  const speed = pool.players[runner.id].speed;
+  event.runner = runner.id;
+  if (sample(context, event.detail, "牽制出局", 0.0012)) {
+    state.outs++;
+    state.bases[base] = null;
+    append(context, { ...event, outcome: "PK" });
+    return;
+  }
+  const margin = Math.abs(state.score[batting.side] - state.score[pitching.side]);
+  const attempt = clamp((0.028 + (speed - 27) * 0.012) * (base === 0 ? 1 : 0.44) * (margin < 4 ? 1 : 0.30), 0, 0.11);
+  if (!sample(context, event.detail, "嘗試盜壘", attempt)) return;
+  const catcher = pool.players[defenseSlots(pitching).C];
+  const arm = catcher.defense.C.rating;
+  const success = clamp(0.75 + (speed - 27) * 0.045 - arm * 0.0012 - (base === 1 ? 0.10 : 0), 0.47, 0.94);
+  state.bases[base] = null;
+  if (sample(context, event.detail, "盜壘成功", success)) {
+    state.bases[base + 1] = runner;
+    append(context, { ...event, outcome: "SB" });
+  } else {
+    state.outs++;
+    append(context, { ...event, outcome: "CS" });
+  }
+}
+
+function fieldedHit(context, event, batter, bases, arm) {
+  const { state, pool } = context;
+  const next = [null, null, null];
+  const runners = [...state.bases];
+  for (let index = 2; index >= 0; index--) {
+    const runner = runners[index];
+    if (!runner) continue;
+    let target = index + bases;
+    const speed = pool.players[runner.id].speed;
+    const chance = clamp(0.54 + (speed - 27) * 0.058 - arm * 0.002 + (state.outs === 2 ? 0.16 : 0), 0.16, 0.90);
+    if (target < 3 && !next[target + 1] && (target === 2 || !runners[index + 1])
+        && sample(context, event.detail, "跑者多推進一個壘包", chance)) target++;
+    while (target < 3 && next[target]) target++;
+    if (target >= 3) event.scored.push(runner);
+    else next[target] = runner;
+  }
+  next[bases - 1] = runnerFor(batter.id, event.pitcher);
+  state.bases = next;
+}
+
+function contact(context, event, batter, pitcher, pitch) {
+  const { pool, state, wind, random } = context;
+  const defense = context.teams[other(state.side)];
+  const shape = event.matchup;
+  const observed = batter.pitchContact[pitch]?.[1] >= 35 ? batter.pitchContact[pitch][0] : null;
+  const pitchEffect = Number.isFinite(observed) ? clamp((observed - 0.32) * 0.045, -0.018, 0.018) : 0;
+  const weather = wind * 0.0014;
+  const fatigue = shape.baseline.hr * 0.16 * shape.fatigue;
+  const park = context.schedule.park;
+  const parkEffect = shape.baseline.hr * ((park?.hr ?? 100) / 100 - 1);
+  const homer = clamp(shape.baseline.hr + pitchEffect + weather + fatigue + parkEffect, 0.0005, 0.39);
+  event.contact = { pitchEffect, weather, fatigue, hr: homer, park: parkEffect };
+  if (sample(context, event.detail, "全壘打", homer)) {
+    event.scored.push(...state.bases.filter(Boolean).reverse(), runnerFor(batter.id, pitcher.id));
+    state.bases = [null, null, null];
+    event.outcome = "HR";
+    return;
+  }
+  const groundChance = clamp((batter.hitting.ground + pitcher.pitching.ground) / 2, 0.24, 0.72);
+  const ground = sample(context, event.detail, "滾地球", groundChance);
+  const zones = ground ? ["1B", "2B", "SS", "3B"] : ["LF", "CF", "RF"];
+  const zone = zones[Math.floor(random() * zones.length)];
+  const fielder = pool.players[defenseSlots(defense)[zone]];
+  const fielding = fielder.defense[zone];
+  const extraDefense = park ? (fielder.draftRating?.defense?.[zone] ?? 0) * 0.0008 : 0;
+  const adjusted = clamp(shape.baseline.hit * ((park?.hits ?? 100) / 100) - 0.00115 * fielding.rating - extraDefense, 0.12, 0.62);
+  Object.assign(event.contact, { zone, rating: fielding.rating, hit: adjusted, source: fielding.source });
+  event.fielder = { id: fielder.id, position: zone };
+  if (sample(context, event.detail, "非全壘打安打", adjusted)) {
+    const length = random();
+    const triple = clamp(shape.triple * (0.9 + (batter.speed - 27) * 0.08), 0.002, 0.10);
+    const double = clamp(shape.double * (ground ? 0.42 : 1.35), 0.035, 0.57);
+    const bases = length < triple ? 3 : length < triple + double ? 2 : 1;
+    event.contact.length = { roll: length, triple, double };
+    fieldedHit(context, event, batter, bases, fielding.rating);
+    event.outcome = bases + "B";
+    if (isLate(state) && state.score[state.side] + event.scored.length > state.score[other(state.side)]) {
+      const tiebreak = event.scored[state.score[other(state.side)] - state.score[state.side]];
+      const from = event.before.bases.indexOf(tiebreak?.id);
+      if (from >= 0) {
+        const awarded = Math.min(bases, 3 - from);
+        if (awarded !== bases) {
+          state.bases[bases - 1] = null;
+          state.bases[awarded - 1] = runnerFor(batter.id, pitcher.id);
+        }
+        event.outcome = awarded + "B";
+      }
+    }
+    maybeReview(context, event, defense, true);
+    return;
+  }
+  if (sample(context, event.detail, "守備失誤", fielding.errorRate)) {
+    fieldedHit(context, event, batter, 1, fielding.rating);
+    event.outcome = "E";
+    return;
+  }
+  if (ground && state.bases[0] && state.outs < 2
+      && sample(context, event.detail, "雙殺", clamp(0.38 - (batter.speed - 27) * 0.041 + fielding.rating * 0.001, 0.11, 0.68))) {
+    state.outs += 2;
+    state.bases[0] = null;
+    if (state.outs < 3 && state.bases[2]) {
+      event.scored.push(state.bases[2]);
+      state.bases[2] = state.bases[1];
+      state.bases[1] = null;
+    }
+    event.forceThird = state.outs === 3;
+    event.outcome = "GDP";
+    return;
+  }
+  const oldOuts = state.outs;
+  state.outs++;
+  if (ground && state.bases[0] && sample(context, event.detail, "封殺前位跑者", 0.38)) {
+    const loaded = state.bases[1] && state.bases[2];
+    if (loaded) {
+      state.bases[2] = state.bases[1];
+      state.bases[1] = state.bases[0];
+    } else if (state.bases[1]) state.bases[1] = state.bases[0];
+    state.bases[0] = runnerFor(batter.id, pitcher.id);
+    event.forceThird = state.outs === 3;
+    event.outcome = "FC";
+  } else if (!ground && oldOuts < 2 && state.bases[2]
+      && sample(context, event.detail, "三壘跑者高飛犧牲回本壘", clamp(0.52 - fielding.rating * 0.003, 0.28, 0.78))) {
+    event.scored.push(state.bases[2]);
+    state.bases[2] = null;
+    event.outcome = "SF";
+  } else {
+    event.forceThird = ground && state.outs === 3;
+    event.outcome = ground ? "GO" : "FO";
+    if (ground) maybeReview(context, event, context.teams[state.side], false);
+  }
+}
+
+function maybeReview(context, event, team, safe) {
+  if (team.reviews < 1 || event.outcome !== (safe ? "1B" : "GO") || context.random() >= 0.016) return;
+  const overturned = context.random() < 0.48;
+  if (!overturned) team.reviews--;
+  event.review = { type: "重播挑戰", team: team.side, overturned, safe, remaining: team.reviews };
+}
+
+function pitchCall(context, batting, pitching, match, pitcher) {
+  const { state, random } = context;
+  const pre = { balls: state.balls, strikes: state.strikes };
+  const clock = context.year >= 2023 && random() < 0.00072;
+  let pitch;
+  if (clock) {
+    const result = random() < 0.74 ? 0 : 1;
+    pitch = { result, automatic: true, special: "投球計時違規", ...countAfterCall(pre.balls, pre.strikes, result) };
+  } else {
+    pitch = samplePitch(pre.balls, pre.strikes, match.target, pitcher.pitchMix, random);
+    pitching.pitching.at(-1).pitches++;
+    if (context.year >= 2026 && (pitch.result === 0 || pitch.result === 1) && random() < 0.045) {
+      const wrong = random() < 0.64;
+      const called = wrong ? 1 - pitch.result : pitch.result;
+      const challenger = called === 1 ? batting : pitching;
+      const challenge = challenger.abs > 0 && random() < (wrong ? 0.43 : 0.14);
+      if (challenge && !wrong) challenger.abs--;
+      const result = challenge ? pitch.result : called;
+      const review = challenge ? { type: "ABS 挑戰", called, result, overturned: wrong, team: challenger.side, remaining: challenger.abs } : null;
+      const step = countAfterCall(pre.balls, pre.strikes, result);
+      pitch = { ...pitch, result, sampled: pitch.result, end: step.end, balls: step.balls, strikes: step.strikes, review };
+    }
+  }
+  pitch.afterBalls = pitch.balls ?? (pitch.end === 1 ? 4 : pre.balls);
+  pitch.afterStrikes = pitch.strikes ?? (pitch.end === 0 ? 3 : pre.strikes);
+  pitch.balls = pre.balls;
+  pitch.strikes = pre.strikes;
+  return pitch;
+}
+
+function plateAppearance(context, batting, pitching) {
+  const { state, pool, usage, schedule, random } = context;
+  const batter = pool.players[batting.lineup[batting.order % 9].id];
+  const pitcher = pool.players[pitching.pitcher];
+  const current = pitching.pitching.at(-1);
+  const fatigue = pitcherFatigue(usage[pitching.side][pitcher.id], schedule.day, current.pitches, pitcher.id === pitching.starter);
+  const match = matchup(batter, pitcher, pool.league, fatigue, !pitcher.roles.includes("pitching"));
+  if (schedule.clubs) adjustLeagueMatchup(match, context, batter, pitcher, batting, pitching, current);
+  const event = { type: "pa", before: view(state), batter: batter.id, pitcher: pitcher.id, pitches: [],
+    matchup: match, load: { pitches: current.pitches, recent: recentLoad(usage[pitching.side][pitcher.id], schedule.day) },
+    scored: [], detail: [] };
+  const newRunner = runnerFor(batter.id, pitcher.id);
+  const margin = Math.abs(state.score[batting.side] - state.score[pitching.side]);
+  const first = !state.balls && !state.strikes;
+  if (first && state.inning >= 7 && margin <= 2 && !state.bases[0] && (state.bases[1] || state.bases[2])
+      && batter.hitting.ability >= 80 && sample(context, event.detail, "故意四壞", 0.049)) {
+    firstBase(state, newRunner, event.scored);
+    event.outcome = "IBB";
+  } else if (first && state.inning >= 6 && margin <= 1 && state.outs < 2 && state.bases[0] && !state.bases[2]
+      && sample(context, event.detail, "嘗試觸擊", 0.043)) {
+    event.pitches.push({ type: "FF", result: 4, balls: state.balls, strikes: state.strikes, afterBalls: 0, afterStrikes: 0 });
+    current.pitches++;
+    state.outs++;
+    if (sample(context, event.detail, "觸擊推進成功", 0.77)) {
+      advanceAll(state, event.scored);
+      event.outcome = "SH";
+    } else event.outcome = "BUNT";
+  } else {
+    let pitch;
+    do {
+      pitch = pitchCall(context, batting, pitching, match, pitcher);
+      event.pitches.push(pitch);
+      state.balls = pitch.afterBalls;
+      state.strikes = pitch.afterStrikes;
+      if (schedule.clubs && pitcher.id === pitching.starter && pitch.end == null
+          && current.pitches >= (pitcher.draftRating?.pitcher.inningsCap != null ? 85 : 105)) {
+        const lead = state.score[pitching.side] - state.score[batting.side];
+        const replacement = chooseReliever(pitching, pool, usage[pitching.side], schedule,
+          { inning: state.inning, lead, outs: state.outs }, true);
+        if (replacement) {
+          append(context, { ...event, type: "pitches", outcome: "PARTIAL" });
+          switchPitcher(context, pitching, replacement, "先發達單場用球上限，後援接續原球數");
+          return plateAppearance(context, batting, pitching);
+        }
+      }
+    } while (pitch.end == null);
+    if (pitch.end === 0) {
+      if ((!state.bases[0] || state.outs === 2) && !pitch.automatic && pitch.result === 2
+          && sample(context, event.detail, "不死三振", 0.0055)) {
+        firstBase(state, newRunner, event.scored);
+        event.outcome = "D3K";
+      } else {
+        state.outs++;
+        event.outcome = "SO";
+      }
+    } else if (pitch.end === 1 || pitch.end === 2) {
+      firstBase(state, newRunner, event.scored);
+      event.outcome = pitch.end === 1 ? "BB" : "HBP";
+    } else contact(context, event, batter, pitcher, pitch.type);
+  }
+
+  state.balls = 0;
+  state.strikes = 0;
+  batting.order++;
+  current.bf++;
+  append(context, event);
+  event.rbi = ["GDP", "E", "D3K", "FC", "BUNT"].includes(event.outcome) ? 0 : event.scored.length;
+  return event;
+}
+
+function adjustLeagueMatchup(match, context, batter, pitcher, batting, pitching, current) {
+  const { schedule, usage, pool, state } = context;
+  const hitter = batter.draftRating?.hitter;
+  const arm = pitcher.draftRating?.pitcher;
+  const starter = pitcher.id === pitching.starter;
+  const thirdTrip = starter && current.bf >= 18;
+  const forcedRest = !starter && restingReliever(usage[pitching.side][pitcher.id], schedule.day);
+  const club = schedule.clubs[pitching.side];
+  const overuse = !starter && club.bullpenOuts > 1800 && club.startingOuts / Math.max(1, club.games) < 15.6;
+  const catchId = pitching.lineup.find(row => row.position === "C").id;
+  const conversion = !starter && canStart(pitcher) ? arm?.conversion ?? 0 : 0;
+  const pitcherFip = (arm?.projection ?? 4.90) - conversion
+    + (forcedRest ? 0.50 : 0) + (overuse ? 0.33 : 0);
+  const offense = hitter && batter.roles.includes("hitting") ? (hitter[match.hand === "L" ? "left" : "right"] - 100) / 100 : -0.45;
+  const overallRA = arm ? arm[match.stance === "L" ? "left" : "right"] : pitcherFip * 1.085;
+  const avgRA = arm && pitcher.roles.includes("pitching") ? (pitcherFip * 1.085 + 0.5 * (overallRA - arm.projection * 1.085)) : 6.75;
+  const defensive = (pool.players[catchId].draftRating?.catcher ?? 0) / 950;
+  const edge = state.home === batting.side ? 0.035 : -0.035;
+  const skill = clamp(offense + avgRA / 4.40 - 1 + (thirdTrip ? 0.07 : 0) + edge - defensive, -0.65, 0.72);
+  // Power and home runs allowed are already in the matchup. Overall offense mainly adjusts non-HR contact.
+  match.baseline.hr = 0.78 * match.baseline.hr + pool.league.hr * (0.22 + skill * 0.18);
+  match.baseline.hit = 0.42 * match.baseline.hit + pool.league.hit * (0.58 + skill * 0.65);
+  const k = clamp(match.target[0] * (1 - skill * 0.25), 0.045, 0.57);
+  const bb = clamp(match.target[1] * (1 + skill * 0.34), 0.018, 0.28);
+  const hbp = match.target[2];
+  match.target = [k, bb, hbp, 1 - k - bb - hbp];
+  match.context = { thirdTrip, pitcherFip, forcedRest, overuse };
+}
+
+function beginHalf(context) {
+  const { state, teams, lines, pool } = context;
+  const batting = teams[state.side], pitching = teams[other(state.side)];
+  state.outs = 0;
+  state.bases = [null, null, null];
+  state.balls = 0;
+  state.strikes = 0;
+  lines[state.side][state.inning - 1] = 0;
+  if (state.inning > 9 && state.side !== state.home) {
+    for (const team of teams) {
+      if (!team.abs) team.abs = 1;
+    }
+  }
+  if (state.inning === 8 && !teams[other(state.side)].reviews) pitching.reviews = 1;
+  if (context.rain?.inning === state.inning && state.side !== state.home) {
+    append(context, { type: "weather", outcome: "RAIN", before: view(state), minutes: context.rain.minutes });
+    if (context.rain.minutes >= 38 && pitching.pitching.at(-1).pitches > 32) {
+      considerPitcher(context, pitching, true, "雨延較久，換上已熱身的投手");
+    }
+  }
+  considerPitcher(context, pitching, true);
+  considerDefense(context, pitching);
+  if (state.inning > 9 && context.year >= 2020 && !context.schedule.postseason) {
+    const before = view(state);
+    const id = batting.lineup[(batting.order + 8) % 9].id;
+    state.bases[1] = runnerFor(id, pitching.pitcher);
+    append(context, { type: "run", outcome: "AUTO", before, runner: id });
+  }
+  for (const slot of pitching.lineup) {
+    if (!pool.players[slot.id]) throw new Error("守備球員未出現在本局快照");
+  }
+}
+
+export function simulateGame(save, pool, schedule) {
+  const random = seeded(save.seed + "|game|" + schedule.number);
+  const usage = structuredClone(save.usage);
+  const starts = schedule.clubs ? save.rosters.map((ids, side) => leagueStarter(ids, save.configs[side], pool, usage[side], schedule, side)) : [];
+  const teams = save.rosters.map((ids, side) => fieldTeam(ids, save.configs[side], pool, usage[side], schedule, side,
+    starts[side], pool.players[starts[1 - side]?.starter]?.throws));
+  for (const team of teams) {
+    team.fielded = team.original.map(slot => ({ ...slot }));
+    team.caughtOuts = {};
+  }
+  const state = { home: schedule.home, side: other(schedule.home), inning: 1, outs: 0,
+    bases: [null, null, null], score: [0, 0], balls: 0, strikes: 0 };
+  const context = {
+    state, teams, schedule, pool, usage, random, events: [], lines: [[], []], injuries: [], year: save.year,
+    wind: Math.round((random() * 2 - 1) * 8) / 2,
+    rain: random() < 0.035 ? { inning: 3 + Math.floor(random() * 4), minutes: 18 + Math.floor(random() * 52) } : null,
+  };
+  beginHalf(context);
+  for (const team of teams) {
+    if (team.expected !== team.starter) {
+      append(context, { type: "change", outcome: "LINEUP", before: view(state), team: team.side,
+        from: team.expected, to: team.starter, reason: team.reasons[team.expected] });
+    }
+    const plan = save.configs[team.side].platoon?.[team.platoon === "L" ? "left" : "right"] ?? save.configs[team.side].lineup;
+    for (const slot of plan) {
+      const actual = team.lineup.find(row => row.position === slot.position);
+      if (slot.id !== actual.id) append(context, { type: "change", outcome: "LINEUP", before: view(state),
+        team: team.side, from: slot.id, to: actual.id, reason: team.reasons[slot.id], position: slot.position });
+    }
+  }
+  while (!gameIsOver(state)) {
+    const batting = teams[state.side], pitching = teams[other(state.side)];
+    if (state.outs >= 3) {
+      if (state.side === state.home) state.inning++;
+      state.side = other(state.side);
+      if (state.inning > 80) throw new Error("延長賽超過可處理範圍，進度停在上一場");
+      beginHalf(context);
+      continue;
+    }
+    if (!schedule.clubs) checkInjury(context, batting, pitching);
+    considerPitcher(context, pitching);
+    tactics(context, batting, pitching);
+    const outsBeforeRunning = state.outs;
+    runEvent(context, batting, pitching);
+    if (state.outs < 3 && !gameIsOver(state)) {
+      if (schedule.clubs && state.outs !== outsBeforeRunning) considerPitcher(context, pitching);
+      plateAppearance(context, batting, pitching);
+    }
+  }
+  for (const team of teams) {
+    const sideUsage = usage[team.side];
+    for (const slot of team.original) {
+      const row = sideUsage[slot.id] ??= {};
+      row.starts = (row.starts ?? []).filter(day => schedule.day - day < 12).concat(schedule.day);
+    }
+    for (const pitcher of team.pitching) {
+      const row = sideUsage[pitcher.id] ??= {};
+      row.pitches = (row.pitches ?? []).filter(([day]) => schedule.day - day < 4).concat([[schedule.day, pitcher.pitches]]);
+      if (schedule.clubs) {
+        if (!schedule.postseason && pitcher.id !== team.starter) {
+          row.reliefOuts = (row.reliefOuts ?? (row.lastStart == null ? row.outs ?? 0 : 0)) + pitcher.outs;
+        }
+        row.outs = (row.outs ?? 0) + pitcher.outs;
+      }
+      if (pitcher.id === team.starter) row.lastStart = schedule.day;
+    }
+    if (schedule.clubs) finishLeagueTeam(context, team, sideUsage);
+  }
+  const { clubs, ...clock } = schedule;
+  const game = {
+    ...clock, inning: state.inning, score: state.score, lines: context.lines, events: context.events,
+    injuries: context.injuries, weather: { wind: context.wind, rain: context.rain }, year: save.year,
+    teams: teams.map(team => ({
+      name: clubs?.[team.side].name ?? teamLabel(team.side), starting: team.original, fielded: team.fielded, pitching: team.pitching,
+      ...(clubs ? { platoon: team.platoon === "L" ? "L" : "R", expected: team.expected } : {}),
+      hitters: [...team.hitters], limit: team.limit, appearances: team.appearances.map(row => {
+        if (clubs && row.status === "bench" && !team.active.has(row.id)) return { ...row, status: "reserve", reason: "應急遞補調整" };
+        if (row.status === "bench" && team.used.has(row.id)) return { ...row, status: "substitute", reason: "替補上場" };
+        return row;
+      }),
+    })),
+  };
+  const scored = boxScore(game);
+  return { game: { ...game, ...scored }, usage };
+}
+
+function finishLeagueTeam(context, team, sideUsage) {
+  const { schedule, pool, random, injuries } = context;
+  const gameIndex = schedule.clubs[team.side].games;
+  for (const [id, outs] of Object.entries(team.caughtOuts)) {
+    if (!outs) continue;
+    const row = sideUsage[id] ??= {};
+    row.caught = (row.caught ?? 0) + 1;
+    row.catcherOuts = (row.catcherOuts ?? 0) + outs;
+    row.caughtInRow = row.lastCaught === gameIndex - 1 ? row.caughtInRow + 1 : 1;
+    row.lastCaught = gameIndex;
+  }
+  for (const id of team.active) {
+    const player = pool.players[id];
+    if (player.replacement) continue;
+    const tier = player.draftRating?.risk ?? 2;
+    const chance = [0, 0.0055, 0.0095, 0.017][tier];
+    if (random() >= chance) continue;
+    const il = random() < [0, 0.05, 0.16, 0.49][tier] ? 60 : player.roles.includes("pitching") ? 15 : 10;
+    const row = sideUsage[id] ??= {};
+    row.until = schedule.day + 1 + il + Math.floor(random() * 5);
+    injuries.push({ id, side: team.side, days: row.until - schedule.day - 1, until: row.until, il,
+      reason: "模擬傷兵名單" });
+  }
+}

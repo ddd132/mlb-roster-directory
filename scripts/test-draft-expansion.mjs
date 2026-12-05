@@ -1,0 +1,296 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { blankStats } from "../docs/draft/box-score.js";
+import { draftRound, newSave, pickRound } from "../docs/draft/draft.js";
+import { advanceLeague, createLeague, standings, startLeague } from "../docs/draft/expansion.js";
+import { runLeagueForecast } from "../docs/draft/league-forecast.js";
+import { leagueLeaderResults, newLeaderFilters } from "../docs/draft/league-leaders.js";
+import { DIVISIONS, leagueOptions, makeLeagueSchedule } from "../docs/draft/league-schedule.js";
+import { playoffSeeds, postseasonGames } from "../docs/draft/league-playoffs.js";
+import { clubPlayerStats, clubReportStats, leagueBatchComplete, leagueBatchGoal, leagueWeeks } from "../docs/draft/league-progress.js";
+import { leaguePlayerRanks, leagueStatKeys, leaderMinimum, prepareLeagueStats } from "../docs/draft/league-stats.js";
+import { leagueDashboard, leagueReport } from "../docs/draft/league-view.js";
+import { leagueStarter } from "../docs/draft/lineup.js";
+import { makePool } from "../docs/draft/model.js";
+import { canStart, pitcherUsageProfile, pitchingRoom, reliefOutLimit } from "../docs/draft/pitching-roles.js";
+import { withRatings } from "../docs/draft/rating.js";
+import { playerTable } from "../docs/draft/season-view.js";
+
+const read = name => readFileSync(new URL("../docs/data/" + name, import.meta.url));
+const compressed = name => JSON.parse(gunzipSync(read(name + ".json.gz")));
+const archive = compressed("draft-forecast");
+archive.minor = compressed("draft-expansion");
+const snapshot = JSON.parse(read("rosters.json"));
+const pool = withRatings(makePool(snapshot, compressed("draft-stats"), archive.minor), archive);
+const seed = "2026-TEST";
+const base = leagueOptions();
+assert.equal(leaderMinimum("bat", 5), 16);
+assert.equal(leaderMinimum("bat", 162), 502);
+assert.equal(leaderMinimum("pitch", 162), 486);
+
+const rankingPlayers = Object.fromEntries([1, 2, 3, 4, 5].map(id =>
+  [id, { id, name: "Player " + id, roles: ["hitting", "pitching"] }]));
+const rankingPlan = { teams: { 0: { id: 0, ids: [1, 2, 3, 4, 5] } },
+  pool: { players: rankingPlayers }, playerSchedule: Array(162) };
+const rankingLeague = { statCoverage: "full", records: { 0: {
+  regular: { w: 82, l: 80 },
+  bat: {
+    1: { ...blankStats().bat, PA: 502, AB: 502, H: 166, HR: 30 },
+    2: { ...blankStats().bat, PA: 500, AB: 500, H: 170, HR: 31 },
+    3: { ...blankStats().bat, PA: 1, AB: 1, H: 1, HR: 1 },
+  },
+  awardPitch: {
+    4: { ...blankStats().pitch, O: 486, ER: 45 },
+    5: { ...blankStats().pitch, O: 485, ER: 0, SV: 30 },
+  },
+} } };
+const rankBy = (role, metric) => leaguePlayerRanks(rankingLeague, rankingPlan, role, metric);
+assert.deepEqual(rankBy("bat", "AVG").slice(0, 2).map(row => [row.player.id, row.rank, Boolean(row.titleException)]),
+  [[2, 1, true], [1, 2, false]]);
+assert.equal(rankBy("bat", "OPS").find(row => row.player.id === 3).rank, null);
+assert.equal(rankBy("bat", "OPS").find(row => row.player.id === 2).rank, null);
+assert.equal(rankBy("bat", "HR")[0].player.id, 2);
+assert.equal(rankBy("pitch", "ERA")[0].player.id, 4);
+assert.equal(rankBy("pitch", "WHIP").find(row => row.player.id === 5).rank, null);
+assert.equal(rankBy("pitch", "SV")[0].player.id, 5);
+const shortRelievers = [671922, 686973];
+for (const id of shortRelievers) {
+  const player = pool.players[id];
+  assert.equal(canStart(player), false, player.name);
+  const legacy = { ...player, draftRating: { ...player.draftRating,
+    pitcher: { ...player.draftRating.pitcher, starter: true, role: undefined } } };
+  assert.equal(canStart(legacy), false, player.name + " saved rating");
+  const highLimit = reliefOutLimit(player, true);
+  assert.equal(pitchingRoom(player, { outs: highLimit }, { starter: false, high: true }), 0);
+  assert.equal(pitchingRoom(player, {}, { starter: true }), 0);
+}
+assert.equal(pitcherUsageProfile("P", [{ games: 25, starts: 8, outs: 240 }]).role, "swing");
+assert.equal(pitcherUsageProfile("P", [{ minor: [{ games: 20, starts: 16, outs: 225 }] }]).role, "starter");
+for (const options of [base, ...DIVISIONS.map(division => leagueOptions({ division, schedule: "division" }))]) {
+  const { days, playerSchedule } = makeLeagueSchedule(pool.teams, seed, 2026, options);
+  assert.equal(playerSchedule.length, 162);
+  assert.equal(playerSchedule.filter(game => game.home === 0).length, 81);
+  const matches = Map.groupBy(playerSchedule, item => item.opponent);
+  const expected = options.schedule === "balanced" ? { 3: 6, 6: 24 } : { 3: 14, 6: 10, 12: 5 };
+  assert.deepEqual(Object.fromEntries(Object.entries(Object.groupBy([...matches.values()], games => games.length))
+    .map(([length, sets]) => [length, sets.length])), expected);
+  const counts = new Map(pool.teams.map(team => [team.id, [0, 0]]));
+  counts.set(0, [0, 0]);
+  for (const { games } of days) {
+    assert.equal(new Set(games.flatMap(game => [game.home, game.away])).size, games.length * 2);
+    for (const game of games) { counts.get(game.home)[0]++; counts.get(game.away)[1]++; }
+  }
+  for (const tally of counts.values()) assert.deepEqual(tally, [81, 81]);
+}
+
+let save = { ...newSave(pool, "擴編測試隊", seed, 2026), expansion: base };
+while (save.phase === "draft") {
+  const round = draftRound(save, pool);
+  assert.equal(round.ai.length, 0);
+  assert.equal(round.gm, undefined);
+  let picks = round.recommendations.filter(row => !shortRelievers.includes(row.id)).slice(0, round.limits.max).map(row => row.id);
+  if (round.team.id === 135) {
+    const legacy = { ...save, rosters: [save.rosters[0], [650633]] };
+    assert.ok(draftRound(legacy, pool).available.some(player => player.id === 650633));
+    picks = [650633, ...picks.filter(id => id !== 650633)].slice(0, round.limits.max);
+  }
+  if (round.team.id === 146) assert.equal(round.candidates.length, snapshot.teams.find(team => team.id === 146).players.length);
+  save = pickRound(save, pool, round.number, picks);
+}
+assert.equal(save.rosters[0].length, 40);
+assert.ok(save.rosters[0].includes(650633));
+assert.deepEqual(save.rosters[1], []);
+assert.equal(save.configs.length, 1);
+assert.ok(save.rounds.every(round => round.ai.length === 0));
+const clonePlan = createLeague({ ...save, expansion: leagueOptions({ ownership: "parallel" }) }, pool);
+assert.equal(Object.values(clonePlan.teams).flatMap(team => team.ids).filter(id => clonePlan.pool.players[id].originalId).length, 40);
+const plan = createLeague(save, pool);
+const prospect = 801194;
+const veteran = 592450;
+assert.equal(pool.players[prospect].hitting.source, "MiLB");
+assert.ok(plan.pool.players[prospect].hitting.rates.hr < pool.players[prospect].hitting.rates.hr);
+assert.equal(plan.pool.players[veteran].hitting.rates.hr, pool.players[veteran].hitting.rates.hr);
+assert.equal(Object.keys(plan.teams).length, 31);
+assert.equal(Object.values(plan.teams).reduce((n, team) => n + team.gone.length, 0), 40);
+assert.ok(Object.values(plan.teams).some(team => team.promoted.length > 0));
+assert.equal(plan.teams[115].park.runs, 125);
+assert.ok(Object.values(plan.teams).every(team => team.opening.length === 26 && team.openingPitch.length === 13));
+assert.ok(Object.values(plan.teams).every(team => team.starting.length === 5
+  && team.starting.every(id => canStart(plan.pool.players[id]))));
+const team = plan.teams[114];
+const fallback = leagueStarter(shortRelievers, { rotation: [...shortRelievers, null, null, null] }, plan.pool, {},
+  { ...plan.playerSchedule[0], clubs: [{ ...team, games: 0 }] }, 0).starter;
+assert.ok(team.reservePitch.includes(fallback) && canStart(plan.pool.players[fallback]));
+const full = process.argv.includes("--full");
+const forecast = runLeagueForecast(save, plan, { count: full ? 1000 : 6 });
+assert.equal(forecast.table.length, 31);
+assert.ok(Math.abs(forecast.table.reduce((n, team) => n + team.postseason, 0) - 12) < 0.00001);
+assert.ok(Math.abs(forecast.table.reduce((n, team) => n + team.bye, 0) - 4) < 0.00001);
+assert.ok(forecast.table.every(row => row.low <= row.median && row.median <= row.high));
+console.log("Forecast verified:", forecast.count, "league seasons", forecast.table.find(row => row.id === 0));
+
+const edited = structuredClone(save.configs[0]);
+edited.platoon = { left: structuredClone(edited.lineup) };
+[edited.platoon.left[0], edited.platoon.left[1]] = [edited.platoon.left[1], edited.platoon.left[0]];
+const legacy = { ...save, configs: [edited, undefined] };
+const editedPlan = createLeague(legacy, pool);
+const legacyStarted = startLeague(legacy, editedPlan);
+assert.deepEqual(legacyStarted.configs, [edited]);
+assert.deepEqual(legacyStarted.league.openingReport.platoon.left, edited.platoon.left);
+assert.throws(() => startLeague({ ...legacy, configs: [{ ...edited, platoon: { left: [] } }] }, editedPlan), /對左投打序有誤/);
+save = startLeague({ ...save, configs: [save.configs[0], undefined] }, plan);
+assert.equal(save.phase, "season");
+assert.equal(save.configs.length, 1);
+const firstBatch = leagueBatchGoal(save, "week");
+assert.equal(firstBatch.regular, 6);
+let postseason = 0;
+const goal = full ? 200 : 12;
+const weekGames = [];
+let secondBatch, twoWayDH = false;
+let number = 0;
+while (save.phase !== "complete" && number < goal) {
+  const next = advanceLeague(save, plan);
+  save = next.save;
+  const game = next.game;
+  if (!game) break;
+  number++;
+  if (game.postseason) postseason++;
+  assert.equal(game.number, number);
+  assert.equal(game.league.ids[0], 0);
+  assert.ok(game.events.length > 20);
+  assert.ok(game.teams.every(team => team.appearances.filter(row => ["starter", "bench", "substitute"].includes(row.status)).length === 26));
+  assert.ok(game.teams.every(team => team.starting.length === 9 && team.pitching.length >= 1));
+  assert.ok(game.teams.every(team => team.pitching.every(row => game.box[row.id].pitch.R >= game.box[row.id].pitch.ER)));
+  for (const team of game.teams) {
+    const starter = team.pitching[0];
+    assert.ok(canStart(plan.pool.players[starter.id]), plan.pool.players[starter.id].name + " in a starting role");
+    assert.ok(starter.pitches <= (plan.pool.players[starter.id].draftRating.pitcher.inningsCap != null ? 85 : 105));
+  }
+  assert.equal(game.lines[0].reduce((n, run) => n + run, 0), game.score[0]);
+  assert.equal(game.lines[1].reduce((n, run) => n + run, 0), game.score[1]);
+  if (game.postseason) assert.ok(game.events.every(event => event.outcome !== "AUTO"));
+  if (number <= 12) weekGames.push(game);
+  if (game.teams.some(team => team.pitching[0].id !== 660271
+    && team.starting.some(row => row.id === 660271 && row.position === "DH"))) twoWayDH = true;
+  if (number === 1) {
+    assert.equal(leagueBatchComplete(save, firstBatch), false);
+    assert.equal(leagueBatchGoal(save, "week").regular, 6);
+    const report = leagueReport(game, save, plan.pool, plan, { half: "1-" + game.events[0].side });
+    for (const label of ["G001", "賽前近況與對位", "逐局計分板", "比賽進程與關鍵轉折", "投打焦點數據", "賽後狀態與名單異動"]) {
+      assert.ok(report.includes(label));
+    }
+    assert.ok(report.includes(game.teams[1].name + "投手群"));
+  }
+  if (number === 6) {
+    assert.equal(leagueBatchComplete(save, firstBatch), true);
+    const weeks = leagueWeeks(save, plan.playerSchedule);
+    assert.deepEqual(weeks[0].results.map(row => row.number), [1, 2, 3, 4, 5, 6]);
+    const state = { month: "all", leagueSection: "games" };
+    const html = leagueDashboard(save, plan.pool, plan, state, weeks, weeks[0], null);
+    assert.ok(html.includes("模擬下一週") && html.includes("第 1 週戰報") && html.includes("G006"));
+    const batRanks = leaguePlayerRanks(save.league, plan, "bat", "HR");
+    const pitchRanks = leaguePlayerRanks(save.league, plan, "pitch", "ERA");
+    const playedClubs = standings(save.league.records).filter(row => row.w + row.l).map(row => row.id).sort();
+    for (const ranks of [batRanks, pitchRanks]) {
+      assert.equal(new Set(ranks.map(row => row.team.id)).size, 31);
+      assert.ok(ranks.some(row => row.rank == null && row.line == null));
+    }
+    assert.deepEqual([...new Set(batRanks.filter(row => row.rank != null).map(row => row.team.id))].sort(), playedClubs);
+    assert.ok(pitchRanks.some(row => row.rank != null));
+    assert.ok(pitchRanks.filter(row => row.rank != null).every(row => row.sample >= row.minimum));
+    assert.ok(pitchRanks.some(row => row.line && row.sample < row.minimum && row.rank == null));
+    assert.equal(batRanks[0].value, Math.max(...batRanks.map(row => row.value ?? 0)));
+    assert.equal(pitchRanks[0].value, Math.min(...pitchRanks.flatMap(row => row.rank == null ? [] : [row.value])));
+    assert.ok(batRanks.filter(row => row.value === batRanks[0].value).every(row => row.rank === 1));
+    const visitingLeader = batRanks.find(row => row.team.id !== 0);
+    const search = { ...newLeaderFilters(), search: visitingLeader.player.name };
+    const results = leagueLeaderResults(save, plan, search);
+    assert.ok(results.includes("G006") && results.includes("<td>" + visitingLeader.rank + "</td>"));
+    assert.ok(leagueDashboard(save, plan.pool, plan, { ...state, leagueSection: "leaders", leaders: newLeaderFilters() },
+      weeks, weeks[0], null).includes("全聯盟球員排行榜"));
+    const ownStats = playerTable(clubPlayerStats(save), plan.pool, { type: "bat", search: "" });
+    const teamView = leagueDashboard(save, plan.pool, plan, { ...state, leagueSection: "stats", statScope: "regular",
+      filters: { type: "bat", search: "" } }, weeks, weeks[0], clubPlayerStats(save));
+    assert.ok(teamView.includes("我的球隊 · 例行賽累計") && teamView.includes("例行賽累計球員數據"));
+    assert.ok(!teamView.includes('id="league-week"'));
+    assert.deepEqual([...ownStats.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map(row => row[1]).slice(4, 9),
+      ["AB", "AVG", "OBP", "SLG", "OPS"]);
+    const ownPitching = playerTable(clubPlayerStats(save), plan.pool, { type: "pitch", search: "" });
+    assert.deepEqual([...ownPitching.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map(row => row[1]).slice(0, 7),
+      ["球員", "G", "GS", "IP", "ERA", "WHIP", "W"]);
+
+    const previous = structuredClone(save.league);
+    delete previous.statCoverage;
+    previous.version = "1.0.0";
+    const { bat, pitch } = leagueStatKeys({ ...previous, statCoverage: "original" });
+    const originalTotals = (group, keys) => Object.fromEntries(Object.entries(group).map(([id, row]) =>
+      [id, Object.fromEntries(keys.map(key => [key, row[key]]))]));
+    for (const record of Object.values(previous.records)) {
+      record.bat = originalTotals(record.bat, bat);
+      record.awardPitch = originalTotals(record.awardPitch, pitch);
+    }
+    assert.ok(!leagueStatKeys(previous).pitch.includes("GS"));
+    const previousWhip = leaguePlayerRanks(previous, plan, "pitch", "WHIP").map(row => row.value);
+    assert.deepEqual(previousWhip, leaguePlayerRanks(save.league, plan, "pitch", "WHIP").map(row => row.value));
+    prepareLeagueStats(previous);
+    assert.deepEqual(leaguePlayerRanks(previous, plan, "pitch", "WHIP").map(row => row.value), previousWhip);
+    const nextLegacy = advanceLeague({ ...save, league: previous }, plan).save;
+    assert.ok(leaguePlayerRanks(nextLegacy.league, plan, "pitch", "WHIP").some(row => row.value != null));
+    secondBatch = leagueBatchGoal(save, "week");
+    assert.equal(secondBatch.regular, 12);
+  }
+  if (number === 12) {
+    assert.equal(leagueBatchComplete(save, secondBatch), true);
+    const weeks = leagueWeeks(save, plan.playerSchedule);
+    assert.deepEqual(weeks[1].results.map(row => row.number), [7, 8, 9, 10, 11, 12]);
+    const stat = clubReportStats(weekGames.slice(6));
+    assert.equal(stat.played.length, 6);
+    assert.equal(Object.values(stat.totals).reduce((n, row) => n + row.bat.R, 0),
+      weeks[1].results.reduce((n, row) => n + row.score[0], 0));
+    assert.equal(Object.values(stat.totals).reduce((n, row) => n + row.pitch.R, 0),
+      weeks[1].results.reduce((n, row) => n + row.score[1], 0));
+    assert.ok(clubPlayerStats(save, stat).rosters[0].length >= 40);
+  }
+  if (number % 27 === 0) console.log("Verified independent report", number);
+}
+if (full) {
+  if (save.rosters[0].includes(660271)) assert.ok(twoWayDH, "Two-way player may DH when not starting on the mound");
+  const rank = standings(save.league.records);
+  for (const [type, metric] of [["bat", "HR"], ["pitch", "SO"]]) {
+    const ranks = leaguePlayerRanks(save.league, plan, type, metric);
+    assert.equal(new Set(ranks.filter(row => row.rank != null).map(row => row.team.id)).size, 31);
+  }
+  assert.ok(rank.every(row => row.w + row.l === 162));
+  assert.equal(rank.reduce((n, row) => n + row.w, 0), 2511);
+  assert.equal(rank.reduce((n, row) => n + row.r, 0), rank.reduce((n, row) => n + row.ra, 0));
+  assert.equal(save.played.length, 162);
+  assert.equal(save.played.filter(row => row.home === 0).length, 81);
+  assert.equal(playoffSeeds(rank, plan.teams, base).flat().length, 12);
+  assert.ok(save.league.post.champion != null);
+  assert.equal(postseasonGames(save.league.post).length, 11);
+  assert.ok(save.league.months.length >= 6);
+  for (const club of Object.values(plan.teams)) {
+    const record = save.league.records[club.id];
+    assert.equal(Object.values(record.bat).reduce((sum, row) => sum + row.R, 0), record.regular.r);
+    assert.equal(Object.values(record.awardPitch).reduce((sum, row) => sum + row.R, 0), record.regular.ra);
+    for (const [id, row] of Object.entries(record.awardPitch)) {
+      const card = plan.pool.players[id];
+      const high = club.highLeverage.includes(+id);
+      if (!canStart(card)) {
+        assert.equal(row.GS, 0, card.name);
+        assert.ok(row.O <= reliefOutLimit(card, high), card.name + " exceeded relief cap with " + row.O + " outs");
+      }
+    }
+  }
+  for (const id of shortRelievers) {
+    const card = pool.players[id];
+    const stats = save.league.records[card.team].awardPitch[id];
+    assert.ok(stats?.G > 0 && stats.O > 0);
+    assert.equal(stats.GS, 0);
+    console.log(card.name, "0 starts,", stats.O, "outs in", stats.G, "relief appearances",
+      "(cap", reliefOutLimit(card, plan.teams[card.team].highLeverage.includes(id)), ")");
+  }
+  assert.equal(leagueWeeks(save, plan.playerSchedule).filter(week => week.key.startsWith("regular")).length, 27);
+}
+console.log("Verified:", save.played.length, "regular reports,", postseason, "postseason reports, stage", save.phase);
