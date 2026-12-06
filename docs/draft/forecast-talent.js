@@ -11,6 +11,7 @@ export const BASELINE = {
 };
 const runPerPA = BASELINE.games * BASELINE.runs / BASELINE.pa;
 const yearWeights = [0.50, 0.30, 0.20];
+const injuryAbsence = [[0.05, 0.10, 0.05], [0.12, 0.20, 0.16], [0.25, 0.40, 0.49]];
 const fieldPositions = POSITIONS.slice(0, -1);
 const lf = ["LF", "CF", "RF"];
 const inner = ["2B", "SS", "3B"];
@@ -18,6 +19,14 @@ const fin = val => typeof val === "number" && Number.isFinite(val);
 const neutral = (value, fallback) => fin(value) ? value : fallback;
 export const toWoba = wrc => BASELINE.woba + BASELINE.scale * runPerPA * (wrc / 100 - 1);
 export const toWrc = woba => 100 * (1 + (woba - BASELINE.woba) / (BASELINE.scale * runPerPA));
+
+export function leagueInjuryRisk(tier, pitcher, draw = 0.5) {
+  const [low, high, long] = injuryAbsence[tier - 1] ?? injuryAbsence[1];
+  const unavailable = low + (high - low) * draw;
+  const short = pitcher ? 15 : 10;
+  const averageDays = (1 - long) * (short + 2) + long * 62;
+  return { short, long, hazard: unavailable / ((1 - unavailable) * averageDays) };
+}
 
 function weightedMean(rows, metric, size, fallback) {
   let total = 0, samples = 0;

@@ -1,6 +1,6 @@
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = `mlb-directory:${SCOPE.pathname}:`;
-const CORE = PREFIX + "core-v22";
+const CORE = PREFIX + "core-v23";
 const STATS = PREFIX + "stats-v1";
 const STATS_LIMIT = 48;
 const MLB_API = "https://statsapi.mlb.com";

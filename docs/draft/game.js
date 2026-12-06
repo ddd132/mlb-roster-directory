@@ -5,6 +5,7 @@ import { chooseReliever, defenseSlots, eligibleSlot, fieldTeam, leagueStarter, p
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { boxScore } from "./box-score.js";
 import { fieldingPlay, fieldingSkill, fieldingValue, fieldingZone, isOutfield, positionFit } from "./fielding.js";
+import { leagueInjuryRisk } from "./forecast-talent.js";
 import { canStart, pitchingRoom, starterWorkload } from "./pitching-roles.js";
 
 export const OUTCOMES = {
@@ -716,7 +717,9 @@ export function simulateGame(save, pool, schedule) {
 
 function finishLeagueTeam(context, team, sideUsage) {
   const { schedule, pool, random, injuries } = context;
-  const gameIndex = schedule.clubs[team.side].games;
+  const club = schedule.clubs[team.side];
+  const gameIndex = club.games;
+  const days = Math.max(1, schedule.day - (club.lastDay ?? schedule.day));
   for (const [id, outs] of Object.entries(team.caughtOuts)) {
     if (!outs) continue;
     const row = sideUsage[id] ??= {};
@@ -728,10 +731,11 @@ function finishLeagueTeam(context, team, sideUsage) {
   for (const id of team.active) {
     const player = pool.players[id];
     if (player.replacement) continue;
-    const tier = player.draftRating?.risk ?? 2;
-    const chance = [0, 0.0055, 0.0095, 0.017][tier];
+    const { short, long, hazard } = leagueInjuryRisk(player.draftRating?.risk, player.roles.includes("pitching"));
+    const exposure = team.used.has(id) ? days : days / 2;
+    const chance = 1 - (1 - hazard) ** exposure;
     if (random() >= chance) continue;
-    const il = random() < [0, 0.05, 0.16, 0.49][tier] ? 60 : player.roles.includes("pitching") ? 15 : 10;
+    const il = random() < long ? 60 : short;
     const row = sideUsage[id] ??= {};
     row.until = schedule.day + 1 + il + Math.floor(random() * 5);
     injuries.push({ id, side: team.side, days: row.until - schedule.day - 1, until: row.until, il,

@@ -1,11 +1,10 @@
 import { FORECAST_TRIALS, drawScore, log5, pythagenpat, quantile } from "./forecast.js";
-import { BASELINE } from "./forecast-talent.js";
+import { BASELINE, leagueInjuryRisk } from "./forecast-talent.js";
 import { clamp, seeded } from "./model.js";
 import { playoffSeeds } from "./league-playoffs.js";
 import { canField, fieldingValue } from "./fielding.js";
 import { canStart, reliefOutLimit, starterWorkload } from "./pitching-roles.js";
 
-const DURABILITY = [[0.05, 0.10, 0.05], [0.12, 0.20, 0.16], [0.25, 0.40, 0.49]];
 const BASE_RUNS = BASELINE.runs * BASELINE.games;
 const RUN_PER_PA = BASE_RUNS / BASELINE.pa;
 const sum = (rows, value) => rows.reduce((total, row) => total + value(row), 0);
@@ -77,16 +76,13 @@ function drawStrength(team, random, end) {
     bat += rs;
     pitch += ra;
     if (row.player.replacement) continue;
-    const [lo, hi, long] = DURABILITY[(sample.risk ?? 2) - 1];
-    const share = lo + (hi - lo) * random();
-    const short = row.outs ? 15 : 10;
-    const hazard = share / (1 - share) / ((1 - long) * (short + 2) + long * 62);
+    const { short, long, hazard } = leagueInjuryRisk(sample.risk, row.outs > 0, random());
     const hitReplacement = row.hitBack * RUN_PER_PA * row.pa / (100 * 162) - rs;
     const armReplacement = row.armBack * row.outs * BASELINE.runsPerEarned / (27 * 162) - ra;
     for (let day = 0; day <= end;) {
       day += Math.floor(Math.log(Math.max(1e-9, random())) / Math.log1p(-hazard));
       if (day > end) break;
-      const until = Math.min(end + 1, day + (random() < long ? 60 : short) + Math.floor(random() * 6));
+      const until = Math.min(end + 1, day + (random() < long ? 60 : short) + Math.floor(random() * 5));
       attack[day] += hitReplacement;
       attack[until] -= hitReplacement;
       allow[day] += armReplacement;

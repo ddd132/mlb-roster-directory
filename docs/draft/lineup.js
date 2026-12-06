@@ -3,6 +3,7 @@ import { POSITIONS, clamp } from "./model.js";
 import { battingValue, eligibleLineup, pitchingValue, positionValue, starterDepth } from "./draft.js";
 import { canField, fieldingValue, positionFit } from "./fielding.js";
 import { canStart, pitchingRoom } from "./pitching-roles.js";
+import { RATING_POINTS } from "./rating.js";
 
 export function recentLoad(usage, day) {
   return (usage?.pitches ?? []).reduce((load, [date, pitches]) => {
@@ -73,7 +74,7 @@ function completeLineup(lineup, pool, scheduled, side, eligible, reasons) {
   return lineup;
 }
 
-function bestDefense(players, preferred, eligible, { required = new Set(), designatedHitter } = {}) {
+function bestLineup(players, preferred, eligible, { required = new Set(), designatedHitter, value = fieldingValue } = {}) {
   const slots = preferred.length;
   const states = 1 << slots;
   const filled = new Uint8Array(states);
@@ -97,7 +98,7 @@ function bestDefense(players, preferred, eligible, { required = new Set(), desig
     const keep = Number(required.has(player.id));
     const starter = incumbent.has(player.id) ? slots + 1 : 0;
     const options = preferred.flatMap(({ position, id }, slot) => eligible(player, position) ? [{
-      bit: 1 << slot, slot, runs: fieldingValue(player, position), same: starter + Number(id === player.id),
+      bit: 1 << slot, slot, runs: value(player, position), same: starter + Number(id === player.id),
       bat: position === "DH" && designatedHitter ? designatedHitter(player) : 0,
     }] : []);
     // Visit larger masks first so this player can only be added once to each lineup.
@@ -141,15 +142,15 @@ function recruitForGap(lineup, pool, scheduled, side, eligible, reasons, availab
   return null;
 }
 
-function injuryLineup(players, preferred, pool, scheduled, side, eligible, reasons, designatedHitter) {
-  let lineup = bestDefense(players, preferred, eligible, { designatedHitter });
+function lineupWithCallups(players, preferred, pool, scheduled, side, eligible, reasons, scoring) {
+  let lineup = bestLineup(players, preferred, eligible, scoring);
   let gap = lineup.find(row => row.id == null);
   while (gap) {
     const recruit = recruitForGap(lineup, pool, scheduled, side, eligible, reasons,
       player => !players.some(row => row.id === player.id));
     if (!recruit) throw new Error((scheduled.clubs?.[side].name ?? "本隊") + "缺少可用的 " + gap.position + "，且已用盡合資格的新秀");
     players = players.concat(recruit);
-    lineup = bestDefense(players, preferred, eligible, { designatedHitter });
+    lineup = bestLineup(players, preferred, eligible, scoring);
     gap = lineup.find(row => row.id == null);
   }
   return lineup;
@@ -162,16 +163,20 @@ function keepBattingOrder(lineup, plan) {
   return plan.map(row => byId.get(row.id) ?? replacements.next().value);
 }
 
-function standardLeagueLineup(hitters, battingPlan, eligible, manual, opening, hand) {
-  const reserved = new Set(manual ? battingPlan.filter(slot => hitters.some(player =>
-    player.id === slot.id && eligible(player, slot.position))).map(slot => slot.id) : []);
+const matchupBatting = (player, hand) => player.draftRating?.hitter[hand] ?? battingValue(player);
+const matchupRuns = (player, hand) => player.draftRating ? (matchupBatting(player, hand) - 100) * RATING_POINTS.battingWrc
+  : matchupBatting(player, hand) - 50;
+
+function manualLeagueLineup(hitters, battingPlan, eligible, opening, hand) {
+  const reserved = new Set(battingPlan.filter(slot => hitters.some(player =>
+    player.id === slot.id && eligible(player, slot.position))).map(slot => slot.id));
   const assigned = new Set();
   const initial = [];
   for (const position of ["C", "SS", "CF", "2B", "3B", "RF", "LF", "1B", "DH"]) {
     const planned = battingPlan.find(slot => slot.position === position);
     const options = hitters.filter(player => !assigned.has(player.id) && !reserved.has(player.id) && eligible(player, position));
     const valueFor = player => {
-      const score = player.draftRating ? (player.draftRating.hitter[hand] - 100) * 0.58 : battingValue(player) - 50;
+      const score = matchupRuns(player, hand);
       const defense = fieldingValue(player, position);
       return score + defense * 1.25 + (planned?.id === player.id ? 8 : 0) + (opening.includes(player.id) ? 3 : 0)
         + (position === "C" && (player.draftRating?.field.includes(position) || player.position === "C") ? 22 : 0);
@@ -181,6 +186,14 @@ function standardLeagueLineup(hitters, battingPlan, eligible, manual, opening, h
     initial.push({ position, id });
   }
   return eligibleLineup(hitters, initial, eligible);
+}
+
+function automaticLineupValue(hitters, usage, day, hand) {
+  const batting = new Map(hitters.map(player => {
+    const recentStarts = (usage[player.id]?.starts ?? []).filter(start => day - start < 12).length;
+    return [player.id, matchupRuns(player, hand) - Math.max(0, recentStarts - 7) * 3];
+  }));
+  return (player, position) => (batting.get(player.id) ?? matchupRuns(player, hand)) + fieldingValue(player, position) * 1.25;
 }
 
 function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, opposingHand) {
@@ -220,24 +233,29 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
   const injured = id => id != null && !well(usage, scheduled.day, id);
   const injuredStarter = preferred.some(slot => injured(slot.id)) || (club.lastDay != null
     && players.some(({ id }) => injured(id) && usage[id]?.starts?.at(-1) === club.lastDay));
-  const hitting = player => player.draftRating?.hitter[hand] ?? battingValue(player);
+  const hitting = player => matchupBatting(player, hand);
   const reasons = expected === starter ? {} : { [expected]: "先發輪值休息、傷兵或達局數上限" };
   if (!ids.includes(starter)) reasons[starter] = "40 人名單外先發新秀遞補 · " + callupInfo(pool, starter, "SP");
-  const lineup = injuredStarter ? injuryLineup(hitters, preferred, pool, scheduled, side, eligible, reasons, manual ? undefined : hitting)
-    : completeLineup(standardLeagueLineup(hitters, battingPlan, eligible, manual, club.opening, hand), pool, scheduled, side, eligible, reasons);
+  const scoring = injuredStarter ? { designatedHitter: manual ? undefined : hitting }
+    : { value: automaticLineupValue(hitters, usage, scheduled.day, hand) };
+  const lineup = manual && !injuredStarter
+    ? completeLineup(manualLeagueLineup(hitters, battingPlan, eligible, club.opening, hand), pool, scheduled, side, eligible, reasons)
+    : lineupWithCallups(hitters, preferred, pool, scheduled, side, eligible, reasons, scoring);
   const assigned = new Set();
   for (const { id, position } of lineup) {
     assigned.add(id);
     const planned = battingPlan.find(slot => slot.position === position)?.id;
     if (planned != null && planned !== id) reasons[planned] = position === "C" && well(usage, scheduled.day, planned)
       && !canCatch(pool.players[planned]) ? "捕手連蹲或整季局數限制"
-      : injuredStarter ? defenseInjuryReason : "左右投對位、傷兵或守位調度";
+      : injuredStarter ? defenseInjuryReason : "左右投對位、守位搭配或近期出賽負荷";
   }
   const active = new Set([...activePitch, ...assigned]);
-  const healthyHitters = new Set(hitters.map(p => p.id));
-  for (const id of [config.priority, ...config.bench, ...healthyHitters]) {
+  const reserves = byAbility(hitters.filter(player => !active.has(player.id)), hitting);
+  const backupCatcher = byAbility(reserves.filter(player => eligible(player, "C")), player => fieldingValue(player, "C") + matchupRuns(player, hand))[0];
+  const reserveIds = new Set(reserves.map(player => player.id));
+  for (const id of [backupCatcher?.id, config.priority, ...reserves.map(player => player.id)]) {
     if (active.size >= 26) break;
-    if (healthyHitters.has(id)) active.add(id);
+    if (reserveIds.has(id)) active.add(id);
   }
   fillRoster(pool, scheduled, side, active, activePitch, 26, 13, usage, reasons);
   const powerOrder = byAbility(lineup.map(row => pool.players[row.id]), hitting);
@@ -283,7 +301,7 @@ export function fieldTeam(ids, config, pool, usage, scheduled, side, start, oppo
   });
   const injuredStarter = config.lineup.some(slot => slot.id != null && !healthyIds.has(slot.id));
   const eligible = (player, position) => canField(player, position) && (position === "DH" || player.id !== starter);
-  const lineup = injuredStarter ? keepBattingOrder(injuryLineup(battingPool, plan, pool, scheduled, side, eligible, reasons), config.lineup)
+  const lineup = injuredStarter ? keepBattingOrder(lineupWithCallups(battingPool, plan, pool, scheduled, side, eligible, reasons), config.lineup)
     : completeLineup(eligibleLineup(battingPool, plan, eligible), pool, scheduled, side, eligible, reasons);
   for (const planned of config.lineup) {
     if (planned.id != null && !lineup.some(slot => slot.position === planned.position && slot.id === planned.id)) {
@@ -394,7 +412,7 @@ export function injuryReplacement(team, pool, slot, usage, scheduled, enteringPi
     && well(usage, scheduled.day, player.id);
   const withReplacement = candidates => {
     if (!candidates.length) return null;
-    const lineup = bestDefense(incumbents.concat(candidates), preferred, eligible, { required });
+    const lineup = bestLineup(incumbents.concat(candidates), preferred, eligible, { required });
     if (lineup.some(row => row.id == null) || [...required].some(id => !lineup.some(row => row.id === id))) return null;
     return { lineup, player: pool.players[lineup.find(row => !required.has(row.id)).id] };
   };

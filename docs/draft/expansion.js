@@ -10,7 +10,7 @@ import { leagueStatKeys, prepareLeagueStats } from "./league-stats.js";
 import { calibrateLeaguePlayer } from "./league-talent.js";
 import { canStart, starterWorkload } from "./pitching-roles.js";
 
-export const LEAGUE_VERSION = "1.6.0";
+export const LEAGUE_VERSION = "1.7.0";
 const BASEBALL_SEASON = 162;
 const blankRecord = () => ({ w: 0, l: 0, r: 0, ra: 0, recent: [], streak: 0 });
 const blankClub = () => ({ regular: blankRecord(), post: blankRecord(), usage: {}, pitching: {}, bat: {}, awardPitch: {}, field: {},

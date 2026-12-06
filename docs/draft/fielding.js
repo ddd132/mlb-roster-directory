@@ -3,10 +3,11 @@ import { POSITIONS, clamp, shrink } from "./model.js";
 const fieldPositions = POSITIONS.slice(0, -1);
 const outfield = ["LF", "CF", "RF"];
 const infield = ["2B", "3B", "SS"];
-const FIELDING_RULES_VERSION = 3;
+const FIELDING_RULES_VERSION = 4;
 export const isOutfield = position => outfield.includes(position);
 export const rangeRunValue = position => isOutfield(position) ? 0.90 : 0.75;
 const defaultErrorRate = 0.02;
+const regularFieldingOuts = 120 * 27;
 const seasonChances = { "1B": 300, "2B": 460, "3B": 440, SS: 530, LF: 550, CF: 690, RF: 550 };
 const groundPositions = ["1B", "2B", "SS", "3B"];
 const groundZones = { L: [0.25, 0.57, 0.82, 1], R: [0.12, 0.34, 0.69, 1] };
@@ -56,7 +57,7 @@ export function positionFit(player, position) {
 
 export const canField = (player, position) => positionFit(player, position) !== null;
 
-const weights = [1, 0.55, 0.30];
+const weights = [1, 0.40, 0.20];
 const shift = { "corner-to-center": 0.029, outfield: 0.012, shortstop: 0.018, "infield-to-first": 0.015 };
 
 function errorRates(players) {
@@ -79,16 +80,16 @@ function skillFor(player, pos, years, neutralError) {
     const [outs, oaa, saved, rangeRuns, armRuns, dpRuns] = field?.[pos] ?? [];
     const totalOuts = outs || knownOuts?.[pos] || 0;
     const nonRange = (armRuns ?? 0) + (dpRuns ?? 0);
-    const drsRange = pos === "C" || saved == null ? rangeRuns
-      : rangeRuns == null ? saved - nonRange : 0.80 * rangeRuns + 0.20 * (saved - nonRange);
+    const drsRange = pos === "C" || saved == null ? rangeRuns : saved - nonRange;
     const drsOuts = drsRange == null ? null : drsRange / rangeRunValue(pos);
     const both = Number.isFinite(oaa) && Number.isFinite(drsOuts);
-    const rangeSignal = both ? 0.85 * oaa + 0.15 * drsOuts : oaa ?? drsOuts;
+    const rangeSignal = both ? 0.40 * drsOuts + 0.60 * oaa : drsOuts ?? oaa;
     if (Number.isFinite(rangeSignal)) {
       range += weight * rangeSignal;
       rangeSample += weight * totalOuts;
     }
-    if (both) positioning += weight * (drsOuts - rangeSignal);
+    // Range plus positioning leaves 70% of the combined signal with DRS and 30% with OAA.
+    if (both) positioning += weight * 0.30 * (drsOuts - oaa);
     if (Number.isFinite(armRuns)) { arm += weight * armRuns; armSample += weight * totalOuts; }
     if (Number.isFinite(dpRuns)) { doublePlay += weight * dpRuns; dpSample += weight * totalOuts; }
     if (pos === "C" && catcher) {
@@ -105,12 +106,13 @@ function skillFor(player, pos, years, neutralError) {
   if (pos === "C") return { errorRate, neutralError, range: 0, arm: 0, dp: 0, framing: clamp(range / (rangeSample + 1050), -0.008, 0.008),
     throwing: clamp(arm / (armSample + 1050), -0.004, 0.004),
     blocking: clamp(doublePlay / (armSample + 1050), -0.003, 0.003) };
-  const perChance = 4320 / ((rangeSample + 700) * seasonChances[pos]);
+  // Keep a partial season at one position from projecting as a full season at the same rate.
+  const perChance = 4320 / ((Math.max(rangeSample, regularFieldingOuts) + 700) * seasonChances[pos]);
   return {
     errorRate, neutralError,
     range: clamp(range * perChance - (shift[fit] ?? 0), -0.068, 0.068),
     // Use the run metric as a partial signal for context that ranged outs alone leave out.
-    positioning: clamp(positioning * perChance * 0.65, -0.047, 0.047),
+    positioning: clamp(positioning * perChance, -0.047, 0.047),
     arm: clamp(arm * 25 / (armSample + 1050), -0.085, 0.085),
     dp: clamp(doublePlay * 27 / (dpSample + 1050), -0.055, 0.055),
   };
