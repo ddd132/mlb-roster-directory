@@ -1,17 +1,22 @@
 import { addGameTotals } from "./box-score.js";
 import { postseasonGames } from "./league-playoffs.js";
-import { SERIES_GAMES } from "./league-schedule.js";
+import { ARENA_RIVAL, EXPANSION_TEAM, SERIES_GAMES } from "./league-schedule.js";
 
 const SERIES_PER_WEEK = 2;
 const GAMES_PER_WEEK = SERIES_GAMES * SERIES_PER_WEEK;
-const seriesForClub = post => postseasonGames(post).filter(series => series.clubs.includes(0));
-const playedSeries = post => seriesForClub(post).filter(series => series.winner != null).length;
+const featuredClubs = league => league.rival ? [EXPANSION_TEAM, ARENA_RIVAL] : [EXPANSION_TEAM];
+const playedSeries = league => postseasonGames(league.post)
+  .filter(series => series.winner != null && featuredClubs(league).some(id => series.clubs.includes(id))).length;
+const postReportCount = league => league.postGames.length
+  + (league.rival?.postGames.filter(row => typeof row.reportKey === "string").length ?? 0);
 
 export const gameId = game => game.postseason ? "P" + String(game.number - 162).padStart(3, "0")
   : "G" + String(game.number).padStart(3, "0");
 
 export function clubInPlayoffs(league) {
-  return league.qualified && !seriesForClub(league.post).some(series => series.winner != null && series.winner !== 0);
+  if (!league.post) return false;
+  return featuredClubs(league).some(id => league.post.groups.some(group => group.includes(id))
+    && !postseasonGames(league.post).some(series => series.clubs.includes(id) && series.winner != null && series.winner !== id));
 }
 
 export function leagueWeeks(save, schedule) {
@@ -39,24 +44,25 @@ export function leagueBatchGoal(save, mode) {
     const span = mode === "week" ? GAMES_PER_WEEK : mode === "series" ? SERIES_GAMES : 1;
     return { regular: Math.min(162, (Math.floor(n / span) + 1) * span) };
   }
-  if (mode === "one") return { post: save.league.postGames.length + 1 };
-  const completed = playedSeries(save.league.post);
+  if (mode === "one") return { post: postReportCount(save.league) + 1 };
+  const completed = playedSeries(save.league);
   const span = mode === "week" ? SERIES_PER_WEEK : 1;
   return { series: (Math.floor(completed / span) + 1) * span };
 }
 
 export function leagueBatchComplete(save, goal) {
   if (goal.regular != null) return save.played.length >= goal.regular;
-  if (goal.post != null) return save.league.postGames.length >= goal.post;
-  return playedSeries(save.league.post) >= goal.series || !clubInPlayoffs(save.league);
+  if (goal.post != null) return postReportCount(save.league) >= goal.post;
+  return playedSeries(save.league) >= goal.series || !clubInPlayoffs(save.league);
 }
 
-export function clubReportStats(games) {
+export function clubReportStats(games, clubId = EXPANSION_TEAM) {
   let totals = {};
   const played = games.map(game => {
-    const statuses = game.teams.map(team => team.appearances.map(row => [row.id, row.status]));
+    const side = game.league?.ids.indexOf(clubId) ?? 0;
+    const statuses = [side, 1 - side].map(index => game.teams[index].appearances.map(row => [row.id, row.status]));
     totals = addGameTotals(totals, game, statuses[0].map(([id]) => id));
-    return { number: game.number, statuses };
+    return { number: game.number, statuses, reportKey: side === 0 && clubId === ARENA_RIVAL ? "r" + game.number : game.number };
   });
   return { totals, played };
 }

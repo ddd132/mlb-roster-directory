@@ -1,15 +1,21 @@
+import { arenaResult } from "./arena.js";
+
 const DB_NAME = "mlb-directory-draft-game";
 let database;
 
 function open() {
   database ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => {
+    const req = indexedDB.open(DB_NAME, 2);
+    req.onupgradeneeded = ({ oldVersion }) => {
       const db = req.result;
-      db.createObjectStore("saves", { keyPath: "id" });
-      db.createObjectStore("pools", { keyPath: "key" });
-      db.createObjectStore("games");
-      db.createObjectStore("analyses");
+      if (!oldVersion) {
+        db.createObjectStore("saves", { keyPath: "id" });
+        db.createObjectStore("pools", { keyPath: "key" });
+        db.createObjectStore("games");
+        db.createObjectStore("analyses");
+      }
+      db.createObjectStore("rosters", { keyPath: "id" }).createIndex("poolKey", "poolKey");
+      db.createObjectStore("arenaResults", { keyPath: "id" });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -34,12 +40,25 @@ export async function listSaves() {
 export const loadSave = id => read("saves", id);
 export const loadPool = key => read("pools", key);
 export const loadAnalysis = (id, number) => read("analyses", [id, number]);
+export const listRosters = () => read("rosters");
+export const listArenaResults = () => read("arenaResults");
+
+export async function storeRoster(card, pool) {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["rosters", "pools"], "readwrite");
+    tx.objectStore("rosters").add(card);
+    tx.objectStore("pools").put(pool);
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error ?? new Error("無法匯入陣容卡"));
+  });
+}
 
 export async function deleteSave(id, expectedRevision) {
   const db = await open();
   const keys = IDBKeyRange.bound([id], [id, []], false, true);
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(["saves", "games", "analyses", "pools"], "readwrite");
+    const tx = db.transaction(["saves", "games", "analyses", "pools", "rosters"], "readwrite");
     const saves = tx.objectStore("saves");
     let conflict;
     const lookup = saves.get(id);
@@ -54,11 +73,15 @@ export async function deleteSave(id, expectedRevision) {
       tx.objectStore("games").delete(keys);
       tx.objectStore("analyses").delete(keys);
       if (save?.poolKey == null) return;
-      const remaining = saves.openCursor();
-      remaining.onsuccess = () => {
-        const cursor = remaining.result;
-        if (!cursor) tx.objectStore("pools").delete(save.poolKey);
-        else if (cursor.value.poolKey !== save.poolKey) cursor.continue();
+      const card = tx.objectStore("rosters").index("poolKey").getKey(save.poolKey);
+      card.onsuccess = () => {
+        if (card.result != null) return;
+        const remaining = saves.openCursor();
+        remaining.onsuccess = () => {
+          const cursor = remaining.result;
+          if (!cursor) tx.objectStore("pools").delete(save.poolKey);
+          else if (cursor.value.poolKey !== save.poolKey) cursor.continue();
+        };
       };
     };
     tx.oncomplete = resolve;
@@ -98,11 +121,13 @@ export async function saveAnalysis(id, number, analysis) {
   });
 }
 
-export async function writeSave(save, { pool, game } = {}) {
+export async function writeSave(save, { pool, game, rivalGame, cards = [] } = {}) {
   const db = await open();
-  const encoded = game ? await encode(game) : null;
-  const stores = ["saves", ...(pool ? ["pools"] : []), ...(encoded ? ["games"] : [])];
+  const [encoded, rivalEncoded] = await Promise.all([game, rivalGame].map(row => row ? encode(row) : null));
   const updated = { ...save, rev: (save.rev ?? 0) + 1, updatedAt: new Date().toISOString() };
+  const result = arenaResult(updated);
+  const stores = ["saves", ...(pool ? ["pools"] : []), ...(encoded || rivalEncoded ? ["games"] : []),
+    ...(cards.length ? ["rosters"] : []), ...(result ? ["arenaResults"] : [])];
   return new Promise((resolve, reject) => {
     const tx = db.transaction(stores, "readwrite");
     const saves = tx.objectStore("saves");
@@ -111,14 +136,29 @@ export async function writeSave(save, { pool, game } = {}) {
     existing.onsuccess = () => {
       const previous = existing.result;
       const played = (previous?.played.length ?? 0) + (previous?.league?.postGames.length ?? 0);
+      const rival = previous?.league?.rival;
+      const rivalPlayed = (rival?.played.length ?? 0) + (rival?.postGames.length ?? 0);
       if ((previous?.rev ?? 0) !== (save.rev ?? 0)
-          || (game && played + 1 !== game.number)) {
+          || (game && played + 1 !== game.number) || (rivalGame && rivalPlayed + 1 !== rivalGame.number)) {
         conflict = new Error("另一個分頁已更新這個存檔。請回到首頁繼續最新進度。");
         tx.abort();
         return;
       }
       if (pool) tx.objectStore("pools").put(pool);
       if (encoded) tx.objectStore("games").add(encoded, [save.id, game.number]);
+      if (rivalEncoded) tx.objectStore("games").add(rivalEncoded, [save.id, "r" + rivalGame.number]);
+      for (const card of cards) {
+        const archive = tx.objectStore("rosters");
+        if (card.id === save.id) archive.put(card);
+        else {
+          const archived = archive.getKey(card.id);
+          archived.onsuccess = () => { if (archived.result == null) archive.add(card); };
+        }
+      }
+      if (result) {
+        const results = tx.objectStore("arenaResults"), recorded = results.getKey(result.id);
+        recorded.onsuccess = () => { if (recorded.result == null) results.add(result); };
+      }
       saves.put(updated);
     };
     tx.oncomplete = () => resolve(updated);

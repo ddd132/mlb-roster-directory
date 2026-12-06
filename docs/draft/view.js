@@ -31,7 +31,7 @@ export function table(headers, rows, label) {
 }
 
 export function activeTabs(save, current) {
-  const labels = { draft: "選秀", lineup: "陣容", forecast: "球季推演", season: save.expansion ? "31 隊聯賽" : "逐球球季",
+  const labels = { draft: "選秀", lineup: "陣容", forecast: "球季推演", season: save.arena ? "32 隊擂台" : save.expansion ? "31 隊聯賽" : "逐球球季",
     analysis: "球季分析", players: "球員數據" };
   const tabs = save.phase === "draft" ? ["draft"] : save.phase === "lineup" ? ["draft", "lineup", "forecast"]
     : save.expansion ? ["season", "lineup", "forecast", "draft"] : Object.keys(labels);

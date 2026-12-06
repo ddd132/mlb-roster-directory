@@ -1,4 +1,5 @@
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
+import { arenaHome } from "./arena-view.js";
 import { canField } from "./fielding.js";
 import { canStart } from "./pitching-roles.js";
 import { matchesPlayer, roleLabel } from "./draft.js";
@@ -15,7 +16,7 @@ export function saveDescription(save) {
   const time = taipeiTime(save.updatedAt);
   const progress = save.phase === "draft" ? save.rounds.length + " / 30 輪"
     : save.phase === "season" ? save.played.length + " / 162 場" : "";
-  return [save.replayOf ? "新版重跑" : "", save.expansion ? "擴編聯賽" : "雙隊對戰", phaseNames[save.phase], progress,
+  return [save.replayOf ? "新版重跑" : "", save.arena ? "32 隊擂台" : save.expansion ? "擴編聯賽" : "雙隊對戰", phaseNames[save.phase], progress,
     "更新 " + time.date + " " + time.clock].filter(Boolean).join(" · ");
 }
 
@@ -27,7 +28,7 @@ function savedGameRow(save) {
     + '</li>';
 }
 
-export function home({ snapshot, archive, saves, seed, ready, refreshing }) {
+export function home({ snapshot, archive, saves, seed, ready, refreshing, cards = [], arenaResults = [] }) {
   return '<section class="hero"><h1>MLB 文字選秀對戰</h1><p>從 30 支 MLB 球團選出 40 人，帶隊進入擴編聯賽。</p>'
     + '<div class="hero-totals"><span><strong>30</strong> 輪選秀</span><span><strong>40</strong> 人名單</span>'
     + '<span><strong>162</strong> 場逐球模擬</span></div></section><div class="cols">'
@@ -45,7 +46,7 @@ export function home({ snapshot, archive, saves, seed, ready, refreshing }) {
       + '</div><p class="meta">擴編聯賽由你選出 40 人。採擴編抽血時，選中的球員會從原隊移出。</p></details>'
       + '<div class="form-controls"><button class="btn btn-primary" type="submit"' + (!ready || refreshing ? " disabled" : "") + '>新遊戲</button>'
       + button("換一個種子", "seed", { cls: "btn-small" }) + '</div></form><p class="help">相同名單快照、種子、陣容與選擇可重現賽季。進度儲存在這台裝置。</p>', "pick-panel")
-    + '<div class="stack">' + panel("繼續遊戲", saves.length
+    + '<div class="stack">' + arenaHome(cards, arenaResults, ready && !refreshing) + panel("繼續遊戲", saves.length
       ? '<ul class="save-list">' + saves.map(savedGameRow).join("") + '</ul>'
       : '<p class="help">這台裝置還沒有存檔。</p>')
     + panel("開局資料", snapshot
@@ -174,6 +175,7 @@ export function draftView(save, pool, round, state) {
     + draftHistory(save, pool) + '</div></details>';
   return '<div class="draft-simple stack"><div class="draft-banner"><img src="assets/teams/' + team.id + '.png" alt="" width="52" height="52">'
     + '<h1>' + html(team.nameZh) + '</h1><div class="round-number">' + number + '<span> / 30 輪</span></div></div>'
+    + (save.arena ? '<p class="meta">第 32 隊 ' + html(save.name) + ' 選秀 · 第 31 隊 ' + html(save.arena.rival.name) + '</p>' : "")
     + (solo ? '' : first === 0 ? '<p class="draft-turn">本輪你先選 · 確認後由電腦接著選</p>'
       : panel("本輪電腦先選", pickedNames(ai.map(pick => pick.id), pool, ai) + gmCard(round.gm, pool), "draft-ai-top"))
     + '<section class="draft-confirm" aria-label="本輪選擇"><div><span>' + limit + ' · 已選 ' + selected.length

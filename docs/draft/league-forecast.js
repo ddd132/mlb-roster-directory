@@ -113,7 +113,7 @@ export function runLeagueForecast(save, plan, { count = FORECAST_TRIALS, progres
   const result = solid.map(team => ({ id: team.id, wins: [], postseason: 0, bye: 0, runs: 0, allowed: 0 }));
   const end = days.at(-1).day;
   for (let trial = 0; trial < count; trial++) {
-    const random = seeded(save.seed + "|31-team-forecast|" + trial);
+    const random = seeded(save.seed + "|" + solid.length + "-team-forecast|" + trial);
     const state = inputs.map(input => drawStrength(input, random, end));
     const wins = new Uint16Array(solid.length), runs = new Uint16Array(solid.length), allowed = new Uint16Array(solid.length);
     for (const [day, host, visitor, park] of schedule) {

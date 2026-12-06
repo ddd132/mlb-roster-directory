@@ -211,7 +211,7 @@ export function playerTable(save, pool, filters, period = "整季") {
     if (type === "bat" && !canField(player, "DH")) return null;
     if (type === "pitch" && !player.roles.includes("pitching")) return null;
     const report = save.totals[id] ?? blankStats();
-    const war = playerWar(report, player, env, side);
+    const war = playerWar(report, player, env, save.clubId ?? side);
     const line = type === "field" ? fieldTotals(report.field) : rates(report[type], type);
     return { player, side, report, line: { ...line, WAR: type === "field" ? war.total : war[type] } };
   })).filter(Boolean);
@@ -222,7 +222,7 @@ export function playerTable(save, pool, filters, period = "整季") {
   if (!list.length) return overview + '<p class="empty-panel">沒有符合條件的球員。</p>';
   const name = ({ player, side, report }) => button(html(player.name), "player", { cls: "btn-small", data: "data-player=" + player.id })
     + '<span class="stats-inline">' + sideName(save, side) + " · " + html(player.position)
-    + (((save.expansion ? save.league?.callups : save.callups)?.[player.id]) === side ? " · 名單外新秀遞補" : "")
+    + (((save.expansion ? save.league?.callups : save.callups)?.[player.id]) === (save.clubId ?? side) ? " · 名單外新秀遞補" : "")
     + (!report.bat.G && !report.pitch.G ? " · 未出賽" : "") + "</span>";
   if (type === "field") return overview + table(["球員", "守位與先發場次", "守備機會", "失誤", "OAA", "DRS", WAR_HEADING.field],
     list.map(row => {
@@ -254,17 +254,20 @@ export function seasonPlayer(save, pool, id, period = "整季") {
   const side = playedRoster(save, 0).includes(id) ? 0 : 1;
   const numbers = playerUsage(save.played, side, id).sort((a, b) => b.numbers.length - a.numbers.length);
   const info = save.totals[id] ?? blankStats();
-  const war = playerWar(info, card, save.warEnv ?? warEnvironment(save, pool), side);
+  const clubId = save.clubId ?? side;
+  const war = playerWar(info, card, save.warEnv ?? warEnvironment(save, pool), clubId);
   const batting = canField(card, "DH") || info.bat.PA > 0;
   const pitching = card.roles.includes("pitching") || info.pitch.G > 0;
-  const called = (save.expansion ? save.league?.callups : save.callups)?.[id] === side;
+  const called = (save.expansion ? save.league?.callups : save.callups)?.[id] === clubId;
   const positions = Object.entries(info.field).filter(([pos]) => pos !== "DH");
   const appearances = new Set(numbers.filter(row => ["starter", "substitute"].includes(row.status)).flatMap(row => row.numbers));
   const reason = !appearances.size && save.played.length
     ? '<p class="status-note">他目前出賽 0 場。最常見的安排是「' + status[numbers[0]?.status] + "」，共 "
       + (numbers[0]?.numbers.length ?? 0) + " 場。下方可查當場紀錄。</p>" : "";
+  const gameKeys = new Map(save.played.map(game => [game.number, game.reportKey ?? game.number]));
   const group = numbers.map(row => '<details class="subpanel"><summary>' + status[row.status] + " · " + row.numbers.length + ' 場</summary><div class="buttons">'
-    + row.numbers.map(number => button("第 " + number + " 場", "player-game", { cls: "btn-small", data: "data-player=" + id + " data-game=" + number })).join("") + "</div></details>").join("");
+    + row.numbers.map(number => button("第 " + number + " 場", "player-game", { cls: "btn-small",
+      data: "data-player=" + id + " data-game=" + gameKeys.get(number) })).join("") + "</div></details>").join("");
   return '<div class="stack"><p class="meta">' + sideName(save, side) + " · " + positionDisplay(card) + " · 模擬出賽 "
     + appearances.size + " 場／已賽 " + save.played.length + ' 場</p>' + reason
     + (called ? '<p class="meta">40 人名單外新秀遞補 · ' + html(callupInfo(pool, id, positions[0]?.[0] ?? card.position)) + '</p>' : '')

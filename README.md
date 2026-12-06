@@ -54,6 +54,8 @@ python3 -m http.server 8000 --directory docs
 
 在遊戲首頁的「繼續遊戲」可逐筆刪除存檔。確認後移除該局選秀、戰報與分析。
 
+「32 隊擂台」先選舊存檔擔任第 31 隊，再進行第 32 隊的 40 人選秀。兩支自建隊各自建立球員實例，30 支 MLB 球隊維持平行宇宙名單。每隊打 162 場，兩支自建隊交手 12 場，沿用前 12 名晉級、前 4 種子輪空的季後賽。兩隊的戰報與投打守數據均可查看，交手紀錄共用一份戰報。新選秀隊伍會加入本機陣容庫，可複製或貼上匯入陣容卡。擂台球季結束後會結算 Elo。
+
 擴編聯賽確認陣容後會開始第一週。每週推進兩個系列賽，結束後可在同一頁模擬下一週、回看逐場戰報、切換球員數據與 31 隊排名。每場比賽存檔後，重開頁面可從該進度接續。
 
 新局及未完成的選秀會直接向 MLB Stats API 核對最新完整名單。取得較新的名單時，已確認的選秀保留球員 ID 與紀錄，剩餘輪次使用新名單。連線失敗時顯示最近完整快照的日期。能力資料由 2024–2026 年 MLB 例行賽、2026 年左右拆分與 Baseball Savant 組成。較新的名單球員若沒有統計樣本，使用同季聯盟先驗估計。
@@ -90,4 +92,5 @@ python3 scripts/update-draft-fielding.py
 node scripts/test-draft-forecast.mjs --full
 node scripts/test-draft-expansion.mjs --full
 node scripts/test-draft-gm.mjs
+node scripts/test-draft-arena.mjs
 ```

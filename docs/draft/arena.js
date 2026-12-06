@@ -1,0 +1,126 @@
+import { ARENA_RIVAL, EXPANSION_TEAM } from "./league-schedule.js";
+import { postseasonGames } from "./league-playoffs.js";
+import { validateLineup } from "./draft.js";
+
+export function rosterCard(save) {
+  if (save?.rosters?.[0]?.length !== 40 || !save.configs?.[0]) return null;
+  const opening = save.league?.openingReport;
+  const ids = [...save.rosters[0]];
+  return {
+    id: save.cardId ?? save.id,
+    name: save.name,
+    year: save.year,
+    poolKey: save.poolKey,
+    createdAt: save.createdAt,
+    config: structuredClone(save.configs[0]),
+    ids,
+    ...(opening ? { opening: [...opening.opening], reserves: ids.filter(id => !opening.opening.includes(id)) } : {}),
+  };
+}
+
+export function availableRosters(saves, archived) {
+  const cards = new Map(archived.map(card => [card.id, card]));
+  for (const save of saves) {
+    const card = rosterCard(save);
+    if (card && !save.replayOf && !cards.has(card.id)) cards.set(card.id, card);
+  }
+  return [...cards.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+}
+
+export function exportRosterCard(card) {
+  const { id, name, year, createdAt, ids, config, opening } = card;
+  return JSON.stringify({ format: 1, id, name, year, createdAt, ids, config, opening });
+}
+
+export function importRosterCard(text, pool) {
+  let card;
+  try { card = JSON.parse(text); }
+  catch { throw new Error("請貼上遊戲匯出的完整陣容卡。"); }
+  const name = typeof card?.name === "string" ? card.name.trim() : "";
+  if (card?.format !== 1 || typeof card.id !== "string" || !/^[\w-]{1,80}$/.test(card.id) || !name || name.length > 24
+      || ![2025, 2026].includes(card.year) || !Array.isArray(card.ids) || card.ids.length !== 40
+      || new Set(card.ids).size !== 40 || card.ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+    throw new Error("陣容卡需要有效的隊名、球季與 40 位不同球員。");
+  }
+  const missing = card.ids.filter(id => !pool.players[id]);
+  if (missing.length) throw new Error("目前的球員資料缺少 " + missing.length + " 位球員，無法匯入這張卡。");
+  const order = rows => {
+    if (!Array.isArray(rows) || rows.some(row => !row || typeof row.position !== "string")) throw new Error("陣容卡的打序有誤。");
+    return rows.map(({ position, id }) => ({ position, id: id ?? null }));
+  };
+  const raw = card.config ?? {};
+  const config = { lineup: order(raw.lineup), rotation: raw.rotation, bench: raw.bench, closer: raw.closer ?? null };
+  validateLineup(config, card.ids, pool);
+  if (raw.platoon) {
+    config.platoon = {};
+    for (const hand of ["left", "right"]) {
+      if (!raw.platoon[hand]) continue;
+      const lineup = order(raw.platoon[hand]);
+      validateLineup({ ...config, lineup }, card.ids, pool);
+      config.platoon[hand] = lineup;
+    }
+  }
+  if (card.ids.includes(raw.priority)) config.priority = raw.priority;
+  if (["balanced", "leverage", "rest"].includes(raw.strategy)) config.strategy = raw.strategy;
+  const opening = Array.isArray(card.opening) && card.opening.length === 26 && new Set(card.opening).size === 26
+    && card.opening.every(id => card.ids.includes(id)) ? card.opening : null;
+  const createdAt = Date.parse(card.createdAt);
+  return { id: card.id, name, year: card.year, ids: card.ids, config, poolKey: pool.key,
+    createdAt: new Date(Number.isFinite(createdAt) ? createdAt : Date.now()).toISOString(),
+    ...(opening ? { opening, reserves: card.ids.filter(id => !opening.includes(id)) } : {}) };
+}
+
+export const arenaPlayerId = id => -10_000_000 - id;
+
+export function arenaRivalConfig(config) {
+  const remap = id => id == null ? id : arenaPlayerId(id);
+  const lineup = rows => rows.map(row => ({ ...row, id: remap(row.id) }));
+  return { ...config, lineup: lineup(config.lineup), rotation: config.rotation.map(remap), closer: remap(config.closer),
+    bench: config.bench.map(remap), priority: remap(config.priority),
+    ...(config.platoon ? { platoon: Object.fromEntries(Object.entries(config.platoon).map(([hand, rows]) => [hand, lineup(rows)])) } : {}) };
+}
+
+export function arenaResult(save) {
+  if (!save.arena || save.phase !== "complete") return null;
+  const clubs = [EXPANSION_TEAM, ARENA_RIVAL];
+  const postseason = postseasonGames(save.league.post).find(series => clubs.every(id => series.clubs.includes(id)));
+  const records = clubs.map(id => save.league.records[id].regular);
+  const [challenger, rival] = records;
+  const lead = Math.sign(challenger.w - rival.w || (challenger.r - challenger.ra) - (rival.r - rival.ra));
+  return { id: save.id, date: save.updatedAt, cards: [save.cardId ?? save.id, save.arena.rival.id],
+    names: [save.name, save.arena.rival.name], records, headToHead: save.played.filter(game => game.opponent === ARENA_RIVAL).map(game => game.winner),
+    regularWinner: lead > 0 ? 0 : lead < 0 ? 1 : null, playoffWinner: postseason?.winner ?? null,
+    champion: save.league.post.champion };
+}
+
+export function arenaStandings(results) {
+  const teams = new Map();
+  for (const season of [...results].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))) {
+    const [home, away] = season.cards.map((id, side) => {
+      if (!teams.has(id)) teams.set(id, { id, name: season.names[side], rating: 1500, seasons: 0, wins: 0, losses: 0,
+        titles: 0, r: 0, ra: 0 });
+      const row = teams.get(id), record = season.records[side];
+      row.seasons++;
+      row.r += record.r;
+      row.ra += record.ra;
+      return row;
+    });
+    const adjust = (winner, k) => {
+      const actual = winner == null ? 0.5 : Number(winner === EXPANSION_TEAM);
+      const expected = 1 / (1 + 10 ** ((away.rating - home.rating) / 400));
+      const change = k * (actual - expected);
+      home.rating += change;
+      away.rating -= change;
+    };
+    for (const winner of season.headToHead) {
+      adjust(winner, 8);
+      if (winner === EXPANSION_TEAM) { home.wins++; away.losses++; }
+      else { away.wins++; home.losses++; }
+    }
+    adjust(season.regularWinner, 24);
+    if (season.playoffWinner != null) adjust(season.playoffWinner, 32);
+    const winner = [home, away][season.champion];
+    if (winner) { winner.titles++; winner.rating += 20; }
+  }
+  return [...teams.values()].sort((a, b) => b.rating - a.rating || b.titles - a.titles || a.name.localeCompare(b.name));
+}

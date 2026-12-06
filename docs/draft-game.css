@@ -302,6 +302,10 @@ dialog::backdrop { background: #102138a8; }
 .leader-team.color-player { color: var(--blue); font-weight: 700; }
 .league-pace { margin: -.35rem 0 1rem; }
 .league-pace .buttons { margin-top: .65rem; }
+#new-arena { margin-top: .75rem; }
+#import-arena-card textarea, #game-dialog textarea {
+  width: 100%; padding: .5rem; border: 1px solid var(--line); border-radius: 8px; font: inherit; resize: vertical;
+}
 .season-review .season-review-columns { margin-top: 0; }
 .season-review th:first-child, .season-review td:first-child { white-space: normal; }
 #league-archive label { margin-top: .75rem; }

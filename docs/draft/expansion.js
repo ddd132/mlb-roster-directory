@@ -1,10 +1,11 @@
-import { addFieldStats, advanceSeason, rates } from "./box-score.js";
+import { addFieldStats, addGameTotals, advanceSeason, rates } from "./box-score.js";
+import { arenaPlayerId, arenaRivalConfig } from "./arena.js";
 import { battingValue, leagueLineup, pitchingValue, validateLineup } from "./draft.js";
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { simulateGame } from "./game.js";
 import { catcherLimits, fieldTeam, leagueStarter, recentLoad, restingReliever } from "./lineup.js";
 import { beginPlayoffs, nextPlayoffRound, playoffMatch, playoffSeeds, ROUNDS } from "./league-playoffs.js";
-import { EXPANSION_TEAM, gameDate, makeLeagueSchedule } from "./league-schedule.js";
+import { ARENA_RIVAL, EXPANSION_TEAM, gameDate, makeArenaSchedule, makeLeagueSchedule } from "./league-schedule.js";
 import { leagueStatKeys, prepareLeagueStats } from "./league-stats.js";
 import { calibrateLeaguePlayer } from "./league-talent.js";
 import { canStart, starterWorkload } from "./pitching-roles.js";
@@ -57,15 +58,27 @@ function clubConfig(roster, pool, requested, calendar, site, board, claims) {
 export function createLeague(save, pool) {
   if (save.rosters[0].length !== 40 || !pool.parks) throw new Error("先完成 40 人選秀並載入聯盟資料");
   const options = save.expansion;
-  const { days, playerSchedule } = makeLeagueSchedule(pool.teams, save.seed, save.year, options);
+  const rival = save.arena?.rival;
+  const { days, playerSchedule, rivalSchedule } = rival ? makeArenaSchedule(pool.teams, save.seed, save.year)
+    : makeLeagueSchedule(pool.teams, save.seed, save.year, options);
   const players = Object.fromEntries(Object.entries(pool.players).map(([id, player]) =>
     [id, calibrateLeaguePlayer(player, pool.league)]));
   const gamePool = { ...pool, players };
   const records = {};
-  const draft = new Set(save.rosters[0]);
-  const sites = [{ id: EXPANSION_TEAM, name: save.name, nameZh: save.name, shortNameZh: save.name,
+  const draft = new Set([...save.rosters[0], ...(rival?.ids ?? [])]);
+  if (rival) {
+    if (rival.ids.length !== 40 || new Set(rival.ids).size !== 40) throw new Error("第 31 隊的陣容需要 40 位不同球員");
+    for (const id of rival.ids) {
+      if (!players[id]) throw new Error("找不到第 31 隊的球員 #" + id);
+      const copy = arenaPlayerId(id);
+      players[copy] = { ...players[id], id: copy, originalId: id };
+    }
+  }
+  const expansionSite = (id, name, seat) => ({ id, name, nameZh: name, shortNameZh: seat ? seat + " " + name : name,
     league: options.division.slice(0, 2), division: options.division,
-    park: { name: save.name + "主場", runs: options.homePF, hr: options.homePF, hits: 100 + (options.homePF - 100) * 0.65 } },
+    park: { name: name + "主場", runs: options.homePF, hr: options.homePF, hits: 100 + (options.homePF - 100) * 0.65 } });
+  const sites = [expansionSite(EXPANSION_TEAM, save.name, rival ? "T32" : ""),
+  ...(rival ? [expansionSite(ARENA_RIVAL, rival.name, "T31")] : []),
   ...pool.teams.map(team => ({ id: team.id, name: team.nameZh, nameZh: team.nameZh, shortNameZh: team.shortNameZh,
     league: team.league, division: team.division, park: { ...pool.parks[team.id], ...pool.warParks?.[save.year]?.[team.id] } }))];
   const teams = {};
@@ -74,12 +87,13 @@ export function createLeague(save, pool) {
     const gone = club ? club.players.filter(id => draft.has(id)) : [];
     const ownership = id => {
       if (!draft.has(id)) return id;
-      if (options.ownership === "expansion") return null;
+      if (!rival && options.ownership === "expansion") return null;
       const copy = -2_000_000 - id;
       players[copy] = { ...players[id], id: copy, originalId: id };
       return copy;
     };
-    const original = club ? club.players.map(ownership).filter(id => id != null) : save.rosters[0];
+    const original = club ? club.players.map(ownership).filter(id => id != null)
+      : site.id === ARENA_RIVAL ? rival.ids.map(arenaPlayerId) : save.rosters[0];
     const affiliates = (pool.affiliates[site.id] ?? []).map(ownership).filter(id => id != null);
     const ids = club ? fillClub(original, affiliates, gamePool) : original;
     const promoted = club ? ids.filter(id => !original.includes(id)) : [];
@@ -92,14 +106,17 @@ export function createLeague(save, pool) {
   const board = callupBoard(gamePool, rosters);
   const claims = { ...save.callups };
   for (const club of Object.values(teams)) {
-    const ready = clubConfig(club.ids, gamePool, club.id === EXPANSION_TEAM ? save.configs[0] : null, playerSchedule[0], club, board, claims);
+    const requested = club.id === EXPANSION_TEAM ? save.configs[0] : club.id === ARENA_RIVAL ? arenaRivalConfig(rival.config) : null;
+    const ready = clubConfig(club.ids, gamePool, requested, playerSchedule[0], club, board, claims);
     Object.assign(club, ready, { reserves: club.ids.filter(id => !ready.opening.includes(id)), callups: teamCallups(claims, club.id) });
     records[club.id] = { ...blankClub(), opening: ready.opening, active: ready.opening };
   }
   for (const game of playerSchedule) game.park = teams[game.home === 0 ? 0 : game.opponent].park;
-  return { days, playerSchedule, teams, callupBoard: board, pool: gamePool,
+  for (const game of rivalSchedule ?? []) game.park = teams[game.home === 0 ? ARENA_RIVAL : game.opponent].park;
+  return { days, playerSchedule, rivalSchedule, teams, callupBoard: board, pool: gamePool,
     initial: { callups: claims, version: LEAGUE_VERSION, statCoverage: "full", cursor: 0, records, post: null,
-      postGames: [], postBat: {}, postPitch: {}, months: [] } };
+      postGames: [], postBat: {}, postPitch: {}, months: [],
+      ...(rival ? { rival: { played: [], postGames: [], totals: {}, postTotals: {} } } : {}) } };
 }
 
 export function startLeague(save, plan) {
@@ -139,15 +156,17 @@ function applyResult(record, score, other) {
 }
 
 function runMatch(save, plan, league, match, clock) {
-  const special = isPlayer(match);
-  const ids = special && match.home === 0 ? [0, match.away] : [match.away, match.home];
+  const tracked = isPlayer(match) ? EXPANSION_TEAM
+    : league.rival && (match.home === ARENA_RIVAL || match.away === ARENA_RIVAL) ? ARENA_RIVAL : null;
+  const ids = match.home === tracked ? [tracked, match.away] : [match.away, match.home];
   const teams = ids.map(id => plan.teams[id]);
   const records = ids.map(id => league.records[id]);
   const post = Boolean(match.postseason);
   const statKeys = leagueStatKeys(league);
   const before = records.map(record => structuredClone(post ? record.post : record.regular));
-  const number = special ? save.played.length + league.postGames.length + 1 : clock.day + 1;
-  const info = { number, ...clock, home: ids.indexOf(match.home), opponent: special ? ids[1] : undefined,
+  const number = tracked === EXPANSION_TEAM ? save.played.length + league.postGames.length + 1
+    : tracked === ARENA_RIVAL ? league.rival.played.length + league.rival.postGames.length + 1 : clock.day + 1;
+  const info = { number, ...clock, home: ids.indexOf(match.home), opponent: tracked == null ? undefined : ids[1],
     series: match.series, seriesGame: match.game, park: plan.teams[match.home].park, postseason: post, round: match.round,
     clubs: teams.map((team, side) => ({ name: team.name, games: records[side].games,
       startingOuts: records[side].startingOuts, bullpenOuts: records[side].bullpenOuts,
@@ -199,11 +218,11 @@ function runMatch(save, plan, league, match, clock) {
     applyResult(post ? record.post : record.regular, game.score[side], game.score[1 - side]);
   }
   const winner = ids[game.score[0] > game.score[1] ? 0 : 1];
-  if (special) {
+  if (tracked != null) {
     game.league = { ids, before, previews, changes, after: records.map(record => structuredClone(post ? record.post : record.regular)),
       next: null, ranks: null };
   }
-  return { winner, game: special ? game : null, score: match.home === ids[0] ? game.score : [game.score[1], game.score[0]] };
+  return { winner, game: tracked == null ? null : game, score: match.home === ids[0] ? game.score : [game.score[1], game.score[0]] };
 }
 
 function addStats(group, id, stat, keys) {
@@ -215,8 +234,8 @@ const leagueRow = (game, summary) => ({ ...summary, opponent: game.opponent, ser
   postseason: game.postseason, round: game.round, park: game.park });
 const monthEnd = (next, game) => !next || next.date.slice(0, 7) !== game.date.slice(0, 7);
 
-function nextBullpen(game, club, record, day) {
-  const pitcher = game.teams[0].pitching;
+function nextBullpen(game, club, record, day, side = 0) {
+  const pitcher = game.teams[side].pitching;
   const arms = new Set(pitcher.slice(1).map(row => row.id));
   for (const id of record.active) {
     if (id !== pitcher[0].id && !club.config.rotation.includes(id) && record.usage[id]?.pitches) arms.add(id);
@@ -229,13 +248,34 @@ function nextBullpen(game, club, record, day) {
   }).sort((a, b) => Number(b.rest) - Number(a.rest) || b.load - a.load);
 }
 
-function completeRegular(save, plan, league, game, former) {
+function recordRival(league, plan, game, ranks) {
+  const side = game.league.ids.indexOf(ARENA_RIVAL);
+  const rival = league.rival;
+  const rows = game.postseason ? rival.postGames : rival.played;
+  const totalsKey = game.postseason ? "postTotals" : "totals";
+  const score = [game.score[side], game.score[1 - side]];
+  const team = game.teams[side];
+  const statuses = [team.appearances.map(row => [row.id, row.status])];
+  rows.push(leagueRow(game, { number: (game.postseason ? BASEBALL_SEASON : 0) + rows.length + 1,
+    date: game.date, home: game.home === side ? 0 : 1, score, winner: score[0] > score[1] ? 0 : 1,
+    inning: game.inning, starters: [team.pitching[0].id, game.teams[1 - side].pitching[0].id],
+    injuries: game.injuries.filter(row => row.side === side).map(row => ({ ...row, side: 0 })), statuses,
+    reportKey: side === 0 ? "r" + game.number : game.number }));
+  rows.at(-1).opponent = game.league.ids[1 - side];
+  rival[totalsKey] = addGameTotals(rival[totalsKey], game, statuses[0].map(([id]) => id));
+  game.league.ranks = ranks;
+  const next = !game.postseason && plan.rivalSchedule[rival.played.length];
+  game.league.rivalBullpen = nextBullpen(game, plan.teams[ARENA_RIVAL], league.records[ARENA_RIVAL], next ? next.day : game.day + 1, side);
+}
+
+function completeRegular(save, plan, league, game, former, rivalGame) {
   const updated = advanceSeason(save, game, [league.records[0].usage, league.records[game.opponent].usage]);
   const row = updated.played.pop();
   updated.played.push(leagueRow(game, row));
   const ranks = standings(league.records);
   const next = plan.playerSchedule[updated.played.length];
   game.league.ranks = ranks;
+  if (league.rival) recordRival(league, plan, rivalGame ?? game, ranks);
   const club = plan.teams[0], counter = league.records[0];
   if (next) {
     const opposing = plan.teams[next.opponent];
@@ -272,7 +312,7 @@ function finalizePost(save, plan, league) {
   while (post.champion == null) {
     const open = post.series.filter(series => series.winner == null);
     const day = Math.min(...open.map(series => playoffMatch(series).day));
-    let play = null;
+    let play = null, rivalGame = null;
     for (const series of open) {
       const match = playoffMatch(series);
       if (match.day !== day) continue;
@@ -282,11 +322,14 @@ function finalizePost(save, plan, league) {
       series.wins[side]++;
       if (series.wins[side] === series.target) series.winner = result.winner;
       if (result.game) {
-        play = result.game;
-        play.league.seriesScore = [...series.wins];
-        play.league.seriesClubs = [...series.clubs];
-        play.league.stage = ROUNDS[series.round];
-        play.league.ranks = standings(league.records);
+        const game = result.game;
+        game.league.seriesScore = [...series.wins];
+        game.league.seriesClubs = [...series.clubs];
+        game.league.stage = ROUNDS[series.round];
+        game.league.ranks = standings(league.records);
+        if (league.rival && game.league.ids.includes(ARENA_RIVAL)) recordRival(league, plan, game, game.league.ranks);
+        if (game.league.ids[0] === ARENA_RIVAL) { rivalGame = game; continue; }
+        play = game;
         for (const id of play.teams[0].hitters) addStats(league.postBat, id, play.box[id].bat, ["PA", "H", "HR", "RBI"]);
         for (const { id } of play.teams[0].pitching) addStats(league.postPitch, id, play.box[id].pitch, ["O", "ER", "SO", "SV"]);
         league.postGames.push(leagueRow(play, { number: play.number, date: play.date, home: play.home,
@@ -295,8 +338,8 @@ function finalizePost(save, plan, league) {
       }
     }
     nextPlayoffRound(post, day);
-    if (play) {
-      const upcoming = post.series.find(series => series.winner == null && series.clubs.includes(0));
+    if (play || rivalGame) {
+      const upcoming = play && post.series.find(series => series.winner == null && series.clubs.includes(0));
       if (upcoming) {
         const match = playoffMatch(upcoming), opponent = match.home === 0 ? match.away : match.home;
         const club = plan.teams[0], counter = league.records[0];
@@ -306,7 +349,7 @@ function finalizePost(save, plan, league) {
           club.config, plan.pool, counter.usage, scheduled, 0).starter };
         play.league.bullpen = nextBullpen(play, club, counter, match.day);
       }
-      return { save: { ...save, league, phase: post.champion == null ? "postseason" : "complete" }, game: play };
+      return { save: { ...save, league, phase: post.champion == null ? "postseason" : "complete" }, game: play, rivalGame };
     }
   }
   return { save: { ...save, phase: "complete", league }, game: null };
@@ -317,15 +360,16 @@ export function advanceLeague(save, plan) {
   if (!league.cursor) league.version = LEAGUE_VERSION;
   prepareLeagueStats(league);
   if (save.phase === "postseason") return finalizePost(save, plan, league);
-  let result = null, day;
+  let result = null, rivalGame = null, day;
   while (league.cursor < plan.days.length) {
     day = plan.days[league.cursor++];
     for (const match of day.games) {
       const running = runMatch(save, plan, league, match, { date: day.date, day: day.day });
-      if (running.game) result = running;
+      if (running.game?.league.ids[0] === EXPANSION_TEAM) result = running;
+      else if (running.game) rivalGame = running.game;
     }
     if (result && save.played.length < BASEBALL_SEASON - 1) break;
   }
   if (!result) throw new Error("找不到下一場擴編球隊賽事");
-  return { save: completeRegular(save, plan, league, result.game, day), game: result.game };
+  return { save: completeRegular(save, plan, league, result.game, day, rivalGame), game: result.game, rivalGame };
 }
