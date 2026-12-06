@@ -1,6 +1,6 @@
 import { callupInfo, isLegacyReserve } from "./callups.js";
 import { playerUsage, seasonAnalysis, streaks } from "./analysis.js";
-import { BAT_KEYS, PITCH_KEYS, STAT_LABELS, blankStats, compareStatistic, innings, rates, statisticValue } from "./box-score.js";
+import { BAT_KEYS, PITCH_KEYS, STAT_LABELS, blankStats, compareStatistic, fieldTotals, innings, rates, statisticValue } from "./box-score.js";
 import { matchesPlayer } from "./draft.js";
 import { canField } from "./fielding.js";
 import { playerWar, warEnvironment, warText } from "./war.js";
@@ -192,18 +192,6 @@ function statTable(type, rows, label) {
   return table(["球員", ...col.map(key => columnHeading(type, key))], rows.map(([name, data]) => [name, ...statRow(col, data, type)]), label);
 }
 
-function fieldTotals(report) {
-  const combined = { GS: 0, Plays: 0, E: 0, OAA: null, DRS: null };
-  for (const [pos, line] of Object.entries(report.field)) {
-    if (pos === "DH") continue;
-    for (const key of ["GS", "Plays", "E"]) combined[key] += line[key];
-    if (!line.Tracked) continue;
-    if (pos !== "C") combined.OAA = (combined.OAA ?? 0) + line.OAA;
-    combined.DRS = (combined.DRS ?? 0) + line.DRS;
-  }
-  return combined;
-}
-
 function playedRoster(save, side) {
   const all = new Set(save.rosters[side]);
   for (const game of save.played) for (const [id] of game.statuses?.[side] ?? []) {
@@ -224,7 +212,7 @@ export function playerTable(save, pool, filters, period = "整季") {
     if (type === "pitch" && !player.roles.includes("pitching")) return null;
     const report = save.totals[id] ?? blankStats();
     const war = playerWar(report, player, env, side);
-    const line = type === "field" ? fieldTotals(report) : rates(report[type], type);
+    const line = type === "field" ? fieldTotals(report.field) : rates(report[type], type);
     return { player, side, report, line: { ...line, WAR: type === "field" ? war.total : war[type] } };
   })).filter(Boolean);
   list.sort((a, b) => compareStatistic(sort, statisticValue(a.line, sort), statisticValue(b.line, sort))

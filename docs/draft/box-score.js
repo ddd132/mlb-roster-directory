@@ -39,6 +39,18 @@ export function compareStatistic(key, a, b) {
   return ["ERA", "WHIP", "RA9"].includes(key) ? a - b : b - a;
 }
 
+export function fieldTotals(positions) {
+  const combined = { GS: 0, Plays: 0, E: 0, OAA: null, DRS: null };
+  for (const [pos, line] of Object.entries(positions)) {
+    if (pos === "DH") continue;
+    for (const key of ["GS", "Plays", "E"]) combined[key] += line[key] ?? 0;
+    if (!line.Tracked) continue;
+    if (pos !== "C" && Number.isFinite(line.OAA)) combined.OAA = (combined.OAA ?? 0) + line.OAA;
+    if (Number.isFinite(line.DRS)) combined.DRS = (combined.DRS ?? 0) + line.DRS;
+  }
+  return combined;
+}
+
 function fieldLine(stat, position) {
   return stat.field[position] ??= { G: 0, GS: 0, E: 0, Plays: 0, O: 0, Tracked: 0, OAA: 0, DRS: 0, ARM: 0, DP: 0, CAT: 0 };
 }

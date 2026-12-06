@@ -153,6 +153,26 @@ assert.equal(rankBy("bat", "HR")[0].player.id, 2);
 assert.equal(rankBy("pitch", "ERA")[0].player.id, 4);
 assert.equal(rankBy("pitch", "WHIP").find(row => row.player.id === 5).rank, null);
 assert.equal(rankBy("pitch", "SV")[0].player.id, 5);
+const defensePlan = { ...rankingPlan, teams: { 0: rankingPlan.teams[0], 111: { id: 111, ids: [5] } },
+  pool: { players: { ...rankingPlayers, 6: { id: 6, name: "Called Up", roles: ["hitting"] } } } };
+const defenseLeague = { ...rankingLeague, records: {
+  0: { ...rankingLeague.records[0], field: {
+    1: { SS: { Tracked: 10, OAA: 9, DRS: 2 }, "2B": { Tracked: 3, OAA: -0.5, DRS: 1 } },
+    2: { C: { Tracked: 20, OAA: 99, DRS: 11.5 } },
+    3: { DH: { Tracked: 80, OAA: 80, DRS: 80 } },
+    4: { SS: { G: 30, OAA: 30, DRS: 30 } },
+  } },
+  111: { regular: { w: 78, l: 84 }, field: {
+    5: { CF: { Tracked: 9, OAA: 5.5, DRS: 7.5 } },
+    6: { LF: { Tracked: 1, OAA: -1, DRS: -2 } },
+    "-100005": { RF: { Tracked: 200, OAA: 40, DRS: 40 } },
+  } },
+} };
+const fieldRanks = key => leaguePlayerRanks(defenseLeague, defensePlan, "field", key).map(row =>
+  [row.player.id, row.rank, row.value]);
+assert.deepEqual(fieldRanks("OAA"), [[1, 1, 8.5], [5, 2, 5.5], [6, 3, -1], [2, null, null]]);
+assert.deepEqual(fieldRanks("DRS"), [[2, 1, 11.5], [5, 2, 7.5], [1, 3, 3], [6, 4, -2]]);
+assert.deepEqual(leaguePlayerRanks({ records: { 0: { regular: { w: 82, l: 80 } } } }, defensePlan, "field", "DRS"), []);
 const shortRelievers = [671922, 686973];
 for (const id of shortRelievers) {
   const player = pool.players[id];
@@ -414,6 +434,16 @@ if (full) {
   for (const [type, metric] of [["bat", "HR"], ["pitch", "SO"]]) {
     const ranks = leaguePlayerRanks(save.league, plan, type, metric);
     assert.equal(new Set(ranks.filter(row => row.rank != null).map(row => row.team.id)).size, 31);
+  }
+  for (const metric of ["OAA", "DRS"]) {
+    const ranks = leaguePlayerRanks(save.league, plan, "field", metric).filter(row => row.rank != null);
+    assert.equal(new Set(ranks.map(row => row.team.id)).size, 31);
+    assert.ok(ranks.every((row, index) => !index || ranks[index - 1].value >= row.value));
+    const player = ranks.find(row => row.team.id !== 0);
+    const results = leagueLeaderResults(save, plan, { ...newLeaderFilters(), type: "field", metric, search: player.player.name });
+    assert.match(results, /scope="col">OAA/);
+    assert.match(results, /scope="col">DRS/);
+    assert.ok(results.includes("<td>" + player.rank + "</td>"));
   }
   assert.ok(rank.every(row => row.w + row.l === 162));
   assert.equal(rank.reduce((n, row) => n + row.w, 0), 2511);
