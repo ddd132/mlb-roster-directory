@@ -369,6 +369,7 @@ function explainPlay(event, pool, save) {
     + " · 球種 " + points(event.contact.pitchEffect) + " · 風 " + points(event.contact.weather)
     + " · 疲勞 " + points(event.contact.fatigue) + " · 球場 " + points(event.contact.park ?? 0) + "</p>"
     + (event.contact.zone ? '<p class="meta">擊向 ' + positionName(event.contact.zone) + " · " + labelFor(pool, event.fielder.id)
+      + (event.contact.difficulty ? " · " + html(event.contact.difficulty) : "")
       + (event.contact.neutralHit == null ? " · 守位評級 " + event.contact.rating.toFixed(1)
         : " · 守備影響 " + points(event.contact.hit - event.contact.neutralHit))
       + "（" + html(event.contact.source) + "） · 非全壘打安打率 "

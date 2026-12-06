@@ -1,12 +1,45 @@
-import { POSITIONS, clamp } from "./model.js";
+import { POSITIONS, clamp, shrink } from "./model.js";
 
 const fieldPositions = POSITIONS.slice(0, -1);
 const outfield = ["LF", "CF", "RF"];
 const infield = ["2B", "3B", "SS"];
-const FIELDING_RULES_VERSION = 2;
+const FIELDING_RULES_VERSION = 3;
 export const isOutfield = position => outfield.includes(position);
 export const rangeRunValue = position => isOutfield(position) ? 0.90 : 0.75;
-export const neutralErrorRate = 0.02;
+const defaultErrorRate = 0.02;
+const seasonChances = { "1B": 300, "2B": 460, "3B": 440, SS: 530, LF: 550, CF: 690, RF: 550 };
+const groundPositions = ["1B", "2B", "SS", "3B"];
+const groundZones = { L: [0.25, 0.57, 0.82, 1], R: [0.12, 0.34, 0.69, 1] };
+const flyZones = { L: [0.24, 0.64, 1], R: [0.35, 0.74, 1] };
+const contestedShare = 0.30;
+
+export function fieldingZone(ground, popup, stance, roll) {
+  if (popup) return groundPositions[Math.floor(roll * groundPositions.length)];
+  const zones = ground ? groundZones : flyZones;
+  const index = zones[stance].findIndex(band => roll < band);
+  return (ground ? groundPositions : outfield)[index];
+}
+
+function contactDifficulty(meanHit, roll) {
+  const hardShare = (1 - contestedShare) * meanHit;
+  if (roll < hardShare) return { hit: 0.94 + 0.06 * meanHit, difficulty: "難以攔截的擊球", contest: false };
+  if (roll < hardShare + contestedShare) {
+    const location = (roll - hardShare) / contestedShare;
+    const spread = Math.min(meanHit, 1 - meanHit) * 0.35;
+    return { hit: meanHit + spread * (1 - 2 * location), difficulty: "有挑戰的守備機會", contest: true };
+  }
+  return { hit: 0.06 * meanHit, difficulty: "例行守備", contest: false };
+}
+
+export function fieldingPlay(meanHit, popup, skill, roll) {
+  const neutralError = skill.neutralError ?? defaultErrorRate;
+  const neutral = popup ? { hit: meanHit, difficulty: "內野高飛球", contest: false } : contactDifficulty(meanHit, roll);
+  // A better starting position changes the difficulty before individual range is tested.
+  const position = popup || !skill.positioning ? neutral : contactDifficulty(clamp(meanHit - skill.positioning, 0.06, 0.74), roll);
+  const range = popup ? skill.range * 0.12 : position.contest ? skill.range / contestedShare : 0;
+  return { difficulty: position.difficulty, neutralHit: neutral.hit, neutralError, hit: clamp(position.hit - range, 0.001, 0.999),
+    outExpected: (1 - position.hit) * (1 - neutralError) };
+}
 
 export function positionFit(player, position) {
   if (!player?.roles.includes("hitting")) return null;
@@ -23,11 +56,24 @@ export function positionFit(player, position) {
 
 export const canField = (player, position) => positionFit(player, position) !== null;
 
-const weights = [1, 0.65, 0.4];
+const weights = [1, 0.55, 0.30];
 const shift = { "corner-to-center": 0.029, outfield: 0.012, shortstop: 0.018, "infield-to-first": 0.015 };
 
-function skillFor(player, pos, years) {
-  let range = 0, rangeSample = 0, arm = 0, armSample = 0, doublePlay = 0, dpSample = 0;
+function errorRates(players) {
+  return Object.fromEntries(fieldPositions.map(position => {
+    let errors = 0, chances = 0;
+    for (const player of players) {
+      const sample = player.defense[position];
+      if (!sample?.chances || sample.errors == null) continue;
+      errors += sample.errors;
+      chances += sample.chances;
+    }
+    return [position, shrink(errors, chances, defaultErrorRate)];
+  }));
+}
+
+function skillFor(player, pos, years, neutralError) {
+  let range = 0, rangeSample = 0, positioning = 0, arm = 0, armSample = 0, doublePlay = 0, dpSample = 0;
   const fit = positionFit(player, pos);
   for (const { weight, field, catcher, outs: knownOuts } of years) {
     const [outs, oaa, saved, rangeRuns, armRuns, dpRuns] = field?.[pos] ?? [];
@@ -35,12 +81,14 @@ function skillFor(player, pos, years) {
     const nonRange = (armRuns ?? 0) + (dpRuns ?? 0);
     const drsRange = pos === "C" || saved == null ? rangeRuns
       : rangeRuns == null ? saved - nonRange : 0.80 * rangeRuns + 0.20 * (saved - nonRange);
-    const rangeSignal = Number.isFinite(oaa) && Number.isFinite(drsRange)
-      ? 0.70 * oaa + 0.30 * drsRange / rangeRunValue(pos) : oaa ?? (drsRange == null ? null : drsRange / rangeRunValue(pos));
+    const drsOuts = drsRange == null ? null : drsRange / rangeRunValue(pos);
+    const both = Number.isFinite(oaa) && Number.isFinite(drsOuts);
+    const rangeSignal = both ? 0.85 * oaa + 0.15 * drsOuts : oaa ?? drsOuts;
     if (Number.isFinite(rangeSignal)) {
       range += weight * rangeSignal;
       rangeSample += weight * totalOuts;
     }
+    if (both) positioning += weight * (drsOuts - rangeSignal);
     if (Number.isFinite(armRuns)) { arm += weight * armRuns; armSample += weight * totalOuts; }
     if (Number.isFinite(dpRuns)) { doublePlay += weight * dpRuns; dpSample += weight * totalOuts; }
     if (pos === "C" && catcher) {
@@ -52,12 +100,17 @@ function skillFor(player, pos, years) {
       range += weight * (catcher.framing ?? 0);
     }
   }
-  const errorRate = fit === "recorded" ? player.defense[pos].errorRate : neutralErrorRate + (shift[fit] ?? 0) * 0.23;
-  if (pos === "C") return { errorRate, range: 0, arm: 0, dp: 0, framing: clamp(range / (rangeSample + 1050), -0.008, 0.008),
+  const { errors, chances } = player.defense[pos];
+  const errorRate = fit === "recorded" ? shrink(errors ?? NaN, chances, neutralError) : neutralError + (shift[fit] ?? 0) * 0.23;
+  if (pos === "C") return { errorRate, neutralError, range: 0, arm: 0, dp: 0, framing: clamp(range / (rangeSample + 1050), -0.008, 0.008),
     throwing: clamp(arm / (armSample + 1050), -0.004, 0.004),
     blocking: clamp(doublePlay / (armSample + 1050), -0.003, 0.003) };
+  const perChance = 4320 / ((rangeSample + 700) * seasonChances[pos]);
   return {
-    errorRate, range: clamp((rangeSample ? range * 7.5 / (rangeSample + 1050) : 0) - (shift[fit] ?? 0), -0.068, 0.068),
+    errorRate, neutralError,
+    range: clamp(range * perChance - (shift[fit] ?? 0), -0.068, 0.068),
+    // Use the run metric as a partial signal for context that ranged outs alone leave out.
+    positioning: clamp(positioning * perChance * 0.65, -0.047, 0.047),
     arm: clamp(arm * 25 / (armSample + 1050), -0.085, 0.085),
     dp: clamp(doublePlay * 27 / (dpSample + 1050), -0.055, 0.055),
   };
@@ -67,6 +120,7 @@ export function withFielding(pool, data, forecast) {
   const version = data?.capturedAt ? `${data.capturedAt}|${FIELDING_RULES_VERSION}` : null;
   if (version && pool.fieldingVersion === version) return pool;
   const seasons = Object.keys(forecast?.years ?? data?.years ?? {}).sort().reverse();
+  const neutralErrors = errorRates(Object.values(pool.players));
   const players = Object.fromEntries(Object.entries(pool.players).map(([id, player]) => {
     const years = seasons.slice(0, weights.length).map((year, index) => ({
       weight: weights[index], field: data?.years[year]?.[id], outs: forecast?.years[year]?.field[id],
@@ -76,7 +130,8 @@ export function withFielding(pool, data, forecast) {
       positionFit(player, pos) === "recorded" || (data?.minors[id]?.[pos] ?? 0) > 0
       || years.some(row => row.outs?.[pos] > 0 || row.field?.[pos]?.[0] > 0)));
     const updated = { ...player, fieldPositions: observed };
-    updated.fielding = Object.fromEntries(fieldPositions.filter(pos => canField(updated, pos)).map(pos => [pos, skillFor(updated, pos, years)]));
+    updated.fielding = Object.fromEntries(fieldPositions.filter(pos => canField(updated, pos))
+      .map(pos => [pos, skillFor(updated, pos, years, neutralErrors[pos])]));
     const primary = observed.includes(player.position) ? player.position : null;
     for (const [pos, skill] of Object.entries(updated.fielding)) {
       const fit = positionFit(updated, pos);
@@ -89,6 +144,7 @@ export function withFielding(pool, data, forecast) {
       const actual = updated.fielding[origin];
       if (actual) {
         skill.range = clamp(actual.range - shift[fit], -0.097, 0.068);
+        skill.positioning = actual.positioning * 0.5;
         if (isOutfield(pos)) skill.arm = actual.arm * 0.75;
       }
     }
@@ -104,7 +160,8 @@ export function fieldingSkill(player, position) {
   const profile = player?.defense[position];
   const rating = profile?.rating ?? 0;
   return { range: fit === "recorded" ? 0.00115 * rating : -(shift[fit] ?? 0),
-    errorRate: fit === "recorded" ? profile?.errorRate ?? neutralErrorRate : neutralErrorRate + (shift[fit] ?? 0) * 0.23,
+    errorRate: fit === "recorded" ? profile?.errorRate ?? defaultErrorRate : defaultErrorRate + (shift[fit] ?? 0) * 0.23,
+    neutralError: defaultErrorRate,
     arm: 0, dp: 0, framing: 0, throwing: position === "C" ? rating * 0.00005 : 0, blocking: 0 };
 }
 
@@ -112,7 +169,8 @@ export function fieldingValue(player, position) {
   if (position === "DH") return 0;
   const skill = fieldingSkill(player, position);
   if (position === "C") return (skill.framing + skill.throwing + skill.blocking) * 3600;
-  return 580 * (skill.range * rangeRunValue(position) + (neutralErrorRate - skill.errorRate) * 0.50)
+  const range = skill.range + (skill.positioning ?? 0);
+  return (seasonChances[position] ?? 0) * (range * rangeRunValue(position) + ((skill.neutralError ?? defaultErrorRate) - skill.errorRate) * 0.50)
     + 35 * skill.arm + 22 * skill.dp;
 }
 

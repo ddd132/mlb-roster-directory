@@ -3,7 +3,7 @@ import { minorEvidence, wobaCounts } from "./minor-talent.js";
 import { canField, fieldingValue } from "./fielding.js";
 import { pitcherUsageProfile, starterWorkload } from "./pitching-roles.js";
 
-export const FORECAST_VERSION = "3.2.0";
+export const FORECAST_VERSION = "3.3.0";
 export const BASELINE = {
   games: 162, park: 100, runs: 4.40, pa: 6150, outs: 4335, woba: 0.315, scale: 1.20,
   righthand: 0.72, runsPerEarned: 1.085, replacementRC: 75, replacementFIP: 4.90,

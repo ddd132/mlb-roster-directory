@@ -4,7 +4,7 @@ import { chooseReliever, defenseSlots, eligibleSlot, fieldTeam, leagueStarter, p
   injuryReplacement, restingReliever } from "./lineup.js";
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { boxScore } from "./box-score.js";
-import { fieldingSkill, fieldingValue, isOutfield, neutralErrorRate, positionFit } from "./fielding.js";
+import { fieldingPlay, fieldingSkill, fieldingValue, fieldingZone, isOutfield, positionFit } from "./fielding.js";
 import { canStart, pitchingRoom, starterWorkload } from "./pitching-roles.js";
 
 export const OUTCOMES = {
@@ -271,10 +271,11 @@ function runEvent(context, batting, pitching) {
   const attempt = clamp((0.028 + (speed - 27) * 0.012) * (base === 0 ? 1 : 0.44) * (margin < 4 ? 1 : 0.30), 0, 0.11);
   if (!sample(context, event.detail, "嘗試盜壘", attempt)) return;
   const neutral = clamp(0.75 + (speed - 27) * 0.045 - (base === 1 ? 0.10 : 0), 0.47, 0.94);
-  const success = clamp(neutral - catchSkill.throwing * 12, 0.43, 0.96);
+  const success = clamp(neutral - catchSkill.throwing * 36, 0.43, 0.96);
   state.bases[base] = null;
   const stole = sample(context, event.detail, "盜壘成功", success);
-  event.catchRuns = { id: catcher.id, runs: (neutral - Number(stole)) * 0.62 };
+  const neutralStole = event.detail.at(-1).roll < neutral;
+  event.catchRuns = { id: catcher.id, runs: (Number(neutralStole) - Number(stole)) * 0.62 };
   if (stole) {
     state.bases[base + 1] = runner;
     append(context, { ...event, outcome: "SB" });
@@ -287,7 +288,8 @@ function runEvent(context, batting, pitching) {
 function logAdvance(event, runner, advanced, neutral, neutralArm, value) {
   (event.advances ??= []).push({ id: runner.id, runs: (Number(advanced) - neutral) * value });
   if (isOutfield(event.fielder.position)) {
-    event.armRuns = (event.armRuns ?? 0) + (neutralArm - Number(advanced)) * value;
+    const neutralAdvance = event.detail.at(-1).roll < neutralArm;
+    event.armRuns = (event.armRuns ?? 0) + (Number(neutralAdvance) - Number(advanced)) * value;
   }
 }
 
@@ -337,19 +339,20 @@ function contact(context, event, batter, pitcher, pitch) {
   const groundChance = clamp((batter.hitting.ground + pitcher.pitching.ground) / 2, 0.24, 0.72);
   const ground = sample(context, event.detail, "滾地球", groundChance);
   const popup = !ground && sample(context, event.detail, "內野高飛球", 0.095);
-  const zones = ground || popup ? ["1B", "2B", "SS", "3B"] : ["LF", "CF", "RF"];
-  const zone = zones[Math.floor(random() * zones.length)];
+  const zone = fieldingZone(ground, popup, shape.stance, random());
   const fielder = pool.players[defenseSlots(defense)[zone]];
   const fielding = fieldingSkill(fielder, zone);
   const baseline = shape.baseline.hit * ((park?.hits ?? 100) / 100);
-  const neutralHit = popup ? 0.014 : clamp(ground ? baseline : (baseline - 0.095 * 0.014) / 0.905, 0.10, 0.65);
-  const adjusted = clamp(neutralHit - fielding.range * (popup ? 0.12 : 1), 0.003, 0.70);
+  const meanHit = popup ? 0.014 : clamp(ground ? baseline : (baseline - 0.095 * 0.014) / 0.905, 0.10, 0.65);
+  const play = fieldingPlay(meanHit, popup, fielding, random());
   const source = zone === "1B" && positionFit(fielder, zone) === "infield-to-first"
     ? "內野轉守一壘，套用守備折減" : "同守位 OAA、DRS 與失誤率";
-  Object.assign(event.contact, { zone, rating: fielding.range * 100, hit: adjusted, neutralHit, popup,
-    source, outExpected: (1 - neutralHit) * (1 - neutralErrorRate) });
+  Object.assign(event.contact, { zone, rating: fielding.range * 100, popup, source, ...play });
   event.fielder = { id: fielder.id, position: zone };
-  if (sample(context, event.detail, "非全壘打安打", adjusted)) {
+  const hit = sample(context, event.detail, "非全壘打安打", play.hit);
+  const errorRoll = random();
+  event.contact.neutralOut = Number(event.detail.at(-1).roll >= play.neutralHit && errorRoll >= play.neutralError);
+  if (hit) {
     const length = random();
     const triple = clamp(shape.triple * (0.9 + (batter.speed - 27) * 0.08), 0.002, 0.10);
     const double = clamp(shape.double * (ground ? 0.42 : 1.35), 0.035, 0.57);
@@ -372,7 +375,8 @@ function contact(context, event, batter, pitcher, pitch) {
     maybeReview(context, event, defense, true);
     return;
   }
-  if (sample(context, event.detail, "守備失誤", fielding.errorRate)) {
+  event.detail.push({ key: "守備失誤", limit: fielding.errorRate, roll: errorRoll });
+  if (errorRoll < fielding.errorRate) {
     fieldedHit(context, event, batter, 1, fielding.arm, false);
     event.outcome = "E";
     return;
@@ -380,7 +384,7 @@ function contact(context, event, batter, pitcher, pitch) {
   const canTurnTwo = ground && state.bases[0] && state.outs < 2;
   const neutralDoublePlay = clamp(0.38 - (batter.speed - 27) * 0.041, 0.11, 0.68);
   const turnedTwo = canTurnTwo && sample(context, event.detail, "雙殺", clamp(neutralDoublePlay + fielding.dp, 0.07, 0.75));
-  if (canTurnTwo) event.dpRuns = (Number(turnedTwo) - neutralDoublePlay) * 0.40;
+  if (canTurnTwo) event.dpRuns = (Number(turnedTwo) - Number(event.detail.at(-1).roll < neutralDoublePlay)) * 0.40;
   if (turnedTwo) {
     state.outs += 2;
     state.bases[0] = null;
@@ -442,7 +446,7 @@ function pitchCall(context, batting, pitching, match, pitcher) {
     pitching.pitching.at(-1).pitches++;
     const catcher = context.pool.players[pitching.lineup.find(slot => slot.position === "C").id];
     const framing = fieldingSkill(catcher, "C").framing ?? 0;
-    if ((framing > 0 && pitch.result === 0 || framing < 0 && pitch.result === 1) && random() < Math.abs(framing) * 1.55) {
+    if ((framing > 0 && pitch.result === 0 || framing < 0 && pitch.result === 1) && random() < Math.abs(framing) * 4.2) {
       const result = 1 - pitch.result;
       pitch = { ...pitch, ...countAfterCall(pre.balls, pre.strikes, result), result,
         framing: { id: catcher.id, runs: Math.sign(framing) * (0.11 + pre.balls * 0.027 + pre.strikes * 0.019) } };

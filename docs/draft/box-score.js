@@ -158,7 +158,9 @@ export function boxScore(game) {
         line.ARM += event.armRuns ?? 0;
         line.DP += event.dpRuns ?? 0;
         const saveValue = event.contact.popup ? 0.71 : ["LF", "CF", "RF"].includes(event.fielder.position) ? 0.93 : 0.79;
-        line.DRS += oaa * saveValue + (event.armRuns ?? 0) + (event.dpRuns ?? 0);
+        // New reports compare against an average defender on this exact play. Older reports retain their original calculation.
+        const rangeSaved = madeOut - (event.contact.neutralOut ?? event.contact.outExpected);
+        line.DRS += rangeSaved * saveValue + (event.armRuns ?? 0) + (event.dpRuns ?? 0);
       }
     }
     if (event.type === "run" && ["SB", "CS"].includes(event.outcome)) box[event.runner].bat[event.outcome]++;

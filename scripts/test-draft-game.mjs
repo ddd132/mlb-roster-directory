@@ -81,7 +81,7 @@ assert.deepEqual(timingRuns([1, 2], { walkOff: 1, homeRun: true }), [1, 2]);
 assert.deepEqual(timingRuns([1, 2], { walkOff: 1 }), [1]);
 assert.deepEqual(replaceRunner({ id: 11, pitcher: 17 }, 12), { id: 12, pitcher: 17 });
 
-let persisted, example, homers = 0, automatic = 0, forced = 0, injuries = 0;
+let persisted, example, homers = 0, automatic = 0, forced = 0, injuries = 0, changedOuts = 0;
 const digests = new Map();
 const digest = game => createHash("sha256").update(JSON.stringify(game)).digest("hex");
 for (const scheduled of schedule) {
@@ -107,6 +107,7 @@ for (const scheduled of schedule) {
     assert.equal(pitch("P"), game.teams[1 - side].pitching.reduce((sum, row) => sum + row.pitches, 0));
     assert.equal(new Set(game.teams[side].starting.map(row => row.id)).size, 9);
   }
+  let fieldRuns = 0;
   for (const event of game.events) {
     if (event.forceThird) {
       assert.equal(event.scored.length, 0);
@@ -121,7 +122,18 @@ for (const scheduled of schedule) {
       assert.equal(event.scored.length, event.before.bases.filter(Boolean).length + 1);
       homers++;
     }
+    if (event.contact?.outExpected != null) {
+      const out = Number(event.after.outs > event.before.outs);
+      const neutralOut = event.contact.neutralOut;
+      assert.ok(neutralOut === 0 || neutralOut === 1);
+      if (out !== neutralOut) changedOuts++;
+      const runValue = event.contact.popup ? 0.71 : ["LF", "CF", "RF"].includes(event.fielder.position) ? 0.93 : 0.79;
+      fieldRuns += (out - neutralOut) * runValue + (event.armRuns ?? 0) + (event.dpRuns ?? 0);
+    }
   }
+  const boxFieldRuns = Object.values(game.box).flatMap(row => Object.entries(row.field))
+    .filter(([position]) => position !== "C").reduce((sum, [, row]) => sum + row.DRS, 0);
+  assert.ok(Math.abs(fieldRuns - boxFieldRuns) < 1e-8);
   if (game.injuries.length) {
     for (const injury of game.injuries) assert.ok(usage[injury.side][injury.id].until > scheduled.day);
     injuries += game.injuries.length;
@@ -133,7 +145,7 @@ for (const scheduled of schedule) {
 }
 assert.equal(save.phase, "complete");
 assert.ok(save.rosters.flat().every(id => save.totals[id]));
-assert.ok(automatic > 0 && forced > 0 && injuries > 0 && homers > 0);
+assert.ok(automatic > 0 && forced > 0 && injuries > 0 && homers > 0 && changedOuts > 0);
 for (const record of save.records) assert.equal(record.w + record.l, 162);
 const review = seasonReviewData(save);
 assert.equal(review.reference, "對手");
