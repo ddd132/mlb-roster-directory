@@ -16,9 +16,11 @@ export function rankedPair(result, first, second) {
   const wins = result.matchups[a.index][b.index];
   const losses = result.matchups[b.index][a.index];
   if (!wins && !losses) return '<p class="meta">這兩隊在本批次尚未交手。</p>';
-  return table(["陣容", "排位分", "交手勝–敗", "交手勝率"], [
-    [html(teamLabel(a, result.table)), number(Math.round(a.points)), number(wins) + "–" + number(losses), pct(wins / (wins + losses), 2)],
-    [html(teamLabel(b, result.table)), number(Math.round(b.points)), number(losses) + "–" + number(wins), pct(losses / (wins + losses), 2)],
+  const games = wins + losses;
+  return table(["指標", teamLabel(a, result.table), teamLabel(b, result.table)], [
+    ["排位分", number(Math.round(a.points)), number(Math.round(b.points))],
+    ["交手勝敗", number(wins) + "–<wbr>" + number(losses), number(losses) + "–<wbr>" + number(wins)],
+    ["交手勝率", pct(wins / games, 2), pct(losses / games, 2)],
   ], "兩隊交手結果");
 }
 
@@ -38,7 +40,7 @@ function resultsView(result, rosterKey) {
     + '<p class="meta ranked-scroll-tip">左右滑動表格可查看得失分、OPS、ERA 和 DRS。</p>'
     + table(["名次", "陣容", "排位分", "勝率", "得分", "失分", "OPS", "ERA", "DRS"], rows, "排位排行榜")
     + '<p class="meta">得分、失分與 DRS 為每季平均。OPS 依全批次打擊數據結算，ERA 依自責分與投球局數結算。</p></div>')
-    + panel("兩隊交手比較", '<div class="stack">' + picker
+    + panel("兩隊交手比較", '<div class="stack ranked-comparison">' + picker
       + '<div id="ranked-pair-result">' + rankedPair(result, a.id, b.id) + '</div></div>');
 }
 

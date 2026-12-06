@@ -185,8 +185,12 @@ td.number, th.number { text-align: right; }
 .season-controls { margin: .85rem 0; }
 .ranked-progress progress { width: 100%; }
 .ranked-progress .meta { margin-top: .3rem; }
+.ranked-comparison { grid-template-columns: minmax(0, 1fr); }
 .ranked-pickers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ranked-pickers label { min-width: 0; }
+.ranked-comparison table { table-layout: fixed; }
+.ranked-comparison th, .ranked-comparison td { white-space: normal; overflow-wrap: anywhere; }
+.ranked-comparison th:first-child { width: 25%; }
 .ranked-scroll-tip { display: none; }
 .chart { display: block; width: 100%; height: 230px; }
 .legends { display: flex; flex-wrap: wrap; gap: .8rem; font-size: .89rem; }
@@ -265,6 +269,7 @@ dialog::backdrop { background: #102138a8; }
   .season-controls .btn { flex: 1 1 auto; }
 }
 @media (max-width: 450px) {
+  .ranked-pickers { grid-template-columns: minmax(0, 1fr); }
   .roster-choice-grid { grid-template-columns: 1fr; }
   .game-header-inner { min-height: 59px; }
   .game-brand img { width: 29px; height: 29px; }
