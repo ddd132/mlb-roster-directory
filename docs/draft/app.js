@@ -3,7 +3,8 @@ import { loadArchive } from "../history-data.js";
 import { advanceSeason } from "./box-score.js";
 import { arenaSave, importRosterCard, rosterCard, rosterHistory, rosterReplaySource } from "./arena.js";
 import { arenaCardView } from "./arena-view.js";
-import { automaticLineup, draftRound, leagueLineup, makeSchedule, makeSeed, matchText, newSave, pickRound, replaySeason, validateLineup } from "./draft.js";
+import { automaticLineup, draftRound, leagueLineup, makeSchedule, makeSeed, matchText, newSave, pickRound, replaySeason, rosterCanBat,
+  validateLineup } from "./draft.js";
 import { availableList, depthTable, draftView, home, lineupView, rosterView, roundReceipt, saveDescription } from "./draft-view.js";
 import { createLeague, LEAGUE_VERSION, startLeague } from "./expansion.js";
 import { canField, withFielding } from "./fielding.js";
@@ -13,7 +14,7 @@ import { forecastView } from "./forecast-view.js";
 import { DEFAULT_LEADER_METRIC, leagueLeaderResults, newLeaderFilters } from "./league-leaders.js";
 import { clubPlayerStats, clubReportStats, gameId, leagueBatchComplete, leagueBatchGoal, leagueWeeks } from "./league-progress.js";
 import { ARENA_RIVAL, leagueOptions } from "./league-schedule.js";
-import { leagueDashboard, leagueForecastView, leagueMonthReport, leagueOpening, leagueReport } from "./league-view.js";
+import { leagueDashboard, leagueForecastView, leagueMonthReport, leagueOpening, leagueReport, openingRosterEditor } from "./league-view.js";
 import { VERSION, makePool, validateSnapshot } from "./model.js";
 import { RATING_VERSION, withRatings } from "./rating.js";
 import { DEFAULT_PLAYER_SORT, analysisView, drawWins, gameProgress, halfEvents, individualGame, playerTable, playersView, reportAnalysis,
@@ -480,6 +481,7 @@ function swap(list, left, right) {
 async function configChange(change) {
   if (save.phase !== "lineup" && !(leaguePlan && ["season", "postseason"].includes(save.phase))) return;
   const benchOpen = document.querySelector("[data-bench]")?.open;
+  const callupsOpen = document.getElementById("pitcher-callup-order")?.open;
   const config = structuredClone(save.configs[0]);
   if (leaguePlan) {
     const plan = leaguePlan.teams[0].config;
@@ -489,13 +491,62 @@ async function configChange(change) {
   change(config);
   validateLineup(config, save.rosters[0], pool);
   for (const lineup of Object.values(config.platoon ?? {})) validateLineup({ ...config, lineup }, save.rosters[0], pool);
-  save = await writeSave({ ...save, configs: save.expansion ? [config] : [config, save.configs[1]] });
+  const next = { ...save, configs: save.expansion ? [config] : [config, save.configs[1]] };
+  const plan = leaguePlan && createLeague(leagueInput(next), pool);
+  save = await writeSave(next);
   if (leaguePlan) {
-    await prepareLeague();
+    leaguePlan = plan;
+    await ensureWorker();
+    await command("league-plan", { save: leagueInput(save) });
     page.forecast = await loadAnalysis(save.id, forecastKey());
   }
   render();
   if (benchOpen) document.querySelector("[data-bench]").open = true;
+  if (callupsOpen) document.getElementById("pitcher-callup-order").open = true;
+}
+
+function rosterSelection(form) {
+  const pitching = [...form.querySelectorAll('[name="pitching"]:checked')];
+  const pitchers = pitching.map(input => Number(input.value));
+  const hitters = [...form.querySelectorAll('[name="hitting"]:checked')].map(input => Number(input.value));
+  return { roster: { pitchers, hitters }, hasStarter: pitching.some(input => input.dataset.canStart === "true") };
+}
+
+function updateRosterEditor(form) {
+  const { roster: { pitchers, hitters }, hasStarter } = rosterSelection(form);
+  const count = pitchers.length + hitters.length;
+  form.querySelector("#opening-roster-count").textContent = "已選 " + count + " / 26 人 · 投手 " + pitchers.length + " / 13 · 野手 "
+    + hitters.length + (hasStarter ? "" : " · 請選一位能先發的投手");
+  form.querySelector('button[type="submit"]').disabled = count !== 26 || pitchers.length > 13 || !hasStarter;
+}
+
+async function applyOpeningRoster(form) {
+  const { roster } = rosterSelection(form);
+  try {
+    await configChange(config => {
+      config.openingRoster = roster;
+      for (const lineup of [config.lineup, ...Object.values(config.platoon ?? {})]) {
+        for (const slot of lineup) {
+          if (!rosterCanBat(roster, slot.id, slot.position)) slot.id = null;
+        }
+      }
+      if (config.pitcherCallups) {
+        config.pitcherCallups = config.pitcherCallups.filter(id => !roster.pitchers.includes(id) && !roster.hitters.includes(id));
+      }
+    });
+  } catch (error) {
+    form.querySelector("#opening-roster-error").textContent = error instanceof Error ? error.message : String(error);
+    return;
+  }
+  dialog.close();
+  announce("已套用開季 26 人名單，可以在「開季 26 人」確認輪值、牛棚與野手。");
+}
+
+function pitcherCallupChange(change) {
+  return configChange(config => {
+    config.pitcherCallups ??= [];
+    change(config.pitcherCallups);
+  });
 }
 
 async function beginSeason() {
@@ -522,7 +573,8 @@ async function replay() {
   await prepareSave(await writeSave(restarted), pool);
   page.rosterId ||= rosterId;
   page.rosterTab = "reruns";
-  await beginSeason();
+  if (restarted.expansion) moveTo("lineup");
+  else await beginSeason();
 }
 
 async function rosterReplay() {
@@ -893,6 +945,23 @@ const actions = {
   }),
   "order-bench": el => configChange(config => swap(config.bench, +el.dataset.index, +el.dataset.index + +el.dataset.step)),
   "auto-lineup": () => configChange(config => Object.assign(config, automaticLineup(save.rosters[0].map(id => pool.players[id])))),
+  "edit-opening-roster": () => {
+    if (save.phase !== "lineup" || !leaguePlan) return;
+    showModal("編輯開季 26 人", openingRosterEditor(save, leaguePlan.pool, leaguePlan.teams[0]), "取消");
+    updateRosterEditor(document.getElementById("opening-roster-form"));
+  },
+  "reset-opening-roster": async () => {
+    await configChange(config => { delete config.openingRoster; });
+    dialog.close();
+    announce("已恢復自動選擇開季名單。");
+  },
+  "move-pitcher-callup": el => pitcherCallupChange(order => {
+    const index = order.indexOf(Number(el.dataset.id));
+    if (index >= 0) swap(order, index, index + Number(el.dataset.step));
+  }),
+  "remove-pitcher-callup": el => configChange(config => {
+    config.pitcherCallups = config.pitcherCallups.filter(id => id !== Number(el.dataset.id));
+  }),
   "start-season": beginSeason,
   "replay-season": replay,
   simulate: el => simulate(el.dataset.mode),
@@ -994,12 +1063,14 @@ document.addEventListener("click", event => {
 document.addEventListener("submit", event => {
   const form = event.target;
   const starts = ["new-game", "new-arena", "roster-arena"].includes(form.id);
-  if (!starts && !["import-arena-card", "text-pick", "compare-form", "draft-detail"].includes(form.id)) return;
+  if (!starts && !["import-arena-card", "text-pick", "compare-form", "draft-detail", "opening-roster-form", "add-pitcher-callup"].includes(form.id)) return;
   event.preventDefault();
   void inAction(() => {
     if (starts) return startNew(form);
     if (form.id === "import-arena-card") return addArenaCard(form);
+    if (form.id === "opening-roster-form") return applyOpeningRoster(form);
     const values = new FormData(form);
+    if (form.id === "add-pitcher-callup") return pitcherCallupChange(order => { order.push(Number(values.get("pitcher"))); });
     if (form.id === "text-pick") return textualPicks(String(values.get("picktext")));
     if (form.id === "draft-detail") {
       const id = Number(values.get("player"));
@@ -1031,6 +1102,14 @@ document.addEventListener("input", ({ target }) => {
 
 document.addEventListener("change", ({ target }) => {
   const value = target.value;
+  if (target.form?.id === "opening-roster-form") {
+    if (target.checked) {
+      for (const input of target.form.querySelectorAll('input[value="' + Number(value) + '"]:checked')) {
+        if (input !== target && !input.disabled) input.checked = false;
+      }
+    }
+    updateRosterEditor(target.form);
+  }
   if (["game-mode", "league-schedule-mode"].includes(target.id)) updateOpeningOptions();
   if (target.form?.id === "new-arena") updateArenaOptions(target.form);
   if (target.id === "league-lineup-hand") {
@@ -1050,7 +1129,6 @@ document.addEventListener("change", ({ target }) => {
     document.getElementById(target.id)?.focus({ preventScroll: true });
   });
   if (target.id === "league-bullpen") void inAction(() => configChange(config => { config.strategy = value; }));
-  if (target.id === "league-callup") void inAction(() => configChange(config => { config.priority = Number(value) || null; }));
   if (target.id === "forecast-side" || target.id === "forecast-game") {
     if (target.id === "forecast-side") page.forecastSide = +value;
     else page.forecastGame = +value;

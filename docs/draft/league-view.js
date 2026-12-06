@@ -1,6 +1,7 @@
 import { callupInfo, isLegacyReserve } from "./callups.js";
 import { arenaRivalBrief, arenaRivalReports, arenaSummary } from "./arena-view.js";
 import { innings, rates } from "./box-score.js";
+import { rosterCanBat } from "./draft.js";
 import { LEAGUE_VERSION, standings } from "./expansion.js";
 import { leagueLeadersView } from "./league-leaders.js";
 import { ROUNDS, postseasonGames } from "./league-playoffs.js";
@@ -20,6 +21,7 @@ const recent = row => row.recent.reduce((total, won) => total + won, 0) + "–" 
 const streak = row => row.streak ? (row.streak > 0 ? "連勝 " : "連敗 ") + Math.abs(row.streak) : "—";
 const format = n => n == null ? "—" : n.toFixed(2);
 const reportLink = game => button(gameId(game) + " 戰報", "report", { data: "data-game=" + game.number, cls: "btn-small" });
+const byName = (ids, pool) => [...ids].sort((a, b) => pool.players[a].name.localeCompare(pool.players[b].name));
 
 function standingsTable(ranked, plan) {
   const first = ranked[0];
@@ -37,14 +39,15 @@ function manualLineup(save, pool, plan, hand) {
   const ids = save.rosters[0];
   const choose = (selected, candidate, attributes, emptyLabel = "") => '<select ' + attributes + '>'
     + (emptyLabel ? '<option value=""' + (selected == null ? " selected" : "") + '>' + emptyLabel + '</option>' : '')
-    + [...candidate].sort((a, b) => pool.players[a].name.localeCompare(pool.players[b].name)).map(id =>
+    + byName(candidate, pool).map(id =>
     '<option value="' + id + '"' + (id === selected ? ' selected' : '') + '>' + labelFor(pool, id) + '</option>').join("") + '</select>';
-  const starters = ids.filter(id => canStart(pool.players[id]));
-  const bullpen = ids.filter(id => pool.players[id].roles.includes("pitching") && !rotation.includes(id));
+  const opening = save.phase === "lineup" ? data.openingRoster : null;
+  const starters = ids.filter(id => canStart(pool.players[id]) && (!opening || opening.pitchers.includes(id)));
+  const bullpen = (data.openingRoster?.pitchers ?? ids).filter(id => pool.players[id].roles.includes("pitching") && !rotation.includes(id));
   const columns = lineup.map((row, i) => {
     const note = positionNotes[positionFit(pool.players[row.id], row.position)];
     return '<div class="lineup-row"><label>' + (i + 1) + " 棒 · " + positionName(row.position) + '</label>'
-      + choose(row.id, ids.filter(id => canField(pool.players[id], row.position)),
+      + choose(row.id, ids.filter(id => canField(pool.players[id], row.position) && rosterCanBat(opening, id, row.position)),
         'data-league-slot="' + i + '" data-hand="' + hand + '" aria-label="第 ' + (i + 1) + ' 棒 ' + positionName(row.position) + '"',
         "依守位自動調度")
       + '<div class="lineup-moves">' + button("上移", "league-order", { cls: "btn-small", data: 'data-hand="' + hand + '" data-index=' + i + ' data-step=-1', disabled: i === 0 })
@@ -53,7 +56,6 @@ function manualLineup(save, pool, plan, hand) {
   }).join("");
   const form = '<label>打序對位<select id="league-lineup-hand"><option value="right"' + (hand === "right" ? ' selected' : '')
     + '>對右投</option><option value="left"' + (hand === "left" ? ' selected' : '') + '>對左投</option></select></label>';
-  const reserve = ids.filter(id => !(save.league?.records[0].opening ?? plan.teams[0].opening).includes(id));
   return '<div class="stack">' + panel("先發打序", form + columns)
     + panel("輪值與調度", '<div class="form-grid">' + rotation.map((id, index) => '<label>第 ' + (index + 1) + ' 號先發'
       + choose(id, starters, "data-rotation=" + index, "由備用先發補位") + '</label>').join("")
@@ -61,10 +63,58 @@ function manualLineup(save, pool, plan, hand) {
       + '<label>牛棚策略<select id="league-bullpen">'
       + [["balanced", "依比賽情境"], ["leverage", "勝利組優先"], ["rest", "分散後援負荷"]].map(([value, label]) =>
         '<option value="' + value + '"' + ((data.strategy ?? "balanced") === value ? " selected" : "") + ">" + label + '</option>').join("")
-      + '</select></label><label>3A 優先升上一軍<select id="league-callup"><option value="">由球隊自動遞補</option>'
-      + reserve.concat(data.priority && !reserve.includes(data.priority) ? [data.priority] : []).map(id =>
-        '<option value="' + id + '"' + (data.priority === id ? " selected" : "") + ">" + labelFor(pool, id) + '</option>').join("")
-      + '</select></label></div>') + '</div>';
+      + '</select></label></div>' + pitcherCallupControls(save, pool, plan.teams[0])) + '</div>';
+}
+
+function pitcherCallupControls(save, pool, team) {
+  const config = save.configs[0];
+  const opening = config.openingRoster?.pitchers ?? save.league?.openingReport?.openingPitch ?? team.openingPitch;
+  const order = config.pitcherCallups ?? [];
+  const reserves = byName(save.rosters[0].filter(id => pool.players[id].roles.includes("pitching")
+    && !opening.includes(id) && !config.openingRoster?.hitters.includes(id) && !order.includes(id)), pool);
+  const rows = order.map((id, index) => {
+    const data = 'data-id="' + id + '"';
+    return '<li class="player-line"><span>' + (index + 1) + '. ' + labelFor(pool, id) + '</span><div class="buttons">'
+      + button("上移", "move-pitcher-callup", { cls: "btn-small", data: data + " data-step=-1", disabled: index === 0 })
+      + button("下移", "move-pitcher-callup", { cls: "btn-small", data: data + " data-step=1", disabled: index === order.length - 1 })
+      + button("移除", "remove-pitcher-callup", { cls: "btn-small", data }) + '</div></li>';
+  }).join("");
+  return '<details class="subpanel" id="pitcher-callup-order"><summary>投手升大聯盟順位'
+    + (order.length ? '（' + order.length + ' 人）' : '') + '</summary>'
+    + '<p class="meta">輪值或牛棚有缺額時，依序挑選健康、有足夠休息且符合角色的投手。其餘由球隊調度。</p>'
+    + (rows ? '<ol class="list">' + rows + '</ol>' : '')
+    + (reserves.length ? '<form id="add-pitcher-callup" class="stack"><label>加入順位<select name="pitcher" required>'
+      + '<option value="">選擇待命投手</option>' + reserves.map(id => '<option value="' + id + '">'
+        + labelFor(pool, id) + (canStart(pool.players[id]) ? ' · 可先發' : ' · 後援') + '</option>').join("")
+      + '</select></label><div class="buttons"><button class="btn btn-small" type="submit">加入順位</button></div></form>'
+      : !rows ? '<p class="meta">40 人名單內目前沒有待命投手。</p>' : '') + '</details>';
+}
+
+export function openingRosterEditor(save, pool, team) {
+  const ids = save.rosters[0];
+  const rotation = new Set(team.config.rotation);
+  const current = save.configs[0].openingRoster;
+  const pitching = new Set([...(current?.pitchers ?? team.openingPitch), ...rotation]);
+  const hitting = new Set(current?.hitters ?? team.opening.filter(id => !pitching.has(id)));
+  const people = byName(ids, pool);
+  const choices = (role, title, selected) => '<fieldset class="roster-choices"><legend>' + title + '</legend>'
+    + people.filter(id => pool.players[id].roles.includes(role) && (role === "pitching" || !rotation.has(id))).map(id => {
+      const pitcher = role === "pitching";
+      const locked = pitcher && rotation.has(id);
+      const note = locked ? "先發輪值" : pitcher ? "牛棚" : positionName(pool.players[id].position);
+      return '<label class="roster-choice"><input type="checkbox" name="' + role + '" value="' + id + '"'
+        + (selected.has(id) ? " checked" : "") + (locked ? " disabled" : "")
+        + (pitcher && canStart(pool.players[id]) ? ' data-can-start="true"' : '') + '>'
+        + '<span>' + labelFor(pool, id) + ' <small class="meta">' + note + '</small></span></label>';
+    }).join("") + '</fieldset>';
+  return '<form id="opening-roster-form" class="stack">'
+    + '<p class="meta">輪值投手已登錄。在「投手」勾選其他要放進牛棚的人，在「野手」選擇打線與板凳。若守位缺人，球隊會依資格遞補。</p>'
+    + '<div class="roster-edit-controls"><p class="meta" id="opening-roster-count" aria-live="polite"></p><div class="buttons">'
+    + '<button class="btn btn-primary" type="submit" disabled>套用 26 人名單</button>'
+    + (current ? button("恢復自動選人", "reset-opening-roster", { cls: "btn-small" }) : '') + '</div>'
+    + '<p id="opening-roster-error" role="alert"></p></div>'
+    + '<div class="form-grid roster-choice-grid">' + choices("pitching", "投手", pitching) + choices("hitting", "野手", hitting)
+    + '</div></form>';
 }
 
 export function leagueOpening(save, pool, plan, hand) {
@@ -88,10 +138,13 @@ export function leagueOpening(save, pool, plan, hand) {
   return '<section class="scoreboard"><h1>' + (save.arena ? "第 32 隊陣容" : save.phase === "lineup" ? "開季陣容" : "球隊陣容")
     + '</h1><p class="meta">' + html(save.name) + ' · 26 名現役 · 40 人名單'
     + (save.arena ? ' · 第 31 隊 ' + html(save.arena.rival.name) : '') + '</p></section>'
-    + '<div class="buttons season-controls">' + controls + button("全聯盟推演", "view", { data: 'data-view="forecast"' }) + '</div>'
+    + '<div class="buttons season-controls">' + controls
+    + (save.phase === "lineup" ? button("編輯開季 26 人", "edit-opening-roster") : "")
+    + button("全聯盟推演", "view", { data: 'data-view="forecast"' }) + '</div>'
     + '<div class="stack">' + (save.phase !== "complete" ? manualLineup(save, pool, plan, hand) : "")
     + panel("開季雙套打序", table(["棒次", "守位", "對右投", "守位", "對左投"], platoon, "開季雙套打序"))
-    + panel("開季 26 人", table(["球員", "守位", "角色"], roster, "開季 26 人"))
+    + panel("開季 26 人", '<p class="meta">' + pitch.size + ' 名投手 · ' + (opening.opening.length - pitch.size) + ' 名野手</p>'
+      + table(["球員", "守位", "角色"], roster, "開季 26 人"))
     + panel("開季 3A 深度", table(["球員", "守位"], opening.reserves.map(id => [labelFor(pool, id), positionName(pool.players[id].position)]), "3A 深度")
       + '<p class="meta">先發轉牛棚 · ' + (names(pool, converted) || "—") + '</p>')
     + (save.arena ? "" : panel("擴編後各隊名單", table(["球隊", "選走的球員", "3A 遞補", "模擬登錄限額外"], draftLoss, "擴編名單影響"))) + '</div>';
@@ -192,7 +245,7 @@ export function leagueDashboard(save, pool, plan, page, weeks, week, stats) {
   const calendar = schedule.filter(row => page.month === "all" || row.date.slice(5, 7) === page.month)
     .map(row => save.played[row.number - 1] ?? row);
   const replay = (save.played.length === 162 || league.cursor > 0 && league.version !== LEAGUE_VERSION) ? panel("重跑球季",
-    '<p>沿用 40 人名單、目前排陣及原賽程，另存一個新球季並重新模擬。</p><div class="buttons">'
+    '<p>沿用 40 人名單、排陣及原賽程。重跑前可調整開季 26 人與牛棚。</p><div class="buttons">'
     + button("用同一陣容再模擬", "replay-season", { cls: "btn-primary", disabled: page.running }) + '</div>') : '';
   return '<section class="scoreboard league-scoreboard"><h1>' + html(save.name) + (save.arena ? ' · 32 隊擂台' : ' · 擴編聯賽') + '</h1><div class="forecast-metrics">'
     + '<div><span>例行賽戰績</span><strong>' + recordText(own) + '</strong></div>'

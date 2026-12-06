@@ -110,6 +110,8 @@ export function importRosterCard(text, pool) {
   };
   const raw = card.config ?? {};
   const config = { lineup: order(raw.lineup), rotation: raw.rotation, bench: raw.bench, closer: raw.closer ?? null };
+  if (raw.openingRoster != null) config.openingRoster = raw.openingRoster;
+  if (raw.pitcherCallups != null) config.pitcherCallups = raw.pitcherCallups;
   validateLineup(config, card.ids, pool);
   if (raw.platoon) {
     config.platoon = {};
@@ -137,6 +139,10 @@ export function arenaRivalConfig(config) {
   const lineup = rows => rows.map(row => ({ ...row, id: remap(row.id) }));
   return { ...config, lineup: lineup(config.lineup), rotation: config.rotation.map(remap), closer: remap(config.closer),
     bench: config.bench.map(remap), priority: remap(config.priority),
+    ...(config.openingRoster ? { openingRoster: {
+      pitchers: config.openingRoster.pitchers.map(remap), hitters: config.openingRoster.hitters.map(remap),
+    } } : {}),
+    ...(config.pitcherCallups ? { pitcherCallups: config.pitcherCallups.map(remap) } : {}),
     ...(config.platoon ? { platoon: Object.fromEntries(Object.entries(config.platoon).map(([hand, rows]) => [hand, lineup(rows)])) } : {}) };
 }
 

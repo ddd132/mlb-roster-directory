@@ -179,16 +179,28 @@ export function starterDepth(players) {
     || pitchingValue(b, true) - pitchingValue(a, true) || a.id - b.id);
 }
 
+export function rosterCanBat(roster, id, position) {
+  return !roster || roster.hitters.includes(id) || position === "DH" && roster.pitchers.includes(id);
+}
+
 export function leagueLineup(players, requested = automaticLineup(players)) {
-  const lineup = eligibleLineup(players, requested.lineup);
+  const { openingRoster } = requested;
+  const normalize = order => eligibleLineup(players, order, (player, position) => canField(player, position)
+    && (rosterCanBat(openingRoster, player.id, position) || order.some(row => row.id === player.id)));
+  const lineup = normalize(requested.lineup);
   const platoon = requested.platoon && Object.fromEntries(Object.entries(requested.platoon)
-    .map(([hand, order]) => [hand, eligibleLineup(players, order)]));
+    .map(([hand, order]) => [hand, normalize(order)]));
   const config = { ...requested, lineup, ...(platoon ? { platoon } : {}) };
+  if (config.pitcherCallups == null && players.some(player => player.id === config.priority && player.roles.includes("pitching"))) {
+    config.pitcherCallups = [config.priority];
+    delete config.priority;
+  }
   const depth = starterDepth(players).map(player => player.id);
   const preferred = new Set(config.rotation.filter(id => depth.includes(id)));
-  const backup = depth.filter(id => !preferred.has(id));
+  const backup = depth.filter(id => !preferred.has(id) && (!openingRoster || openingRoster.pitchers.includes(id)));
   const rotation = config.rotation.map(id => preferred.delete(id) ? id : backup.shift() ?? null);
-  const relievers = players.filter(player => player.roles.includes("pitching") && !rotation.includes(player.id))
+  const relievers = players.filter(player => player.roles.includes("pitching") && !rotation.includes(player.id)
+    && (!openingRoster || openingRoster.pitchers.includes(player.id)))
     .sort((a, b) => pitchingValue(b) - pitchingValue(a) || a.id - b.id);
   const closer = relievers.find(player => player.id === config.closer)?.id ?? relievers[0]?.id ?? null;
   return { ...config, rotation, closer };
@@ -258,6 +270,20 @@ export function validateLineup(config, ids, pool) {
       || config.closer != null && (!ids.includes(config.closer) || pool?.players && !pool.players[config.closer].roles.includes("pitching"))
       || new Set(config.bench).size !== config.bench.length || config.bench.some(id => !ids.includes(id))) {
     throw new Error("請確認打序守位、先發投手和替補順序。沒有合資格球員的守位可交由替補遞補。");
+  }
+  const pitchEligible = id => ids.includes(id) && (!pool?.players || pool.players[id]?.roles.includes("pitching"));
+  if (config.openingRoster) {
+    const { pitchers, hitters } = config.openingRoster;
+    if (!Array.isArray(pitchers) || !Array.isArray(hitters) || pitchers.length > 13
+        || pitchers.length + hitters.length !== 26 || new Set([...pitchers, ...hitters]).size !== 26
+        || !pitchers.every(pitchEligible) || !pitchers.some(id => !pool?.players || canStart(pool.players[id]))
+        || hitters.some(id => !ids.includes(id) || pool?.players && !pool.players[id]?.roles.includes("hitting"))) {
+      throw new Error("開季名單須選 26 位不同球員，投手最多 13 位，並包含至少一位能先發的投手。");
+    }
+  }
+  const callups = config.pitcherCallups;
+  if (callups != null && (!Array.isArray(callups) || new Set(callups).size !== callups.length || !callups.every(pitchEligible))) {
+    throw new Error("投手遞補順位只能使用 40 人名單內的投手，每人限排一次。");
   }
 }
 
