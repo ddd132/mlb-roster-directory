@@ -17,9 +17,12 @@ import { ARENA_RIVAL, leagueOptions } from "./league-schedule.js";
 import { leagueDashboard, leagueForecastView, leagueMonthReport, leagueOpening, leagueReport, openingRosterEditor } from "./league-view.js";
 import { VERSION, makePool, validateSnapshot } from "./model.js";
 import { RATING_VERSION, withRatings } from "./rating.js";
+import { RANKED_COUNTS, rankedRosterKey } from "./ranked.js";
+import { rankedPair, rankedView } from "./ranked-view.js";
 import { DEFAULT_PLAYER_SORT, analysisView, drawWins, gameProgress, halfEvents, individualGame, playerTable, playersView, reportAnalysis,
   reportView, seasonPlayer, seasonView, updateSchedule } from "./season-view.js";
-import { deleteSave, listArenaResults, listRosters, listSaves, loadAnalysis, loadGame, loadPool, loadSave, saveAnalysis, storeRoster, writeSave } from "./storage.js";
+import { deleteSave, listArenaResults, listRosters, listSaves, loadAnalysis, loadGame, loadPool, loadRankedResult, loadSave,
+  saveAnalysis, saveRankedResult, storeRoster, writeSave } from "./storage.js";
 import { activeTabs, button, comparison, html, labelFor, panel, playerAbility, positionDisplay, scoreParts } from "./view.js";
 
 const content = document.getElementById("game-content");
@@ -35,7 +38,7 @@ const page = {
   half: "", event: null, why: null, calculating: false, game: null, busy: false, refreshing: false, seed: makeSeed(),
   forecast: null, forecasting: false, forecastSection: "regular", forecastSide: 0, forecastGame: 1,
   hand: "right", weekKey: "", leagueSection: "games", statScope: "regular", leagueStats: null, weekRanks: null,
-  statClub: 0, rosterId: "", rosterTab: "",
+  statClub: 0, rosterId: "", rosterTab: "", rankedResult: null, rankedRun: null,
 };
 let archive, forecastArchive, snapshot, save, pool, schedule, worker, leaguePlan;
 let saves = [], historyIndex = rosterHistory([], []);
@@ -64,9 +67,9 @@ function setRoute() {
   const url = new URL(location.href);
   if (page.rosterId) url.searchParams.set("roster", page.rosterId);
   else url.searchParams.delete("roster");
-  if (page.view === "home" || page.view === "roster") {
+  if (["home", "roster", "ranked"].includes(page.view)) {
     url.searchParams.delete("save");
-    url.hash = "";
+    url.hash = page.view === "ranked" ? "ranked" : "";
   } else {
     url.searchParams.set("save", save.id);
     const leagueView = { leaders: "leaders", stats: "players", rival: "rival" }[page.leagueSection];
@@ -91,6 +94,12 @@ function render() {
   if (page.view === "roster") {
     content.innerHTML = rosterView(findRoster(page.rosterId), historyIndex.groups.map(group => group.card), page.rosterTab,
       Boolean(snapshot && archive));
+    return;
+  }
+  if (page.view === "ranked") {
+    const cards = historyIndex.groups.map(group => group.card);
+    content.innerHTML = rankedView({ cards, ready: Boolean(snapshot && archive), result: page.rankedResult,
+      run: page.rankedRun, rosterKey: rankedRosterKey(cards) });
     return;
   }
   const views = {
@@ -165,7 +174,7 @@ function moveTo(view, scroll = true) {
     announce("球季正在模擬。選擇「本場結束後暫停」即可切換頁面。");
     return;
   }
-  if (!save && !["home", "roster"].includes(view)) return;
+  if (!save && !["home", "roster", "ranked"].includes(view)) return;
   page.view = view;
   announce("");
   render();
@@ -352,7 +361,7 @@ async function prepareSave(selected, data) {
   if (leaguePlan) page.forecast = await loadAnalysis(save.id, forecastKey());
 }
 
-async function arenaPool(source, gameId, entrants, models) {
+async function poolForRosters(source, suffix, entrants, models) {
   const missing = new Set(entrants.flatMap(card => card.ids.filter(id => !source.players[id])));
   if (!missing.size) return source;
   const previous = await Promise.all([...new Set(entrants.map(card => card.poolKey))].map(loadPool));
@@ -362,7 +371,7 @@ async function arenaPool(source, gameId, entrants, models) {
     if (!saved) throw new Error("找不到所選陣容的球員資料 #" + id + "，請確認來源存檔。");
     players[id] = saved.players[id];
   }
-  const combined = { ...source, key: source.key + "|arena|" + gameId, players, ratingVersion: null, fieldingVersion: null };
+  const combined = { ...source, key: source.key + "|" + suffix, players, ratingVersion: null, fieldingVersion: null };
   return withFielding(withRatings(combined, models), models.fielding, models);
 }
 
@@ -388,7 +397,7 @@ async function startNew(form) {
   const game = rival ? arenaSave(initial, rival, challenger) : initial;
   const entrants = [rival, challenger].filter(Boolean);
   if (rival) {
-    gamePool = await arenaPool(gamePool, game.id, entrants, models);
+    gamePool = await poolForRosters(gamePool, "arena|" + game.id, entrants, models);
     game.poolKey = gamePool.key;
   } else if (input.get("mode") === "league") game.expansion = leagueOptions(Object.fromEntries(input));
   await prepareSave(await writeSave(game, { pool: gamePool, cards: entrants }), gamePool);
@@ -829,6 +838,46 @@ function openRoster(id, tab = "") {
   document.getElementById("roster-title").focus({ preventScroll: true });
 }
 
+async function openRanked(refresh = true) {
+  if (refresh) await refreshLocalSaves();
+  page.rankedResult = await loadRankedResult() ?? page.rankedResult;
+  page.rosterId = "";
+  page.rosterTab = "";
+  moveTo("ranked");
+}
+
+async function runRanked(count) {
+  if (!RANKED_COUNTS.includes(count) || !snapshot || !archive) return;
+  await refreshLocalSaves();
+  const cards = historyIndex.groups.map(group => group.card);
+  if (cards.length < 2) {
+    render();
+    throw new Error("需要至少兩套已選完的陣容才能開始排位賽。");
+  }
+  page.rankedRun = { done: 0, total: count };
+  announce("");
+  render();
+  try {
+    const models = await loadForecastData();
+    const source = await poolForRosters(await ratedPool(snapshot), "ranked", cards, models);
+    const result = await command("ranked", { cards, source, count }, ({ done, total }) => {
+      page.rankedRun.done = done;
+      document.getElementById("ranked-progress").value = done;
+      document.getElementById("ranked-progress-label").textContent = "已模擬 " + done.toLocaleString("zh-TW")
+        + " / " + total.toLocaleString("zh-TW") + " 個球季";
+    });
+    page.rankedResult = { ...result, date: new Date().toISOString() };
+    try {
+      await saveRankedResult(page.rankedResult);
+    } catch {
+      announce("排位模擬已完成。瀏覽器暫時無法保存本輪結果。", "error");
+    }
+  } finally {
+    page.rankedRun = null;
+    render();
+  }
+}
+
 async function addArenaCard(form) {
   if (!snapshot || !archive) throw new Error("MLB 名單仍在讀取中");
   const source = await ratedPool(snapshot);
@@ -858,7 +907,8 @@ async function openingPage() {
     render();
     page.rosterId = group?.card.id ?? "";
     await resume(id, url.hash);
-  } else if (group) openRoster(group.card.id);
+  } else if (url.hash === "#ranked" && storage.status === "fulfilled") await openRanked(false);
+  else if (group) openRoster(group.card.id);
   else render();
 }
 
@@ -908,6 +958,8 @@ const actions = {
   "confirm-delete-save": el => removeSave(el.dataset.id),
   home: async () => { await refreshLocalSaves(); goHome(); },
   "open-roster": el => openRoster(el.dataset.id),
+  "open-ranked": () => openRanked(),
+  "run-ranked": el => runRanked(Number(el.dataset.count)),
   "back-roster": async () => { await refreshLocalSaves(); openRoster(page.rosterId, page.rosterTab); },
   "roster-tab": el => {
     page.rosterTab = el.dataset.tab;
@@ -1102,6 +1154,11 @@ document.addEventListener("input", ({ target }) => {
 
 document.addEventListener("change", ({ target }) => {
   const value = target.value;
+  if (["ranked-first", "ranked-second"].includes(target.id)) {
+    const first = document.getElementById("ranked-first").value;
+    const second = document.getElementById("ranked-second").value;
+    document.getElementById("ranked-pair-result").innerHTML = rankedPair(page.rankedResult, first, second);
+  }
   if (target.form?.id === "opening-roster-form") {
     if (target.checked) {
       for (const input of target.form.querySelectorAll('input[value="' + Number(value) + '"]:checked')) {

@@ -9,9 +9,10 @@ const BASE_RUNS = BASELINE.runs * BASELINE.games;
 const RUN_PER_PA = BASE_RUNS / BASELINE.pa;
 const sum = (rows, value) => rows.reduce((total, row) => total + value(row), 0);
 
-function projectedTeam(team, pool) {
+export function projectedTeam(team, pool, trackDefense = false) {
   const people = ids => ids.map(id => pool.players[id]);
   const reserve = people(team.reserves);
+  const depth = trackDefense ? people([...new Set([...team.opening, ...team.reserves])]) : reserve;
   const left = team.config.platoon.left;
   const right = team.config.platoon.right;
   const weights = new Map();
@@ -24,18 +25,26 @@ function projectedTeam(team, pool) {
       const row = weights.get(player.id) ?? { player, pa: 0, offense: 0, outs: 0, against: 0, hitBack: 75, armBack: 4.90 };
       row.pa += pa;
       row.offense += pa * (RUN_PER_PA * score / 100 + (player.draftRating.hitter.baserun ?? 0));
-      const help = reserve.filter(player => canField(player, slot.position))
-        .sort((a, b) => b.draftRating.hitter.projection - a.draftRating.hitter.projection)[0];
+      const substitutes = trackDefense ? depth.filter(player => !lineup.some(slot => slot.id === player.id)) : reserve;
+      const help = substitutes.filter(player => canField(player, slot.position)).sort((a, b) =>
+        (trackDefense ? fieldingValue(b, slot.position) - fieldingValue(a, slot.position) : 0)
+        || b.draftRating.hitter.projection - a.draftRating.hitter.projection)[0];
       if (help) row.hitBack = help.draftRating.hitter.projection;
-      defense += share * fieldingValue(player, slot.position);
+      const field = fieldingValue(player, slot.position);
+      defense += share * field;
+      if (trackDefense) row.defenseChange = (row.defenseChange ?? 0)
+        + share * ((help ? fieldingValue(help, slot.position) : 0) - field) / BASELINE.games;
       weights.set(player.id, row);
     }
   }
   const starters = new Set(team.starting);
   const start = people(team.openingPitch).filter(player => starters.has(player.id));
   const bullpen = people(team.openingPitch).filter(player => !starters.has(player.id));
-  const spareArm = reserve.filter(player => player.roles.includes("pitching")).sort((a, b) =>
-    a.draftRating.pitcher.projection - b.draftRating.pitcher.projection)[0]?.draftRating.pitcher.projection ?? 4.90;
+  const arms = reserve.filter(player => player.roles.includes("pitching")).sort((a, b) =>
+    a.draftRating.pitcher.projection - b.draftRating.pitcher.projection);
+  const priorities = trackDefense ? (team.config.pitcherCallups ?? []).map(id => arms.find(player => player.id === id)).filter(Boolean) : [];
+  const spare = priorities[0] ?? arms[0];
+  const spareArm = spare?.draftRating.pitcher.projection ?? 4.90;
   const averageDuration = start.length ? sum(start, p => p.draftRating.pitcher.initial) / start.length : 4.3;
   const startingShare = clamp(averageDuration * 162 / (BASELINE.outs / 3), 0.45, 0.70);
   const leverage = new Set(team.highLeverage);
@@ -44,6 +53,9 @@ function projectedTeam(team, pool) {
   const split = (list, share, rotation) => {
     for (const player of list) {
       const row = weights.get(player.id) ?? { player, pa: 0, offense: 0, outs: 0, against: 0, hitBack: 75, armBack: spareArm };
+      if (trackDefense) row.armBack = rotation
+        ? ([...priorities, ...arms].find(canStart)?.draftRating.pitcher.projection ?? BASELINE.replacementFIP)
+        : spareArm;
       const outs = BASELINE.outs * share / list.length;
       const arm = player.draftRating.pitcher;
       const value = rotation ? arm.projection : reliefFip(player);
@@ -54,18 +66,19 @@ function projectedTeam(team, pool) {
     }
   };
   split(start, startingShare, true);
-  split(bullpen, 1 - startingShare, false);
+  split(trackDefense && !bullpen.length && spare ? [spare] : bullpen, 1 - startingShare, false);
   const bestRelief = bullpen.map(reliefFip).sort((a, b) => a - b).slice(0, 3);
   const high = clamp((BASELINE.fip - sum(bestRelief, value => value) / Math.max(1, bestRelief.length)) * 1.45, -2.5, 3.0);
   const tax = BASELINE.outs * (1 - startingShare) > 1800 && averageDuration < 5.2 ? 0.33 * (1 - startingShare) : 0;
-  return { rows: [...weights.values()], defense, high, tax };
+  return { rows: [...weights.values()], defense, high, tax, trackDefense };
 }
 
 const normal = random => Math.sqrt(-2 * Math.log(Math.max(1e-9, random()))) * Math.cos(2 * Math.PI * random());
 
-function drawStrength(team, random, end) {
+export function drawStrength(team, random, end) {
   const attack = new Float32Array(end + 2), allow = new Float32Array(end + 2);
   const { rows, defense, high, tax } = team;
+  const field = team.trackDefense ? new Float32Array(end + 2) : null;
   let bat = 0, pitch = 0;
   for (const row of rows) {
     const sample = row.player.draftRating;
@@ -87,17 +100,25 @@ function drawStrength(team, random, end) {
       attack[until] -= hitReplacement;
       allow[day] += armReplacement;
       allow[until] -= armReplacement;
+      if (field && row.defenseChange) {
+        field[day] += row.defenseChange;
+        field[until] -= row.defenseChange;
+      }
       day = until;
     }
   }
-  let changedBat = 0, changedArm = 0;
+  let changedBat = 0, changedArm = 0, changedField = 0;
   for (let day = 0; day <= end; day++) {
     changedBat += attack[day];
     changedArm += allow[day];
     attack[day] = clamp(bat + changedBat, 2.6, 7.5);
-    allow[day] = clamp(pitch + changedArm + tax - defense / 162, 2.6, 7.5);
+    if (field) {
+      changedField += field[day];
+      field[day] = defense / BASELINE.games + changedField;
+    }
+    allow[day] = clamp(pitch + changedArm + tax - (field ? field[day] : defense / 162), 2.6, 7.5);
   }
-  return { attack, allow, high };
+  return { attack, allow, high, field };
 }
 
 export function runLeagueForecast(save, plan, { count = FORECAST_TRIALS, progress = () => {} } = {}) {

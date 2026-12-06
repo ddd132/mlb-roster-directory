@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { arenaPlayerId, arenaRivalConfig, rosterCard, rosterHistory } from "../docs/draft/arena.js";
+import { draftRound, newSave, pickRound, replaySeason } from "../docs/draft/draft.js";
+import { withFielding } from "../docs/draft/fielding.js";
+import { leagueOptions } from "../docs/draft/league-schedule.js";
+import { makePool } from "../docs/draft/model.js";
+import { withRatings } from "../docs/draft/rating.js";
+import { RANKED_GAMES, runRankedSeasons } from "../docs/draft/ranked.js";
+import { rankedPair, rankedView } from "../docs/draft/ranked-view.js";
+
+const read = path => readFileSync(new URL("../docs/data/" + path, import.meta.url));
+const packed = name => JSON.parse(gunzipSync(read("draft-" + name + ".json.gz")));
+const model = { ...packed("forecast"), minor: packed("expansion") };
+const original = makePool(JSON.parse(read("rosters.json")), packed("stats"), model.minor);
+const pool = withFielding(withRatings(original, model), packed("fielding"), model);
+let save = { ...newSave(pool, "隊伍 A", "RANKED-TEST", 2026), id: "team-a", expansion: leagueOptions({ ownership: "parallel" }) };
+while (save.phase === "draft") {
+  const round = draftRound(save, pool);
+  const picks = round.recommendations.slice(0, round.limits.max).map(player => player.id);
+  save = pickRound(save, pool, round.number, picks);
+}
+const first = rosterCard(save);
+const mirror = { ...first, id: "team-b", name: "隊伍 B" };
+const newcomer = newSave(pool, "選秀還沒完成", "RANKED-DRAFT", 2026);
+const saved = rosterHistory([save, replaySeason(save, pool), newcomer], [first, mirror]);
+assert.deepEqual(new Set(saved.groups.map(({ card }) => card.id)), new Set(["team-a", "team-b"]));
+assert.deepEqual(saved.drafts, [newcomer]);
+
+const editRates = (profile, adjustments) => {
+  const adjust = rates => ({ ...rates, ...Object.fromEntries(Object.entries(adjustments).map(([key, ratio]) => [key, rates[key] * ratio])) });
+  return { ...profile, rates: adjust(profile.rates), splits: Object.fromEntries(Object.entries(profile.splits).map(([hand, split]) =>
+    [hand, { ...split, rates: adjust(split.rates) }])) };
+};
+const weaker = first.ids.map(id => {
+  const player = pool.players[id];
+  return { ...player, id: arenaPlayerId(id), hitting: editRates(player.hitting, { hr: 0.61, hit: 0.88, k: 1.22 }),
+    pitching: editRates(player.pitching, { hr: 1.37, hit: 1.07, bb: 1.12 }),
+    fielding: Object.fromEntries(Object.entries(player.fielding).map(([pos, skill]) => [pos, { ...skill, range: skill.range - 0.027 }])) };
+});
+const source = { ...pool, players: { ...pool.players, ...Object.fromEntries(weaker.map(player => [player.id, player])) } };
+const weak = { ...first, id: "team-c", name: "弱化測試隊", ids: weaker.map(player => player.id), config: arenaRivalConfig(first.config) };
+const entrants = [mirror, weak, first];
+const snapshot = structuredClone(entrants);
+assert.throws(() => runRankedSeasons([first], source, { count: 1 }), /兩套/);
+assert.throws(() => runRankedSeasons([first, first], source, { count: 1 }), /不同/);
+const fast = runRankedSeasons(entrants, source, { count: 4 });
+assert.deepEqual(runRankedSeasons([...entrants].reverse(), source, { count: 4 }), fast);
+assert.deepEqual(entrants, snapshot);
+const count = process.argv.includes("--full") ? 2000 : 1000;
+const progress = [];
+const result = runRankedSeasons(entrants, source, { count, progress: (done, total) => progress.push([done, total]) });
+assert.deepEqual(progress.at(-1), [count, count]);
+assert.ok(progress.every(([done, total], i) => total === count && (i === 0 || done > progress[i - 1][0])));
+for (const row of result.table) {
+  const i = row.index;
+  assert.equal(result.matchups[i][i], 0);
+  const played = result.matchups[i].reduce((total, wins, j) => total + wins + result.matchups[j][i], 0);
+  assert.equal(played, count * RANKED_GAMES);
+  for (const key of ["points", "OPS", "ERA", "DRS", "RS", "RA"]) assert.ok(Number.isFinite(row[key]), key);
+  assert.ok(row.ERA > 0 && row.ERA <= row.RA / RANKED_GAMES);
+}
+assert.ok(Math.abs(result.table.reduce((sum, row) => sum + row.RS - row.RA, 0)) < 1e-8);
+const a = result.table.find(row => row.id === first.id), b = result.table.find(row => row.id === mirror.id);
+const w = result.table.at(-1);
+assert.equal(w.id, weak.id);
+assert.ok(a.points > w.points && a.OPS > w.OPS && a.ERA < w.ERA && a.DRS > w.DRS);
+const aBeatsB = result.matchups[a.index][b.index] / (result.matchups[a.index][b.index] + result.matchups[b.index][a.index]);
+assert.ok(Math.abs(aBeatsB - 0.5) < 0.02);
+const markup = rankedView({ cards: entrants, ready: true, result: { ...result, date: "2026-12-06T09:00:00Z" }, rosterKey: result.rosterKey });
+for (const label of ["排位分", "得分", "失分", "OPS", "ERA", "DRS"]) assert.ok(markup.includes('scope="col">' + label + '</th>'));
+assert.match(rankedPair(result, a.id, b.id), /交手勝率/);
+console.log("Ranked schedule, neutral mirrored matchups, 162 games per season, independent results and ranking stats verified.");
+console.table(result.table.map(({ name, points, RS, RA, OPS, ERA, DRS }) => ({ name, points, RS, RA, OPS, ERA, DRS })));

@@ -183,6 +183,11 @@ td.number, th.number { text-align: right; }
 .scoreboard progress { margin-top: .85rem; }
 .score-note { margin-top: .85rem; font-weight: 800; }
 .season-controls { margin: .85rem 0; }
+.ranked-progress progress { width: 100%; }
+.ranked-progress .meta { margin-top: .3rem; }
+.ranked-pickers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ranked-pickers label { min-width: 0; }
+.ranked-scroll-tip { display: none; }
 .chart { display: block; width: 100%; height: 230px; }
 .legends { display: flex; flex-wrap: wrap; gap: .8rem; font-size: .89rem; }
 .legends span::before { content: ""; display: inline-block; width: 1.35rem; border-top: 3px solid var(--blue); margin-right: .35rem; vertical-align: middle; }
@@ -248,6 +253,7 @@ dialog::backdrop { background: #102138a8; }
 .roster-choice:has(:checked) { background: var(--blue-soft); border-radius: 6px; }
 .roster-choice input { flex: none; width: 1.1rem; min-height: 0; margin: 0; accent-color: var(--blue); }
 @media (max-width: 760px) {
+  .ranked-scroll-tip { display: block; }
   .game-wrap { width: calc(100% - 22px); }
   .cols { grid-template-columns: minmax(0, 1fr); }
   .hero { min-height: 250px; }

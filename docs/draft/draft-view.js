@@ -99,6 +99,8 @@ export function home({ snapshot, archive, history, seed, ready, refreshing }) {
       + button("換一個種子", "seed", { cls: "btn-small" }) + '</div></form><p class="help">相同名單快照、種子、陣容與選擇可重現賽季。進度儲存在這台裝置。</p>', "pick-panel")
     + '<div class="stack"><div id="saved-rosters">' + panel("繼續遊戲", rosterList(groups, drafts)) + '</div>'
     + arenaHome(cards, drafts.length > 0, results, ready && !refreshing)
+    + panel("排位賽", '<p class="meta">讓所有已存陣容一鍵模擬 1,000 或 2,000 個球季。</p><div class="buttons">'
+      + button("進入排位賽", "open-ranked") + '</div>')
     + panel("開局資料", snapshot
       ? '<div class="source-box">MLB 40 人名單 · ' + html(snapshot.rosterDate) + '<br>30 隊 · ' + snapshot.teams.reduce((n, team) => n + team.players.length, 0)
         + ' 位球員<br>能力資料使用 ' + Object.keys(archive.models).join("、") + ' 年例行賽</div>'

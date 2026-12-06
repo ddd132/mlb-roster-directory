@@ -42,6 +42,18 @@ export const loadPool = key => read("pools", key);
 export const loadAnalysis = (id, number) => read("analyses", [id, number]);
 export const listRosters = () => read("rosters");
 export const listArenaResults = () => read("arenaResults");
+const RANKED_RESULT = "ranked-result";
+export const loadRankedResult = () => read("analyses", RANKED_RESULT);
+
+export async function saveRankedResult(result) {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("analyses", "readwrite");
+    tx.objectStore("analyses").put(result, RANKED_RESULT);
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error ?? new Error("無法保存排位賽結果"));
+  });
+}
 
 export async function storeRoster(card, pool) {
   const db = await open();

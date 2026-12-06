@@ -40,7 +40,7 @@ function fillClub(official, affiliates, pool) {
   return ids;
 }
 
-function clubConfig(roster, pool, requested, calendar, site, board, claims) {
+export function prepareClubLineup(roster, pool, requested, calendar, site, board, claims) {
   const config = leagueLineup(roster.map(id => pool.players[id]), requested ?? undefined);
   const manualHands = Object.keys(config.platoon ?? {});
   const plan = { ...config, manualHands, platoon: { right: config.lineup, left: config.lineup, ...config.platoon } };
@@ -107,7 +107,7 @@ export function createLeague(save, pool) {
   const claims = { ...save.callups };
   for (const club of Object.values(teams)) {
     const requested = club.id === EXPANSION_TEAM ? save.configs[0] : club.id === ARENA_RIVAL ? arenaRivalConfig(rival.config) : null;
-    const ready = clubConfig(club.ids, gamePool, requested, playerSchedule[0], club, board, claims);
+    const ready = prepareClubLineup(club.ids, gamePool, requested, playerSchedule[0], club, board, claims);
     Object.assign(club, ready, { reserves: club.ids.filter(id => !ready.opening.includes(id)), callups: teamCallups(claims, club.id) });
     records[club.id] = { ...blankClub(), opening: ready.opening, active: ready.opening };
   }
