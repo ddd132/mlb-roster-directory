@@ -35,7 +35,8 @@ export function activeTabs(save, current) {
     analysis: "球季分析", players: "球員數據" };
   const tabs = save.phase === "draft" ? ["draft"] : save.phase === "lineup" ? ["draft", "lineup", "forecast"]
     : save.expansion ? ["season", "lineup", "forecast", "draft"] : Object.keys(labels);
-  return '<nav aria-label="遊戲進度"><ul class="views">' + tabs.map(view => '<li><button type="button" data-action="view" data-view="' + view + '"'
+  const available = tabs.filter(view => view !== "draft" || save.phase === "draft" || save.rounds.length);
+  return '<nav aria-label="遊戲進度"><ul class="views">' + available.map(view => '<li><button type="button" data-action="view" data-view="' + view + '"'
     + (view === current ? ' aria-current="page"' : "") + ">" + labels[view] + "</button></li>").join("") + "</ul></nav>";
 }
 

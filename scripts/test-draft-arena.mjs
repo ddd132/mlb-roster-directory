@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { arenaPlayerId, arenaResult, arenaStandings, availableRosters, exportRosterCard, importRosterCard, rosterCard } from "../docs/draft/arena.js";
+import { arenaPlayerId, arenaResult, arenaSave, arenaStandings, availableRosters, exportRosterCard, importRosterCard,
+  isDraftedRoster, rosterCard } from "../docs/draft/arena.js";
 import { draftRound, newSave, pickRound, replaySeason } from "../docs/draft/draft.js";
 import { advanceLeague, createLeague, startLeague } from "../docs/draft/expansion.js";
 import { withFielding } from "../docs/draft/fielding.js";
@@ -42,7 +43,10 @@ const replay = replaySeason(priorSave, pool);
 assert.deepEqual(availableRosters([replay], []).map(card => [card.id, card.ids]), [[replay.id, oldCard.ids]]);
 assert.deepEqual(availableRosters([newSave(pool, "選秀中", "EMPTY", 2026)], []), []);
 
-let save = { ...draft("新挑戰者"), arena: { rival: oldCard } };
+const fresh = newSave(pool, "新挑戰者", "ARENA-TEST", 2026);
+assert.equal(arenaSave(fresh, oldCard).phase, "draft");
+assert.throws(() => arenaSave(fresh, oldCard, restored), /兩支不同的陣容/);
+let save = arenaSave(draft("新挑戰者"), oldCard);
 const plan = createLeague(save, pool);
 assert.equal(Object.keys(plan.teams).length, 32);
 assert.equal(plan.days.length, 162);
@@ -119,4 +123,29 @@ assert.equal(result.headToHead.length, 12);
 assert.equal(result.champion, save.league.post.champion);
 assert.ok(Math.abs(ladder.reduce((n, row) => n + row.rating, 0) - (result.champion <= ARENA_RIVAL ? 3020 : 3000)) < 1e-8);
 assert.equal(availableRosters([priorSave, save], [oldCard]).length, 2);
-console.log("Arena verified: old/new roster cards, isolated players and injuries, 162 games per side, 312 regular reports, postseason and Elo.");
+
+const challengerCard = rosterCard(save);
+let rematch = arenaSave(fresh, challengerCard, oldCard);
+assert.equal(rematch.phase, "lineup");
+assert.equal(rematch.cardId, oldCard.id);
+assert.equal(rematch.name, oldCard.name);
+assert.deepEqual(rematch.rounds, []);
+assert.deepEqual(rematch.rosters[0], oldCard.ids);
+assert.deepEqual(rematch.configs[0], oldCard.config);
+assert.notEqual(rematch.configs[0], oldCard.config);
+assert.equal(isDraftedRoster(rematch), false);
+assert.equal(replaySeason(rematch, pool).cardId, oldCard.id);
+assert.equal(availableRosters([priorSave, save, rematch], [oldCard, challengerCard]).length, 2);
+const rematchPlan = createLeague(rematch, pool);
+rematch = startLeague(rematch, rematchPlan);
+while (rematch.phase !== "complete") rematch = advanceLeague(rematch, rematchPlan).save;
+assert.equal(rematch.played.length, 162);
+assert.equal(rematch.league.rival.played.length, 162);
+const rematchResult = arenaResult(rematch);
+assert.deepEqual(rematchResult.cards, [...result.cards].reverse());
+const rematchLadder = arenaStandings([result, rematchResult]);
+assert.equal(rematchLadder.length, 2);
+assert.ok(rematchLadder.every(row => row.seasons === 2 && row.wins + row.losses === 24));
+assert.equal(rematchLadder.reduce((n, row) => n + row.titles, 0),
+  [result, rematchResult].filter(row => row.champion <= ARENA_RIVAL).length);
+console.log("Arena verified: new draft and saved-roster starts, independent players, 162 games per club, playoffs, and cumulative Elo after swapping seats.");

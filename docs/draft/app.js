@@ -1,7 +1,7 @@
 import { fetchLiveRoster, fetchSnapshot, readLastRoster, rememberRoster } from "../mlb.js";
 import { loadArchive } from "../history-data.js";
 import { advanceSeason } from "./box-score.js";
-import { availableRosters, importRosterCard, rosterCard } from "./arena.js";
+import { arenaSave, availableRosters, importRosterCard, rosterCard } from "./arena.js";
 import { arenaCardView } from "./arena-view.js";
 import { automaticLineup, draftRound, leagueLineup, makeSchedule, makeSeed, matchText, newSave, pickRound, replaySeason, validateLineup } from "./draft.js";
 import { availableList, depthTable, draftView, home, lineupView, roundReceipt, saveDescription } from "./draft-view.js";
@@ -49,7 +49,7 @@ function announce(value, kind = "info") {
 }
 
 function resetDraft() {
-  page.round = draftRound(save, pool);
+  page.round = save.phase === "draft" ? draftRound(save, pool) : null;
   page.selected = new Set();
   page.search = "";
   page.position = "";
@@ -77,6 +77,7 @@ function render() {
   if (page.view === "home") {
     content.innerHTML = home({ snapshot, archive, saves, cards, arenaResults, seed: page.seed,
       ready: Boolean(snapshot && archive), refreshing: page.refreshing });
+    updateArenaOptions(document.getElementById("new-arena"));
     return;
   }
   const views = {
@@ -337,42 +338,53 @@ async function prepareSave(selected, data) {
   if (leaguePlan) page.forecast = await loadAnalysis(save.id, forecastKey());
 }
 
+async function loadArenaChoice(value) {
+  const [source, id] = String(value ?? "").split(":");
+  if (source === "save") return rosterCard(await loadSave(id));
+  if (source === "card") return cards.find(card => card.id === id);
+  return null;
+}
+
+async function arenaPool(source, gameId, entrants, models) {
+  const missing = new Set(entrants.flatMap(card => card.ids.filter(id => !source.players[id])));
+  if (!missing.size) return source;
+  const previous = await Promise.all([...new Set(entrants.map(card => card.poolKey))].map(loadPool));
+  const players = { ...source.players };
+  for (const id of missing) {
+    const saved = previous.find(data => data?.players[id]);
+    if (!saved) throw new Error("找不到所選陣容的球員資料 #" + id + "，請確認來源存檔。");
+    players[id] = saved.players[id];
+  }
+  const combined = { ...source, key: source.key + "|arena|" + gameId, players, ratingVersion: null, fieldingVersion: null };
+  return withFielding(withRatings(combined, models), models.fielding, models);
+}
+
 async function startNew(form) {
   if (!snapshot || !archive) throw new Error("MLB 名單仍在讀取中");
   const input = new FormData(form);
-  const nickname = String(input.get("name") ?? "").trim();
   const arena = form.id === "new-arena";
-  let rival = null;
-  if (arena) {
-    const selection = String(input.get("rival") ?? "");
-    if (selection.startsWith("save:")) rival = rosterCard(await loadSave(selection.slice("save:".length)));
-    if (selection.startsWith("card:")) rival = cards.find(card => card.id === selection.slice("card:".length));
-    if (!rival) throw new Error("請選擇一份已選滿 40 人的存檔作為第 31 隊。");
-  }
+  const useSaved = arena && input.get("arenaMode") === "saved";
+  const [rival, challenger] = arena ? await Promise.all([
+    loadArenaChoice(input.get("rival")), useSaved ? loadArenaChoice(input.get("challenger")) : null,
+  ]) : [];
+  if (arena && !rival) throw new Error("請選擇一份已選滿 40 人的存檔作為第 31 隊。");
+  if (useSaved && !challenger) throw new Error("請選擇一份已選滿 40 人的存檔作為第 32 隊。");
+  const nickname = challenger?.name ?? String(input.get("name") ?? "").trim();
   const seed = arena ? makeSeed() : String(input.get("seed") ?? "").trim();
   if (!nickname || !seed) throw new Error("請輸入球隊名稱與亂數種子");
   const year = Number(input.get("year")) === 2025 ? 2025 : 2026;
   announce("正在向 MLB API 核對 30 隊最新名單…");
-  const [live] = await Promise.all([checkRoster(), loadForecastData()]);
+  const [live, models] = await Promise.all([checkRoster(), loadForecastData()]);
   let gamePool = await ratedPool(snapshot);
+  const initial = newSave(gamePool, nickname, seed, year);
+  const game = rival ? arenaSave(initial, rival, challenger) : initial;
+  const entrants = [rival, challenger].filter(Boolean);
   if (rival) {
-    const missing = rival.ids.filter(id => !gamePool.players[id]);
-    if (missing.length) {
-      const oldPool = await loadPool(rival.poolKey);
-      if (missing.some(id => !oldPool?.players[id])) throw new Error("找不到第 31 隊的球員資料，請選擇另一份存檔。");
-      gamePool = { ...gamePool, key: gamePool.key + "|arena|" + rival.id,
-        players: { ...gamePool.players, ...Object.fromEntries(missing.map(id => [id, oldPool.players[id]])) } };
-      const models = await loadForecastData();
-      gamePool = withFielding(withRatings({ ...gamePool, ratingVersion: null, fieldingVersion: null }, models), models.fielding, models);
-    }
-  }
-  const game = newSave(gamePool, nickname, seed, year);
-  if (rival) {
-    game.expansion = leagueOptions({ ownership: "parallel" });
-    game.arena = { rival };
+    gamePool = await arenaPool(gamePool, game.id, entrants, models);
+    game.poolKey = gamePool.key;
   } else if (input.get("mode") === "league") game.expansion = leagueOptions(Object.fromEntries(input));
-  await prepareSave(await writeSave(game, { pool: gamePool, cards: rival ? [rival] : [] }), gamePool);
-  moveTo("draft");
+  await prepareSave(await writeSave(game, { pool: gamePool, cards: entrants }), gamePool);
+  moveTo(game.phase);
   if (!live) announce("目前無法向 MLB 核對完整名單，使用 " + gamePool.rosterDate + " 的最近完整快照。");
 }
 
@@ -394,7 +406,8 @@ async function resume(id, requested = "") {
   }
   const views = save.phase === "draft" ? ["draft"] : save.phase === "lineup" ? ["lineup", "draft", "forecast"]
     : ["season", "draft", "lineup", "analysis", "players", "forecast"];
-  const preferred = requested.slice(1);
+  const requestedView = requested.slice(1);
+  const preferred = requestedView === "draft" && save.phase !== "draft" && !save.rounds.length ? "" : requestedView;
   if (preferred === "forecast" && views.includes(preferred)) return openForecast();
   if (preferred === "leaders" && leaguePlan && save.league) {
     page.leagueSection = "leaders";
@@ -446,7 +459,7 @@ async function confirmPicks(number) {
   if (save.phase === "lineup") await prepareLeague();
   moveTo(save.phase === "lineup" ? "lineup" : "draft");
   showModal("第 " + number + " 輪選秀完成", (card && save.arena
-    ? '<p class="status-note">第 32 隊已加入陣容庫。下次可從舊存檔選它擔任第 31 隊。</p>' : "") + roundReceipt(save, pool));
+    ? '<p class="status-note">第 32 隊已加入陣容庫。下次可直接選這支隊伍參加擂台。</p>' : "") + roundReceipt(save, pool));
 }
 
 function swap(list, left, right) {
@@ -479,7 +492,7 @@ async function beginSeason() {
   if (save.expansion) {
     if (!leaguePlan) await prepareLeague();
     const next = startLeague(save, leaguePlan);
-    save = await writeSave(next, { cards: save.replayOf ? [] : [rosterCard(next)] });
+    save = await writeSave(next, { cards: save.replayOf || save.cardId ? [] : [rosterCard(next)] });
     moveTo("season");
     await simulateLeague("week");
     return;
@@ -674,6 +687,21 @@ function updateOpeningOptions() {
   document.getElementById("league-division-option").hidden = document.getElementById("league-schedule-mode").value !== "division";
 }
 
+function updateArenaOptions(form) {
+  const { arenaMode, rival, challenger, name } = form.elements;
+  const useSaved = arenaMode.value === "saved";
+  name.closest("label").hidden = useSaved;
+  name.disabled = useSaved;
+  challenger.closest("label").hidden = !useSaved;
+  challenger.disabled = !useSaved;
+  const selectedId = rival.selectedOptions[0]?.dataset.roster;
+  for (const option of challenger.options) option.disabled = Boolean(selectedId && selectedId === option.dataset.roster);
+  if (challenger.selectedOptions[0]?.disabled) challenger.value = "";
+  const submit = form.querySelector('button[type="submit"]');
+  submit.textContent = useSaved ? "帶入兩隊陣容" : "開始第 32 隊選秀";
+  submit.disabled = form.dataset.ready !== "true" || !rival.value || (useSaved && !challenger.value);
+}
+
 function method() {
   const year = activeYear();
   const documentSource = '<div class="source-box">' + (pool ? "鎖定名單 " + html(pool.rosterDate) + " · " : "")
@@ -722,7 +750,9 @@ async function addArenaCard(form) {
   await storeRoster({ ...card, poolKey: importedPool.key }, importedPool);
   await refreshLocalSaves();
   render();
-  document.getElementById("arena-rival").value = "card:" + card.id;
+  const select = document.getElementById("arena-rival");
+  select.value = "card:" + card.id;
+  updateArenaOptions(select.form);
   announce("已匯入「" + card.name + "」，可以選它擔任第 31 隊。");
 }
 
@@ -772,6 +802,7 @@ const actions = {
   "arena-from-save": el => {
     const select = document.getElementById("arena-rival");
     select.value = "save:" + el.dataset.id;
+    updateArenaOptions(select.form);
     select.form.scrollIntoView({ block: "center" });
     select.focus({ preventScroll: true });
   },
@@ -943,6 +974,7 @@ document.addEventListener("input", ({ target }) => {
 document.addEventListener("change", ({ target }) => {
   const value = target.value;
   if (["game-mode", "league-schedule-mode"].includes(target.id)) updateOpeningOptions();
+  if (target.form?.id === "new-arena") updateArenaOptions(target.form);
   if (target.id === "league-lineup-hand") {
     page.hand = value;
     render();

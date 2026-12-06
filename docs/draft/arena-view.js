@@ -1,26 +1,34 @@
-import { arenaStandings, exportRosterCard, hasCompleteRoster } from "./arena.js";
+import { arenaStandings, exportRosterCard, isDraftedRoster } from "./arena.js";
 import { ARENA_RIVAL, EXPANSION_TEAM } from "./league-schedule.js";
 import { gameId } from "./league-progress.js";
 import { button, decimal, html, labelFor, panel, pct, shortDate, table } from "./view.js";
 
 export function arenaHome(cards, saves, results, ready) {
-  const complete = saves.filter(hasCompleteRoster);
+  const complete = saves.filter(isDraftedRoster);
   const savedIds = new Set(complete.map(save => save.cardId ?? save.id));
   const archived = cards.filter(card => !savedIds.has(card.id));
-  const option = (roster, source, status = "") => '<option value="' + source + ':' + html(roster.id) + '">'
+  const option = (roster, source, status = "") => '<option value="' + source + ':' + html(roster.id)
+    + '" data-roster="' + html(roster.cardId ?? roster.id) + '">'
     + html(roster.name) + ' · ' + roster.year + status + ' · #' + html(roster.id.slice(0, 6)) + '</option>';
   const choices = (complete.length ? '<optgroup label="現有存檔">'
     + complete.map(save => option(save, "save", save.replayOf ? ' · 重跑' : '')).join("") + '</optgroup>' : '')
     + (archived.length ? '<optgroup label="陣容庫">' + archived.map(card => option(card, "card")).join("") + '</optgroup>' : '');
   const empty = saves.length ? '在「繼續遊戲」接著選秀，選滿 40 人後即可在這裡匯入。'
     : '請用原本玩遊戲的瀏覽器開啟此頁，即可讀取該瀏覽器的存檔。';
-  const start = '<form id="new-arena" class="stack">'
-    + '<label for="arena-rival">從現有存檔匯入第 31 隊<select id="arena-rival" name="rival" required'
+  const canUseTwo = savedIds.size + archived.length >= 2;
+  const start = '<form id="new-arena" class="stack" data-ready="' + ready + '">'
+    + '<fieldset class="arena-modes"><legend>對戰方式</legend><div class="arena-mode-options">'
+    + '<label><input type="radio" name="arenaMode" value="draft" checked>舊隊迎戰新選秀隊</label>'
+    + '<label><input type="radio" name="arenaMode" value="saved"' + (canUseTwo ? '' : ' disabled')
+    + '>兩支已選隊伍對戰' + (canUseTwo ? '' : '（需兩份陣容）') + '</label></div></fieldset>'
+    + '<label>從現有存檔匯入第 31 隊<select id="arena-rival" name="rival" required'
     + (choices ? '' : ' disabled') + '><option value="">' + (choices ? '選擇已選滿 40 人的隊伍' : '目前沒有可匯入的 40 人陣容')
     + '</option>' + choices + '</select></label>'
     + (choices ? '' : '<p class="help">' + empty + '</p>')
     + '<label>第 32 隊名稱<input name="name" value="我的挑戰者" maxlength="24" required autocomplete="off"></label>'
-    + '<div class="buttons"><button type="submit" class="btn btn-primary"' + (choices && ready ? '' : ' disabled') + '>開始第 32 隊選秀</button></div></form>';
+    + '<label hidden>選擇第 32 隊（你的操作隊伍）<select id="arena-challenger" name="challenger" disabled required>'
+    + '<option value="">選擇另一支已選滿 40 人的隊伍</option>' + choices + '</select></label>'
+    + '<div class="buttons"><button type="submit" class="btn btn-primary" disabled>開始第 32 隊選秀</button></div></form>';
   const archive = cards.length ? '<details class="subpanel"><summary>陣容庫 · ' + cards.length + ' 隊</summary><ul class="list">'
     + cards.map(card => '<li class="record-line"><span><strong>' + html(card.name) + '</strong> · ' + card.year + ' · 40 人</span>'
       + button("查看陣容", "arena-card", { cls: "btn-small", data: 'data-id="' + html(card.id) + '"' }) + '</li>').join("") + '</ul></details>' : "";
@@ -35,7 +43,7 @@ export function arenaHome(cards, saves, results, ready) {
   const importCard = '<details class="subpanel"><summary>從其他裝置匯入陣容卡</summary><form id="import-arena-card" class="stack">'
     + '<label>貼上陣容卡<textarea name="card" rows="4" required spellcheck="false"></textarea></label>'
     + '<button type="submit" class="btn btn-small"' + (ready ? "" : ' disabled') + '>匯入到陣容庫</button></form></details>';
-  return panel("32 隊擂台", '<p class="meta">舊存檔迎戰新選秀隊伍 · 平行宇宙 · 交手 12 場</p>' + start + archive + importCard + board, "pick-panel");
+  return panel("32 隊擂台", '<p class="meta">平行宇宙 · 162 場例行賽 · 自建隊交手 12 場</p>' + start + archive + importCard + board, "pick-panel");
 }
 
 export function arenaCardView(card, pool) {

@@ -1,13 +1,18 @@
-import { ARENA_RIVAL, EXPANSION_TEAM } from "./league-schedule.js";
+import { ARENA_RIVAL, EXPANSION_TEAM, leagueOptions } from "./league-schedule.js";
 import { postseasonGames } from "./league-playoffs.js";
 import { validateLineup } from "./draft.js";
 
-export function hasCompleteRoster(save) {
-  return save?.rosters?.[0]?.length === 40 && Boolean(save.configs?.[0]);
+export function isDraftedRoster(save) {
+  return Boolean(rosterConfig(save) && (!save.arena || save.rounds.length));
+}
+
+function rosterConfig(save) {
+  return save?.rosters?.[0]?.length === 40 ? save.configs?.[0] : null;
 }
 
 export function rosterCard(save) {
-  if (!hasCompleteRoster(save)) return null;
+  const config = rosterConfig(save);
+  if (!config) return null;
   const opening = save.league?.openingReport;
   const ids = [...save.rosters[0]];
   return {
@@ -16,10 +21,18 @@ export function rosterCard(save) {
     year: save.year,
     poolKey: save.poolKey,
     createdAt: save.createdAt,
-    config: structuredClone(save.configs[0]),
+    config: structuredClone(config),
     ids,
     ...(opening ? { opening: [...opening.opening], reserves: ids.filter(id => !opening.opening.includes(id)) } : {}),
   };
+}
+
+export function arenaSave(save, rival, challenger) {
+  if (rival.id === challenger?.id) throw new Error("請選擇兩支不同的陣容加入擂台。");
+  const game = { ...save, expansion: leagueOptions({ ownership: "parallel" }), arena: { rival } };
+  if (!challenger) return game;
+  return { ...game, name: challenger.name, cardId: challenger.id, phase: "lineup",
+    rosters: [[...challenger.ids], []], configs: [structuredClone(challenger.config)] };
 }
 
 export function availableRosters(saves, archived) {

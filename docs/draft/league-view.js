@@ -80,7 +80,8 @@ export function leagueOpening(save, pool, plan, hand) {
     clubName(plan, club.id), save.expansion.ownership === "expansion" ? names(pool, club.gone) : "原隊保留",
     names(pool, club.promoted) || "—", names(pool, club.outsideLimit) || "—"]);
   const converted = opening.openingPitch.filter(id => !opening.starting.includes(id) && pool.players[id]?.draftRating?.pitcher.conversion > 0);
-  const controls = save.phase === "lineup" ? button(save.arena ? "儲存第 32 隊並開打" : "確認陣容，開始聯賽", "start-season", { cls: "btn-primary" })
+  const startLabel = save.arena ? save.rounds.length ? "儲存第 32 隊並開打" : "開始 32 隊擂台球季" : "確認陣容，開始聯賽";
+  const controls = save.phase === "lineup" ? button(startLabel, "start-season", { cls: "btn-primary" })
     : button("回到聯賽", "view", { data: 'data-view="season"', cls: "btn-primary" });
   const platoon = opening.platoon.right.map((slot, i) => [i + 1, positionName(slot.position), labelFor(pool, slot.id),
     positionName(opening.platoon.left[i].position), labelFor(pool, opening.platoon.left[i].id)]);

@@ -99,6 +99,13 @@ select { appearance: none; padding-right: 1.85rem; background:
   linear-gradient(45deg, transparent 50%, #375473 50%) right .79rem center / 5px 5px no-repeat,
   linear-gradient(135deg, #375473 50%, transparent 50%) right .48rem center / 5px 5px no-repeat, white; }
 .form-controls { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .65rem; margin-top: .9rem; }
+.arena-modes { border: 0; margin: 0; padding: 0; min-width: 0; }
+.arena-modes legend { margin-bottom: .3rem; padding: 0; font-size: .92rem; font-weight: 650; }
+.arena-mode-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.arena-mode-options label { display: flex; align-items: center; gap: .45rem; min-height: 44px; padding: .55rem; border: 1px solid var(--line); border-radius: 8px; }
+.arena-mode-options label:has(:checked) { background: var(--blue-soft); border-color: var(--blue); }
+.arena-mode-options label:has(:disabled) { color: var(--muted); }
+.arena-mode-options input { flex: none; width: 1rem; min-height: 0; margin: 0; padding: 0; accent-color: var(--blue); }
 .source-box { background: #f2f6fa; border: 1px solid #e1e7ef; padding: .8rem; border-radius: 9px; font-size: .88rem; color: #3a506c; }
 .save-list, .list, .tokens, .score-events, .pitches, .views { list-style: none; margin: 0; padding: 0; }
 .save-list { display: grid; gap: .55rem; }

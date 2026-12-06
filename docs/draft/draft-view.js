@@ -1,6 +1,6 @@
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { arenaHome } from "./arena-view.js";
-import { hasCompleteRoster } from "./arena.js";
+import { isDraftedRoster } from "./arena.js";
 import { canField } from "./fielding.js";
 import { canStart } from "./pitching-roles.js";
 import { matchesPlayer, roleLabel } from "./draft.js";
@@ -17,7 +17,8 @@ export function saveDescription(save) {
   const time = taipeiTime(save.updatedAt);
   const progress = save.phase === "draft" ? save.rounds.length + " / 30 輪"
     : save.phase === "season" ? save.played.length + " / 162 場" : "";
-  return [save.replayOf ? "新版重跑" : "", save.arena ? "32 隊擂台" : save.expansion ? "擴編聯賽" : "雙隊對戰", phaseNames[save.phase], progress,
+  const mode = save.arena ? "32 隊擂台 · 對 " + save.arena.rival.name : save.expansion ? "擴編聯賽" : "雙隊對戰";
+  return [save.replayOf ? "新版重跑" : "", mode, phaseNames[save.phase], progress,
     "更新 " + time.date + " " + time.clock].filter(Boolean).join(" · ");
 }
 
@@ -26,7 +27,7 @@ function savedGameRow(save) {
   return '<li>' + button('<span><strong>' + html(save.name) + '</strong><br><small class="meta">' + html(saveDescription(save))
     + '</small></span><span class="save-continue">繼續</span>', "continue", { data: id, cls: "save-open" })
     + button("刪除", "delete-save", { data: id + ' aria-label="刪除 ' + html(save.name) + ' 存檔"', cls: "save-delete" })
-    + (hasCompleteRoster(save) ? button("用作第 31 隊", "arena-from-save", { data: id, cls: "btn-small save-arena" }) : "")
+    + (isDraftedRoster(save) ? button("用作第 31 隊", "arena-from-save", { data: id, cls: "btn-small save-arena" }) : "")
     + '</li>';
 }
 
