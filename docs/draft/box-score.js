@@ -138,7 +138,7 @@ export function boxScore(game) {
     if (event.outcome === "E") { errorOuts++; unearned.add(event.batter); }
     if (event.outcome === "AUTO") unearned.add(event.runner);
     if (event.outcome === "PR" && unearned.has(event.from)) unearned.add(event.to);
-    if (event.position && ["PH", "PR", "DEF"].includes(event.outcome)) defense[event.team][event.position] = event.to;
+    if (event.position && ["PH", "PR", "DEF", "MOVE"].includes(event.outcome)) defense[event.team][event.position] = event.to;
     const outs = event.after.outs - event.before.outs;
     if (outs > 0) {
       for (const [pos, id] of Object.entries(defense[1 - event.side])) fieldLine(box[id], pos).O += outs;

@@ -5,7 +5,7 @@ import { callupSelector, isLegacyReserve } from "../docs/draft/callups.js";
 import { simulateGame } from "../docs/draft/game.js";
 import { blankStats } from "../docs/draft/box-score.js";
 import { draftRound, eligibleLineup, newSave, pickRound, replaySeason } from "../docs/draft/draft.js";
-import { canField, fieldingPlay, fieldingSkill, fieldingZone, positionFit, withFielding } from "../docs/draft/fielding.js";
+import { canField, fieldingPlay, fieldingSkill, fieldingValue, fieldingZone, positionFit, withFielding } from "../docs/draft/fielding.js";
 import { playerWar, warEnvironment, warText } from "../docs/draft/war.js";
 import { advanceLeague, createLeague, standings, startLeague } from "../docs/draft/expansion.js";
 import { runLeagueForecast } from "../docs/draft/league-forecast.js";
@@ -15,7 +15,7 @@ import { playoffSeeds, postseasonGames } from "../docs/draft/league-playoffs.js"
 import { clubPlayerStats, clubReportStats, leagueBatchComplete, leagueBatchGoal, leagueWeeks } from "../docs/draft/league-progress.js";
 import { leaguePlayerRanks, leagueStatKeys, leaderMinimum, prepareLeagueStats } from "../docs/draft/league-stats.js";
 import { leagueDashboard, leagueReport } from "../docs/draft/league-view.js";
-import { injuryReplacement, leagueStarter } from "../docs/draft/lineup.js";
+import { fieldTeam, injuryReplacement, leagueStarter } from "../docs/draft/lineup.js";
 import { makePool } from "../docs/draft/model.js";
 import { canStart, pitcherUsageProfile, pitchingRoom, reliefOutLimit, starterWorkload } from "../docs/draft/pitching-roles.js";
 import { withRatings } from "../docs/draft/rating.js";
@@ -59,8 +59,9 @@ for (const position of ["2B", "3B", "SS"]) {
 const firstBaseman = players.find(player => player.position === "1B" && player.fieldPositions.length === 1);
 assert.equal(positionFit(firstBaseman, "1B"), "recorded");
 assert.ok(!canField(firstBaseman, "SS"));
-const backup = { bench: [witt.id], active: new Set([witt.id]), used: new Set(), injured: new Set() };
-assert.equal(injuryReplacement(backup, pool, { position: "1B" }, {}, { day: 0 }), witt);
+const vacantFirst = { position: "1B", id: hicks.id };
+const backup = { lineup: [vacantFirst], bench: [witt.id], active: new Set([witt.id]), used: new Set(), injured: new Set() };
+assert.equal(injuryReplacement(backup, pool, vacantFirst, {}, { day: 0 }).player, witt);
 const legacyWitt = { ...witt, fielding: { SS: witt.fielding.SS } };
 const legacyPool = { ...pool, players: { ...pool.players, [witt.id]: legacyWitt }, fieldingVersion: fieldingArchive.capturedAt + "|2" };
 const refreshedWitt = withFielding(legacyPool, fieldingArchive, archive).players[witt.id];
@@ -69,6 +70,54 @@ const corner = players.find(player => player.fieldPositions.length === 1 && play
 assert.ok(canField(corner, "CF") && fieldingSkill(corner, "CF").range < fieldingSkill(corner, "RF").range);
 assert.ok(!canField(corner, "1B"));
 assert.ok(["DH", "2B", "1B"].every(pos => !canField(pool.players[671922], pos)));
+
+// An elite second baseman can also be the best shortstop, yet the whole defense may be better if he stays at second.
+const positions = ["SS", "2B", "CF", "LF", "RF", "3B", "1B", "C", "DH"];
+const plannedDefense = positions.map((position, index) => ({ id: 8000000 + index, position }));
+const fielder = (id, position, ranges) => ({ ...witt, id, position, fieldPositions: Object.keys(ranges),
+  fielding: Object.fromEntries(Object.entries(ranges).map(([pos, range]) => [pos, { range, errorRate: 0.02,
+    neutralError: 0.02, arm: 0, dp: 0, framing: 0, throwing: 0, blocking: 0 }])) });
+const [short, second, center, left] = plannedDefense.map(row => row.id);
+const swing = fielder(second, "2B", { SS: 0.060, "2B": 0.065 });
+const shortReserve = fielder(8000010, "SS", { SS: 0.034, "2B": -0.038 });
+const secondReserve = fielder(8000011, "2B", { "2B": 0.066 });
+const centerCover = fielder(left, "LF", { LF: 0.03, CF: 0.06 });
+const cornerReserve = fielder(8000012, "LF", { LF: 0.05 });
+const catchOrFirst = fielder(8000013, "C", { C: 0, "1B": 0.08 });
+const firstProspect = fielder(8000014, "1B", { "1B": 0.02 });
+const defensePool = { ...pool, players: { ...pool.players, ...Object.fromEntries([
+  ...plannedDefense.map(({ id, position }) => fielder(id, position, { [position]: 0.06 })),
+  swing, shortReserve, secondReserve, centerCover, cornerReserve, catchOrFirst, firstProspect,
+].map(player => [player.id, player])) } };
+const opening = plannedDefense.map(row => row.id);
+const starter = players.find(canStart).id;
+const scheduled = { day: 1, number: 1, date: "2026-04-01", clubs: [{ opening, games: 0 }] };
+const damaged = { [short]: { until: 8 }, [center]: { until: 10 } };
+const teamLineup = (bench, usage, game = scheduled) => fieldTeam([...opening, starter, ...bench],
+  { lineup: plannedDefense, rotation: [starter], bench, manualHands: ["right"] }, defensePool, usage, game,
+  0, { starter, expected: starter, rotation: [starter] }, "R").lineup;
+const defenseOf = lineup => Object.fromEntries(lineup.map(row => [row.position, row.id]));
+const firstBench = [shortReserve.id, cornerReserve.id];
+assert.ok(fieldingValue(swing, "SS") > fieldingValue(shortReserve, "SS"));
+const bestWithShallowBench = teamLineup(firstBench, damaged);
+assert.deepEqual(defenseOf(bestWithShallowBench), { ...defenseOf(plannedDefense), SS: shortReserve.id, CF: left, LF: cornerReserve.id });
+const fullBench = [...firstBench, secondReserve.id];
+const bestWithDepth = teamLineup(fullBench, damaged);
+assert.deepEqual(defenseOf(bestWithDepth), { ...defenseOf(bestWithShallowBench), SS: second, "2B": secondReserve.id });
+assert.deepEqual(bestWithDepth[1], { id: second, position: "SS" });
+assert.deepEqual(teamLineup(fullBench, {}), plannedDefense);
+assert.deepEqual(teamLineup(fullBench, damaged, { ...scheduled, clubs: undefined }), bestWithDepth);
+const [startingFirst, startingCatcher] = ["1B", "C"].map(position => plannedDefense.find(row => row.position === position).id);
+const withProspect = teamLineup([catchOrFirst.id], { [startingFirst]: { until: 9 }, [startingCatcher]: { until: 9 } },
+  { ...scheduled, callUp: (side, role, eligible) => role === "1B" && eligible(firstProspect) ? firstProspect : null });
+assert.deepEqual(defenseOf(withProspect), { ...defenseOf(plannedDefense), C: catchOrFirst.id, "1B": firstProspect.id });
+const activeTeam = { lineup: plannedDefense, bench: fullBench, active: new Set([...opening, ...fullBench]),
+  used: new Set(opening), injured: new Set(), pitcher: starter };
+const duringGame = injuryReplacement(activeTeam, defensePool, plannedDefense[0], {}, scheduled);
+assert.equal(duringGame.player.id, secondReserve.id);
+assert.deepEqual(defenseOf(duringGame.lineup), { ...defenseOf(plannedDefense), SS: second, "2B": secondReserve.id });
+assert.deepEqual(activeTeam.lineup, plannedDefense);
+
 const [judge, smith, ohtani] = [592450, 671922, 660271];
 const playerReports = { [judge]: blankStats(), [smith]: blankStats(), [ohtani]: blankStats() };
 Object.assign(playerReports[judge].bat, { G: 29, PA: 125, AB: 110, H: 34, "2B": 6, HR: 10, BB: 15 });

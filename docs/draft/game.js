@@ -14,7 +14,7 @@ export const OUTCOMES = {
   SF: "高飛犧牲打", SH: "犧牲觸擊", BUNT: "觸擊出局",
   SB: "盜壘成功", CS: "盜壘失敗", PK: "牽制出局", WP: "暴投", PB: "捕逸", BK: "投手犯規",
   AUTO: "延長局二壘跑者", PITCH: "換投", PH: "代打", PR: "代跑", DEF: "守備替換",
-  INJ: "傷退", RAIN: "雨延", LINEUP: "開賽陣容調整", PARTIAL: "打席途中達用球上限",
+  INJ: "傷退", RAIN: "雨延", LINEUP: "開賽陣容調整", MOVE: "換守位", PARTIAL: "打席途中達用球上限",
 };
 const ids = bases => bases.map(runner => runner?.id ?? null);
 const onBase = bases => bases.filter(Boolean).length;
@@ -164,6 +164,22 @@ function swapHitter(context, team, slot, player, outcome, reason, base = null) {
   append(context, { type: "change", outcome, before, team: team.side, from: old, to: player.id, reason, position: slot.position });
 }
 
+function replaceInjuredHitter(context, team, slot, { lineup, player }, outcome, base = null) {
+  const positionById = new Map(lineup.map(row => [row.id, row.position]));
+  const reason = "傷退遞補，依全隊預估 DRS 調整守位";
+  slot.position = positionById.get(player.id);
+  swapHitter(context, team, slot, player, outcome, reason, base);
+  for (const entry of team.lineup) {
+    const position = positionById.get(entry.id);
+    if (position === entry.position) continue;
+    const fromPosition = entry.position;
+    entry.position = position;
+    team.fielded.push({ id: entry.id, position });
+    append(context, { type: "change", outcome: "MOVE", before: view(context.state), team: team.side,
+      to: entry.id, fromPosition, position, reason });
+  }
+}
+
 function tactics(context, batting, pitching) {
   const { state, pool, random } = context;
   const margin = state.score[batting.side] - state.score[pitching.side];
@@ -214,11 +230,11 @@ function checkInjury(context, batting, pitching) {
     const choice = chooseReliever(pitching, pool, context.usage[pitching.side], context.schedule,
       { inning: state.inning, lead: state.score[pitching.side] - state.score[batting.side], outs: state.outs }, true);
     const slot = pitching.lineup.find(slot => slot.id === current.id);
-    const replacement = slot && choice ? injuryReplacement(pitching, pool, slot, context.usage[pitching.side], context.schedule) : null;
-    if (choice && (!slot || replacement && replacement.id !== choice.id)) {
+    const replacement = slot && choice ? injuryReplacement(pitching, pool, slot, context.usage[pitching.side], context.schedule, choice.id) : null;
+    if (choice && (!slot || replacement)) {
       injury(context, pitching, pool.players[current.id], 2 + Math.floor(random() * 11), "手臂不適");
       switchPitcher(context, pitching, choice, "先前投手傷退");
-      if (slot) swapHitter(context, pitching, slot, replacement, "DEF", "二刀流球員傷退，替換其打序");
+      if (replacement) replaceInjuredHitter(context, pitching, slot, replacement, "DEF");
     }
   }
   const battingSlot = batting.lineup[batting.order % 9];
@@ -228,8 +244,7 @@ function checkInjury(context, batting, pitching) {
     if (replacement) {
       const base = state.bases.findIndex(runner => runner?.id === player.id);
       injury(context, batting, player, 1 + Math.floor(random() * 9), "跑動時拉傷");
-      swapHitter(context, batting, battingSlot, replacement, base >= 0 ? "PR" : "PH",
-        "原球員傷退", base >= 0 ? base : null);
+      replaceInjuredHitter(context, batting, battingSlot, replacement, base >= 0 ? "PR" : "PH", base >= 0 ? base : null);
     }
   }
 }

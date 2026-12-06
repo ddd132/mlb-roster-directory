@@ -10,7 +10,7 @@ import { leagueStatKeys, prepareLeagueStats } from "./league-stats.js";
 import { calibrateLeaguePlayer } from "./league-talent.js";
 import { canStart, starterWorkload } from "./pitching-roles.js";
 
-export const LEAGUE_VERSION = "1.5.0";
+export const LEAGUE_VERSION = "1.6.0";
 const BASEBALL_SEASON = 162;
 const blankRecord = () => ({ w: 0, l: 0, r: 0, ra: 0, recent: [], streak: 0 });
 const blankClub = () => ({ regular: blankRecord(), post: blankRecord(), usage: {}, pitching: {}, bat: {}, awardPitch: {}, field: {},
@@ -168,9 +168,9 @@ function runMatch(save, plan, league, match, clock) {
     : tracked === ARENA_RIVAL ? league.rival.played.length + league.rival.postGames.length + 1 : clock.day + 1;
   const info = { number, ...clock, home: ids.indexOf(match.home), opponent: tracked == null ? undefined : ids[1],
     series: match.series, seriesGame: match.game, park: plan.teams[match.home].park, postseason: post, round: match.round,
-    clubs: teams.map((team, side) => ({ name: team.name, games: records[side].games,
+    clubs: teams.map((team, side) => ({ name: team.name, games: records[side].games, lastDay: records[side].lastDay,
       startingOuts: records[side].startingOuts, bullpenOuts: records[side].bullpenOuts,
-      opening: records[side].opening, roster: team.ids })) };
+      opening: records[side].opening, roster: team.ids, platoon: team.config.platoon })) };
   const request = { seed: (save.simulationSeed ?? save.seed) + "|league|" + match.home + "|" + match.away + "|" + clock.day, year: save.year,
     rosters: teams.map(team => team.ids), configs: teams.map(team => team.gameConfig), usage: records.map(record => record.usage),
     clubIds: ids, callups: league.callups, callupBoard: plan.callupBoard };

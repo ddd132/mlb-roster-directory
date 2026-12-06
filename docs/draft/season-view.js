@@ -304,7 +304,9 @@ export function inningSelect(game, half) {
 }
 
 export function eventName(event, pool) {
-  if (event.type === "change") return OUTCOMES[event.outcome] + " · " + labelFor(pool, event.from) + " 換成 " + labelFor(pool, event.to);
+  if (event.outcome === "MOVE") return labelFor(pool, event.to) + " · " + positionName(event.fromPosition) + " → " + positionName(event.position);
+  if (event.type === "change") return OUTCOMES[event.outcome] + (event.position ? " · " + positionName(event.position) : "")
+    + " · " + labelFor(pool, event.from) + " 換成 " + labelFor(pool, event.to);
   if (event.type === "weather") return "雨延 " + event.minutes + " 分鐘";
   if (event.type === "injury") return labelFor(pool, event.player) + " 傷退";
   const actor = event.batter ?? event.runner;
