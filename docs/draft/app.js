@@ -342,8 +342,13 @@ async function startNew(form) {
   const input = new FormData(form);
   const nickname = String(input.get("name") ?? "").trim();
   const arena = form.id === "new-arena";
-  const rival = arena ? cards.find(card => card.id === input.get("rival")) : null;
-  if (arena && !rival) throw new Error("請選擇第 31 隊的舊存檔");
+  let rival = null;
+  if (arena) {
+    const selection = String(input.get("rival") ?? "");
+    if (selection.startsWith("save:")) rival = rosterCard(await loadSave(selection.slice("save:".length)));
+    if (selection.startsWith("card:")) rival = cards.find(card => card.id === selection.slice("card:".length));
+    if (!rival) throw new Error("請選擇一份已選滿 40 人的存檔作為第 31 隊。");
+  }
   const seed = arena ? makeSeed() : String(input.get("seed") ?? "").trim();
   if (!nickname || !seed) throw new Error("請輸入球隊名稱與亂數種子");
   const year = Number(input.get("year")) === 2025 ? 2025 : 2026;
@@ -717,7 +722,7 @@ async function addArenaCard(form) {
   await storeRoster({ ...card, poolKey: importedPool.key }, importedPool);
   await refreshLocalSaves();
   render();
-  document.querySelector('#new-arena select[name="rival"]').value = card.id;
+  document.getElementById("arena-rival").value = "card:" + card.id;
   announce("已匯入「" + card.name + "」，可以選它擔任第 31 隊。");
 }
 
@@ -764,6 +769,12 @@ const actions = {
   "delete-save": el => askDeleteSave(el.dataset.id),
   "confirm-delete-save": el => removeSave(el.dataset.id),
   home: async () => { if (!page.running) await refreshLocalSaves(); moveTo("home"); },
+  "arena-from-save": el => {
+    const select = document.getElementById("arena-rival");
+    select.value = "save:" + el.dataset.id;
+    select.form.scrollIntoView({ block: "center" });
+    select.focus({ preventScroll: true });
+  },
   "arena-card": async el => {
     const card = cards.find(row => row.id === el.dataset.id);
     const source = card && await loadPool(card.poolKey);

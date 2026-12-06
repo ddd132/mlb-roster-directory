@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { arenaPlayerId, arenaResult, arenaStandings, availableRosters, exportRosterCard, importRosterCard, rosterCard } from "../docs/draft/arena.js";
-import { draftRound, newSave, pickRound } from "../docs/draft/draft.js";
+import { draftRound, newSave, pickRound, replaySeason } from "../docs/draft/draft.js";
 import { advanceLeague, createLeague, startLeague } from "../docs/draft/expansion.js";
 import { withFielding } from "../docs/draft/fielding.js";
 import { runLeagueForecast } from "../docs/draft/league-forecast.js";
@@ -38,6 +38,9 @@ assert.deepEqual(restored.config.lineup, oldCard.config.lineup);
 assert.equal(restored.id, oldCard.id);
 assert.throws(() => importRosterCard(exportRosterCard({ ...oldCard, ids: Array(40).fill(oldCard.ids[0]) }), pool));
 assert.equal(availableRosters([priorSave], [oldCard]).length, 1);
+const replay = replaySeason(priorSave, pool);
+assert.deepEqual(availableRosters([replay], []).map(card => [card.id, card.ids]), [[replay.id, oldCard.ids]]);
+assert.deepEqual(availableRosters([newSave(pool, "選秀中", "EMPTY", 2026)], []), []);
 
 let save = { ...draft("新挑戰者"), arena: { rival: oldCard } };
 const plan = createLeague(save, pool);

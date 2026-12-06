@@ -2,8 +2,12 @@ import { ARENA_RIVAL, EXPANSION_TEAM } from "./league-schedule.js";
 import { postseasonGames } from "./league-playoffs.js";
 import { validateLineup } from "./draft.js";
 
+export function hasCompleteRoster(save) {
+  return save?.rosters?.[0]?.length === 40 && Boolean(save.configs?.[0]);
+}
+
 export function rosterCard(save) {
-  if (save?.rosters?.[0]?.length !== 40 || !save.configs?.[0]) return null;
+  if (!hasCompleteRoster(save)) return null;
   const opening = save.league?.openingReport;
   const ids = [...save.rosters[0]];
   return {
@@ -22,7 +26,7 @@ export function availableRosters(saves, archived) {
   const cards = new Map(archived.map(card => [card.id, card]));
   for (const save of saves) {
     const card = rosterCard(save);
-    if (card && !save.replayOf && !cards.has(card.id)) cards.set(card.id, card);
+    if (card && !cards.has(card.id)) cards.set(card.id, card);
   }
   return [...cards.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
 }

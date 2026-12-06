@@ -1,16 +1,26 @@
-import { arenaStandings, exportRosterCard } from "./arena.js";
+import { arenaStandings, exportRosterCard, hasCompleteRoster } from "./arena.js";
 import { ARENA_RIVAL, EXPANSION_TEAM } from "./league-schedule.js";
 import { gameId } from "./league-progress.js";
 import { button, decimal, html, labelFor, panel, pct, shortDate, table } from "./view.js";
 
-export function arenaHome(cards, results, ready) {
-  const choices = cards.map(card => '<option value="' + html(card.id) + '">' + html(card.name) + ' · '
-    + card.year + ' · #' + html(card.id.slice(0, 6)) + '</option>').join("");
-  const start = cards.length ? '<form id="new-arena" class="stack">'
-    + '<label>第 31 隊的舊存檔<select name="rival" required><option value="">選擇已建好的陣容</option>' + choices + '</select></label>'
+export function arenaHome(cards, saves, results, ready) {
+  const complete = saves.filter(hasCompleteRoster);
+  const savedIds = new Set(complete.map(save => save.cardId ?? save.id));
+  const archived = cards.filter(card => !savedIds.has(card.id));
+  const option = (roster, source, status = "") => '<option value="' + source + ':' + html(roster.id) + '">'
+    + html(roster.name) + ' · ' + roster.year + status + ' · #' + html(roster.id.slice(0, 6)) + '</option>';
+  const choices = (complete.length ? '<optgroup label="現有存檔">'
+    + complete.map(save => option(save, "save", save.replayOf ? ' · 重跑' : '')).join("") + '</optgroup>' : '')
+    + (archived.length ? '<optgroup label="陣容庫">' + archived.map(card => option(card, "card")).join("") + '</optgroup>' : '');
+  const empty = saves.length ? '在「繼續遊戲」接著選秀，選滿 40 人後即可在這裡匯入。'
+    : '請用原本玩遊戲的瀏覽器開啟此頁，即可讀取該瀏覽器的存檔。';
+  const start = '<form id="new-arena" class="stack">'
+    + '<label for="arena-rival">從現有存檔匯入第 31 隊<select id="arena-rival" name="rival" required'
+    + (choices ? '' : ' disabled') + '><option value="">' + (choices ? '選擇已選滿 40 人的隊伍' : '目前沒有可匯入的 40 人陣容')
+    + '</option>' + choices + '</select></label>'
+    + (choices ? '' : '<p class="help">' + empty + '</p>')
     + '<label>第 32 隊名稱<input name="name" value="我的挑戰者" maxlength="24" required autocomplete="off"></label>'
-    + '<div class="buttons"><button type="submit" class="btn btn-primary"' + (ready ? "" : ' disabled') + '>開始第 32 隊選秀</button></div></form>'
-    : '<p class="help">完成一份 40 人選秀後，就能選它擔任第 31 隊。</p>';
+    + '<div class="buttons"><button type="submit" class="btn btn-primary"' + (choices && ready ? '' : ' disabled') + '>開始第 32 隊選秀</button></div></form>';
   const archive = cards.length ? '<details class="subpanel"><summary>陣容庫 · ' + cards.length + ' 隊</summary><ul class="list">'
     + cards.map(card => '<li class="record-line"><span><strong>' + html(card.name) + '</strong> · ' + card.year + ' · 40 人</span>'
       + button("查看陣容", "arena-card", { cls: "btn-small", data: 'data-id="' + html(card.id) + '"' }) + '</li>').join("") + '</ul></details>' : "";
@@ -22,7 +32,7 @@ export function arenaHome(cards, results, ready) {
     ]), "32 隊擂台積分榜")
     : '<p class="meta">完成第一個擂台球季後會產生積分。</p>')
     + '<p class="meta">起始 1500。例行賽交手 K＝8、整季比較 K＝24、季後賽交手 K＝32，冠軍加 20。</p></details>';
-  const importCard = '<details class="subpanel"><summary>匯入陣容卡</summary><form id="import-arena-card" class="stack">'
+  const importCard = '<details class="subpanel"><summary>從其他裝置匯入陣容卡</summary><form id="import-arena-card" class="stack">'
     + '<label>貼上陣容卡<textarea name="card" rows="4" required spellcheck="false"></textarea></label>'
     + '<button type="submit" class="btn btn-small"' + (ready ? "" : ' disabled') + '>匯入到陣容庫</button></form></details>';
   return panel("32 隊擂台", '<p class="meta">舊存檔迎戰新選秀隊伍 · 平行宇宙 · 交手 12 場</p>' + start + archive + importCard + board, "pick-panel");

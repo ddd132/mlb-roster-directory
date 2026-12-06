@@ -107,6 +107,7 @@ select { appearance: none; padding-right: 1.85rem; background:
 .save-continue { flex: none; font-size: .875rem; }
 .save-list .save-delete { color: var(--red); padding-inline: .7rem; }
 .save-list .save-delete:not(:disabled):hover { background: var(--red-soft); border-color: #dbaba7; }
+.save-list .save-arena { grid-column: 1 / -1; justify-self: start; }
 .game-message { background: #e9f2ff; color: #224870; border: 1px solid #bbd5f3; border-radius: 10px; padding: .7rem .9rem; margin-bottom: .75rem; }
 .game-message[data-kind="error"] { background: #fff0ed; border-color: #edbbb3; color: #842d27; }
 .views { display: flex; align-items: center; gap: .25rem; overflow: auto; margin: .8rem 0 1rem; border-bottom: 1px solid var(--line); }

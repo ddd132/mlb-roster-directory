@@ -1,5 +1,6 @@
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { arenaHome } from "./arena-view.js";
+import { hasCompleteRoster } from "./arena.js";
 import { canField } from "./fielding.js";
 import { canStart } from "./pitching-roles.js";
 import { matchesPlayer, roleLabel } from "./draft.js";
@@ -25,6 +26,7 @@ function savedGameRow(save) {
   return '<li>' + button('<span><strong>' + html(save.name) + '</strong><br><small class="meta">' + html(saveDescription(save))
     + '</small></span><span class="save-continue">繼續</span>', "continue", { data: id, cls: "save-open" })
     + button("刪除", "delete-save", { data: id + ' aria-label="刪除 ' + html(save.name) + ' 存檔"', cls: "save-delete" })
+    + (hasCompleteRoster(save) ? button("用作第 31 隊", "arena-from-save", { data: id, cls: "btn-small save-arena" }) : "")
     + '</li>';
 }
 
@@ -46,7 +48,7 @@ export function home({ snapshot, archive, saves, seed, ready, refreshing, cards 
       + '</div><p class="meta">擴編聯賽由你選出 40 人。採擴編抽血時，選中的球員會從原隊移出。</p></details>'
       + '<div class="form-controls"><button class="btn btn-primary" type="submit"' + (!ready || refreshing ? " disabled" : "") + '>新遊戲</button>'
       + button("換一個種子", "seed", { cls: "btn-small" }) + '</div></form><p class="help">相同名單快照、種子、陣容與選擇可重現賽季。進度儲存在這台裝置。</p>', "pick-panel")
-    + '<div class="stack">' + arenaHome(cards, arenaResults, ready && !refreshing) + panel("繼續遊戲", saves.length
+    + '<div class="stack">' + arenaHome(cards, saves, arenaResults, ready && !refreshing) + panel("繼續遊戲", saves.length
       ? '<ul class="save-list">' + saves.map(savedGameRow).join("") + '</ul>'
       : '<p class="help">這台裝置還沒有存檔。</p>')
     + panel("開局資料", snapshot
