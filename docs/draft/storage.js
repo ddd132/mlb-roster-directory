@@ -54,7 +54,7 @@ export async function storeRoster(card, pool) {
   });
 }
 
-export async function deleteSave(id, expectedRevision) {
+export async function deleteSave(id, expectedRevision, rosterId) {
   const db = await open();
   const keys = IDBKeyRange.bound([id], [id, []], false, true);
   return new Promise((resolve, reject) => {
@@ -72,8 +72,14 @@ export async function deleteSave(id, expectedRevision) {
       saves.delete(id);
       tx.objectStore("games").delete(keys);
       tx.objectStore("analyses").delete(keys);
+      const archive = tx.objectStore("rosters");
+      if (save && rosterId && rosterId !== id) {
+        // Keep the identity used by older reruns and arena opponents after removing this session.
+        const entry = archive.get(id);
+        entry.onsuccess = () => archive.put({ ...entry.result, id, rosterId });
+      }
       if (save?.poolKey == null) return;
-      const card = tx.objectStore("rosters").index("poolKey").getKey(save.poolKey);
+      const card = archive.index("poolKey").getKey(save.poolKey);
       card.onsuccess = () => {
         if (card.result != null) return;
         const remaining = saves.openCursor();

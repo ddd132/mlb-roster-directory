@@ -1,37 +1,85 @@
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
-import { arenaHome } from "./arena-view.js";
-import { isDraftedRoster } from "./arena.js";
+import { arenaHome, rosterArenaForm } from "./arena-view.js";
+import { rosterReplaySource } from "./arena.js";
 import { canField } from "./fielding.js";
 import { canStart } from "./pitching-roles.js";
 import { matchesPlayer, roleLabel } from "./draft.js";
 import { taipeiTime } from "../mlb.js";
 import { GM_QUOTAS } from "./gm.js";
-import { DIVISIONS } from "./league-schedule.js";
+import { ARENA_RIVAL, DIVISIONS } from "./league-schedule.js";
 import { fieldTeam, positionWarnings } from "./lineup.js";
 import { button, html, labelFor, names, panel, positionDisplay, positionName, sideName, table } from "./view.js";
 
 const phaseNames = { draft: "選秀中", lineup: "排陣中", season: "球季中", postseason: "季後賽", complete: "已完成球季" };
 const intOption = (value, label, selected) => '<option value="' + value + '"' + (selected ? " selected" : "") + ">" + label + "</option>";
 
-export function saveDescription(save) {
+function saveStatus(save) {
   const time = taipeiTime(save.updatedAt);
   const progress = save.phase === "draft" ? save.rounds.length + " / 30 輪"
     : save.phase === "season" ? save.played.length + " / 162 場" : "";
-  const mode = save.arena ? "32 隊擂台 · 對 " + save.arena.rival.name : save.expansion ? "擴編聯賽" : "雙隊對戰";
-  return [save.replayOf ? "新版重跑" : "", mode, phaseNames[save.phase], progress,
-    "更新 " + time.date + " " + time.clock].filter(Boolean).join(" · ");
+  return [phaseNames[save.phase], progress, "更新 " + time.date + " " + time.clock].filter(Boolean).join(" · ");
 }
 
-function savedGameRow(save) {
+export function saveDescription(save) {
+  const mode = save.arena ? "32 隊擂台 · 對 " + save.arena.rival.name : save.expansion ? "擴編聯賽" : "雙隊對戰";
+  return [save.replayOf ? "重跑" : "", mode, saveStatus(save)].filter(Boolean).join(" · ");
+}
+
+function savedGameRow(save, side = null) {
   const id = 'data-id="' + html(save.id) + '"';
-  return '<li>' + button('<span><strong>' + html(save.name) + '</strong><br><small class="meta">' + html(saveDescription(save))
-    + '</small></span><span class="save-continue">繼續</span>', "continue", { data: id, cls: "save-open" })
-    + button("刪除", "delete-save", { data: id + ' aria-label="刪除 ' + html(save.name) + ' 存檔"', cls: "save-delete" })
-    + (isDraftedRoster(save) ? button("用作第 31 隊", "arena-from-save", { data: id, cls: "btn-small save-arena" }) : "")
+  const title = side == null ? save.name : save.arena ? "對 " + (side === ARENA_RIVAL ? save.name : save.arena.rival.name)
+    : save.expansion ? "31 隊聯賽" : "雙隊對戰";
+  const meetings = side != null && save.arena ? save.played.filter(game => game.opponent === ARENA_RIVAL) : [];
+  const wins = meetings.filter(game => game.winner === side).length;
+  const detail = [save.arena && save.replayOf ? "重跑" : "",
+    meetings.length ? "例行賽交手 " + wins + "–" + (meetings.length - wins) : "", saveStatus(save)].filter(Boolean).join(" · ");
+  const label = save.phase === "complete" ? "查看戰報" : "繼續";
+  return '<li>' + button('<span><strong>' + html(title) + '</strong><br><small class="meta">' + html(detail)
+    + '</small></span><span class="save-continue">' + label + '</span>', "continue", {
+    data: id + (side === ARENA_RIVAL && save.league ? ' data-view="#rival"' : ''), cls: "save-open",
+  }) + button("刪除", "delete-save", { data: id + ' aria-label="刪除 ' + html(title + " · " + detail) + '"', cls: "save-delete" })
     + '</li>';
 }
 
-export function home({ snapshot, archive, saves, seed, ready, refreshing, cards = [], arenaResults = [] }) {
+function rosterList(groups, drafts) {
+  const rosterRows = groups.map(({ card, records }) => {
+    const matches = records.filter(({ save }) => save.arena).length;
+    const reruns = records.filter(({ save }) => save.replayOf).length;
+    const detail = [card.year + " 年", matches ? "對戰 " + matches + " 季" : "", reruns ? "重跑 " + reruns + " 次" : ""];
+    return '<li>' + button('<span><strong>' + html(card.name) + '</strong><br><small class="meta">'
+      + html(detail.filter(Boolean).join(" · ")) + '</small></span><span class="save-continue">開啟</span>', "open-roster",
+    { cls: "save-open roster-open", data: 'data-id="' + html(card.id) + '"' }) + '</li>';
+  });
+  return (groups.length ? '<ul class="save-list" aria-label="已存陣容">' + rosterRows.join("") + '</ul>' : "")
+    + (drafts.length ? '<h3 class="section-heading">未完成選秀</h3><ul class="save-list">'
+      + drafts.map(save => savedGameRow(save)).join("") + '</ul>' : "")
+    + (!groups.length && !drafts.length ? '<p class="help">這台裝置還沒有存檔。</p>' : "");
+}
+
+export function rosterView(group, cards, selected, ready) {
+  const { card, records } = group;
+  const tabs = [
+    ["seasons", "球季紀錄", records.filter(({ save }) => !save.arena && !save.replayOf)],
+    ["matches", "對戰紀錄", records.filter(({ save }) => save.arena)],
+    ["reruns", "重跑紀錄", records.filter(({ save }) => save.replayOf)],
+  ];
+  const [tab, label, items] = tabs.find(([key]) => key === selected) ?? tabs.find(([, , rows]) => rows.length) ?? tabs[0];
+  const nav = '<nav aria-label="陣容紀錄"><ul class="views roster-tabs">' + tabs.map(([key, name, rows]) =>
+    '<li><button type="button" data-action="roster-tab" data-tab="' + key + '"'
+    + (key === tab ? ' aria-current="page"' : '') + '>' + name + ' <span>(' + rows.length + ')</span></button></li>').join("") + '</ul></nav>';
+  const opponents = cards.filter(other => other.id !== card.id);
+  return '<div class="stack"><div class="buttons">' + button("返回繼續遊戲", "home", { cls: "btn-small" })
+    + '</div><section class="panel"><div class="panel-head"><h1 id="roster-title" tabindex="-1">' + html(card.name) + '</h1></div>'
+    + '<div class="buttons">' + button(rosterReplaySource(group) ? "重跑球季" : "開始球季", "roster-replay", { cls: "btn-primary" })
+    + button("查看 40 人名單", "arena-card", { data: 'data-id="' + html(card.id) + '"' }) + '</div>'
+    + rosterArenaForm(card, opponents, ready) + '</section><section class="panel">' + nav
+    + (items.length ? '<ul class="save-list" aria-label="' + label + '">' + items.map(({ save, side }) => savedGameRow(save, side)).join("") + '</ul>'
+      : '<p class="meta">目前沒有' + label + '。</p>') + '</section></div>';
+}
+
+export function home({ snapshot, archive, history, seed, ready, refreshing }) {
+  const { groups, drafts, results } = history;
+  const cards = groups.map(group => group.card);
   return '<section class="hero"><h1>MLB 文字選秀對戰</h1><p>從 30 支 MLB 球團選出 40 人，帶隊進入擴編聯賽。</p>'
     + '<div class="hero-totals"><span><strong>30</strong> 輪選秀</span><span><strong>40</strong> 人名單</span>'
     + '<span><strong>162</strong> 場逐球模擬</span></div></section><div class="cols">'
@@ -49,9 +97,8 @@ export function home({ snapshot, archive, saves, seed, ready, refreshing, cards 
       + '</div><p class="meta">擴編聯賽由你選出 40 人。採擴編抽血時，選中的球員會從原隊移出。</p></details>'
       + '<div class="form-controls"><button class="btn btn-primary" type="submit"' + (!ready || refreshing ? " disabled" : "") + '>新遊戲</button>'
       + button("換一個種子", "seed", { cls: "btn-small" }) + '</div></form><p class="help">相同名單快照、種子、陣容與選擇可重現賽季。進度儲存在這台裝置。</p>', "pick-panel")
-    + '<div class="stack">' + arenaHome(cards, saves, arenaResults, ready && !refreshing) + panel("繼續遊戲", saves.length
-      ? '<ul class="save-list">' + saves.map(savedGameRow).join("") + '</ul>'
-      : '<p class="help">這台裝置還沒有存檔。</p>')
+    + '<div class="stack"><div id="saved-rosters">' + panel("繼續遊戲", rosterList(groups, drafts)) + '</div>'
+    + arenaHome(cards, drafts.length > 0, results, ready && !refreshing)
     + panel("開局資料", snapshot
       ? '<div class="source-box">MLB 40 人名單 · ' + html(snapshot.rosterDate) + '<br>30 隊 · ' + snapshot.teams.reduce((n, team) => n + team.players.length, 0)
         + ' 位球員<br>能力資料使用 ' + Object.keys(archive.models).join("、") + ' 年例行賽</div>'

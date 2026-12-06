@@ -114,12 +114,15 @@ select { appearance: none; padding-right: 1.85rem; background:
 .save-continue { flex: none; font-size: .875rem; }
 .save-list .save-delete { color: var(--red); padding-inline: .7rem; }
 .save-list .save-delete:not(:disabled):hover { background: var(--red-soft); border-color: #dbaba7; }
-.save-list .save-arena { grid-column: 1 / -1; justify-self: start; }
+.save-list .roster-open { grid-column: 1 / -1; }
 .game-message { background: #e9f2ff; color: #224870; border: 1px solid #bbd5f3; border-radius: 10px; padding: .7rem .9rem; margin-bottom: .75rem; }
 .game-message[data-kind="error"] { background: #fff0ed; border-color: #edbbb3; color: #842d27; }
 .views { display: flex; align-items: center; gap: .25rem; overflow: auto; margin: .8rem 0 1rem; border-bottom: 1px solid var(--line); }
 .views button { min-height: 44px; white-space: nowrap; padding: .48rem .86rem; color: #42566e; border: 0; border-bottom: 3px solid transparent; background: transparent; font-weight: 700; }
 .views [aria-current="page"] { border-bottom-color: var(--blue); color: var(--blue); }
+.roster-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 0; }
+.roster-tabs button { width: 100%; padding-inline: .25rem; font-size: clamp(.85rem, 3.9vw, 1rem); white-space: normal; }
+.roster-tabs span { color: var(--muted); font-weight: 600; }
 .draft-banner { display: grid; gap: .75rem; grid-template-columns: 65px minmax(0, 1fr) auto; align-items: center;
   background: var(--navy); color: white; padding: 1.15rem; border-radius: var(--radius); }
 .draft-banner img { background: #f3f7fd; padding: .45rem; border-radius: 12px; }

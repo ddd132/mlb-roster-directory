@@ -2,10 +2,6 @@ import { ARENA_RIVAL, EXPANSION_TEAM, leagueOptions } from "./league-schedule.js
 import { postseasonGames } from "./league-playoffs.js";
 import { validateLineup } from "./draft.js";
 
-export function isDraftedRoster(save) {
-  return Boolean(rosterConfig(save) && (!save.arena || save.rounds.length));
-}
-
 function rosterConfig(save) {
   return save?.rosters?.[0]?.length === 40 ? save.configs?.[0] : null;
 }
@@ -35,13 +31,60 @@ export function arenaSave(save, rival, challenger) {
     rosters: [[...challenger.ids], []], configs: [structuredClone(challenger.config)] };
 }
 
-export function availableRosters(saves, archived) {
-  const cards = new Map(archived.map(card => [card.id, card]));
-  for (const save of saves) {
-    const card = rosterCard(save);
-    if (card && !cards.has(card.id)) cards.set(card.id, card);
+export function rosterHistory(saves, archived, results = []) {
+  const parents = new Map();
+  for (const card of archived) {
+    if (card.rosterId) parents.set(card.id, card.rosterId);
   }
-  return [...cards.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+  for (const save of saves) {
+    const parent = save.cardId ?? save.replayOf;
+    if (parent && parent !== save.id) parents.set(save.id, parent);
+  }
+  // Older reruns only recorded the save they were started from.
+  const idFor = start => {
+    const visited = new Set();
+    let id = start;
+    while (parents.has(id) && !visited.has(id)) {
+      visited.add(id);
+      id = parents.get(id);
+    }
+    return id;
+  };
+  const byId = new Map();
+  function add(card, prefer = false) {
+    const id = idFor(card.id);
+    if (!byId.has(id)) byId.set(id, { card: { ...card, id }, records: [] });
+    else if (prefer) byId.get(id).card = { ...card, id };
+    return byId.get(id);
+  }
+  for (const card of archived) {
+    if (card.ids) add(card, idFor(card.id) === card.id);
+  }
+  const drafts = [];
+  for (const save of [...saves].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))) {
+    const card = rosterCard(save);
+    if (!card) {
+      drafts.push(save);
+      continue;
+    }
+    const owner = add(card, idFor(save.id) === save.id);
+    owner.records.push({ save, side: EXPANSION_TEAM });
+    if (save.arena) {
+      const rival = add(save.arena.rival);
+      if (rival !== owner) rival.records.push({ save, side: ARENA_RIVAL });
+    }
+  }
+  const groups = [...byId.values()].sort((a, b) => {
+    const latest = ({ records, card }) => records[0]?.save.updatedAt ?? card.createdAt;
+    return latest(b).localeCompare(latest(a)) || a.card.id.localeCompare(b.card.id);
+  });
+  const standings = results.map(row => ({ ...row, cards: row.cards.map(idFor) }))
+    .filter(row => row.cards[0] !== row.cards[1]);
+  return { groups, drafts, results: standings, idFor };
+}
+
+export function rosterReplaySource(group) {
+  return group.records.find(({ save, side }) => side === EXPANSION_TEAM && save.phase === "complete")?.save;
 }
 
 export function exportRosterCard(card) {

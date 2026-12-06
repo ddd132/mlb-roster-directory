@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { arenaPlayerId, arenaResult, arenaSave, arenaStandings, availableRosters, exportRosterCard, importRosterCard,
-  isDraftedRoster, rosterCard } from "../docs/draft/arena.js";
+import { arenaPlayerId, arenaResult, arenaSave, arenaStandings, exportRosterCard, importRosterCard,
+  rosterCard, rosterHistory, rosterReplaySource } from "../docs/draft/arena.js";
 import { draftRound, newSave, pickRound, replaySeason } from "../docs/draft/draft.js";
 import { advanceLeague, createLeague, startLeague } from "../docs/draft/expansion.js";
 import { withFielding } from "../docs/draft/fielding.js";
@@ -38,10 +38,21 @@ assert.deepEqual(restored.ids, oldCard.ids);
 assert.deepEqual(restored.config.lineup, oldCard.config.lineup);
 assert.equal(restored.id, oldCard.id);
 assert.throws(() => importRosterCard(exportRosterCard({ ...oldCard, ids: Array(40).fill(oldCard.ids[0]) }), pool));
-assert.equal(availableRosters([priorSave], [oldCard]).length, 1);
 const replay = replaySeason(priorSave, pool);
-assert.deepEqual(availableRosters([replay], []).map(card => [card.id, card.ids]), [[replay.id, oldCard.ids]]);
-assert.deepEqual(availableRosters([newSave(pool, "選秀中", "EMPTY", 2026)], []), []);
+assert.equal(replay.cardId, priorSave.id);
+const legacyReplay = { ...replay, cardId: undefined };
+const legacyReplay2 = { ...replaySeason(legacyReplay, pool), cardId: undefined };
+const unfinished = newSave(pool, "選秀中", "EMPTY", 2026);
+const sameName = { ...priorSave, id: crypto.randomUUID() };
+const legacy = rosterHistory([legacyReplay2, legacyReplay, priorSave, sameName, unfinished], [oldCard, rosterCard(legacyReplay)]);
+assert.equal(legacy.groups.length, 2);
+assert.deepEqual(legacy.drafts, [unfinished]);
+assert.equal(legacy.idFor(legacyReplay2.id), priorSave.id);
+assert.deepEqual(new Set(legacy.groups.find(group => group.card.id === priorSave.id).records.map(row => row.save.id)),
+  new Set([priorSave.id, legacyReplay.id, legacyReplay2.id]));
+const alias = { id: legacyReplay.id, rosterId: priorSave.id };
+assert.equal(rosterHistory([legacyReplay2], [oldCard, alias]).groups[0].card.id, priorSave.id);
+assert.equal(rosterHistory([legacyReplay], []).groups[0].card.id, priorSave.id);
 
 const fresh = newSave(pool, "新挑戰者", "ARENA-TEST", 2026);
 assert.equal(arenaSave(fresh, oldCard).phase, "draft");
@@ -122,8 +133,6 @@ assert.equal(ladder.length, 2);
 assert.equal(result.headToHead.length, 12);
 assert.equal(result.champion, save.league.post.champion);
 assert.ok(Math.abs(ladder.reduce((n, row) => n + row.rating, 0) - (result.champion <= ARENA_RIVAL ? 3020 : 3000)) < 1e-8);
-assert.equal(availableRosters([priorSave, save], [oldCard]).length, 2);
-
 const challengerCard = rosterCard(save);
 let rematch = arenaSave(fresh, challengerCard, oldCard);
 assert.equal(rematch.phase, "lineup");
@@ -133,9 +142,25 @@ assert.deepEqual(rematch.rounds, []);
 assert.deepEqual(rematch.rosters[0], oldCard.ids);
 assert.deepEqual(rematch.configs[0], oldCard.config);
 assert.notEqual(rematch.configs[0], oldCard.config);
-assert.equal(isDraftedRoster(rematch), false);
 assert.equal(replaySeason(rematch, pool).cardId, oldCard.id);
-assert.equal(availableRosters([priorSave, save, rematch], [oldCard, challengerCard]).length, 2);
+const arenaRerun = replaySeason(save, pool);
+const savedMatches = rosterHistory([priorSave, save, rematch, arenaRerun], [oldCard, challengerCard]);
+assert.equal(savedMatches.groups.length, 2);
+for (const group of savedMatches.groups) {
+  assert.equal(group.records.find(record => record.save.id === save.id).save, save);
+  assert.ok(group.records.some(record => record.save.id === rematch.id));
+  assert.ok(group.records.some(record => record.save.id === arenaRerun.id));
+}
+const host = savedMatches.groups.find(group => group.card.id === challengerCard.id);
+const visitor = savedMatches.groups.find(group => group.card.id === oldCard.id);
+assert.equal(host.records.find(record => record.save.id === save.id).side, EXPANSION_TEAM);
+assert.equal(visitor.records.find(record => record.save.id === save.id).side, ARENA_RIVAL);
+assert.equal(rosterReplaySource(host), save);
+assert.equal(rosterReplaySource(visitor), undefined);
+const olderFixture = { ...save, arena: { rival: rosterCard(legacyReplay) } };
+const olderHistory = rosterHistory([olderFixture, legacyReplay, priorSave], [oldCard, challengerCard], [arenaResult(olderFixture)]);
+assert.deepEqual(olderHistory.results[0].cards, [challengerCard.id, priorSave.id]);
+assert.ok(olderHistory.groups.find(group => group.card.id === oldCard.id).records.some(record => record.save === olderFixture));
 const rematchPlan = createLeague(rematch, pool);
 rematch = startLeague(rematch, rematchPlan);
 while (rematch.phase !== "complete") rematch = advanceLeague(rematch, rematchPlan).save;

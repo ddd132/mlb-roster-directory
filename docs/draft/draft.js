@@ -159,11 +159,11 @@ export function newSave(pool, name, seed, year, aiName = "電腦隊") {
   };
 }
 
-export function replaySeason(original, pool) {
+export function replaySeason(original, pool, cardId = original.cardId ?? original.replayOf ?? original.id) {
   return { ...newSave(pool, original.name, original.seed, original.year, original.aiName),
     order: original.order, rounds: original.rounds, rosters: original.rosters, configs: original.configs,
-    expansion: original.expansion, phase: "lineup", replayOf: original.id, simulationSeed: makeSeed(),
-    ...(original.arena ? { arena: original.arena, cardId: original.cardId ?? original.id } : {}) };
+    expansion: original.expansion, phase: "lineup", cardId, replayOf: original.id, simulationSeed: makeSeed(),
+    ...(original.arena ? { arena: original.arena } : {}) };
 }
 
 export function battingValue(player) {
