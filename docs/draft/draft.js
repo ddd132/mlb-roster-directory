@@ -183,14 +183,26 @@ export function rosterCanBat(roster, id, position) {
   return !roster || roster.hitters.includes(id) || position === "DH" && roster.pitchers.includes(id);
 }
 
+export function manualDesignatedHitter(config, hand) {
+  const id = config.platoon?.[hand]?.find(slot => slot.position === "DH")?.id ?? null;
+  // Older saves copied the default DH when any slot or batting order was edited.
+  const defaultId = config.lineup.find(slot => slot.position === "DH")?.id;
+  return (config.manualDH?.[hand] ?? (id !== defaultId)) ? id : null;
+}
+
 export function leagueLineup(players, requested = automaticLineup(players)) {
   const { openingRoster } = requested;
-  const normalize = order => eligibleLineup(players, order, (player, position) => canField(player, position)
+  const normalize = (order, dh) => eligibleLineup(players, order, (player, position) => canField(player, position)
+    && (position !== "DH" || dh === undefined || player.id === dh)
     && (rosterCanBat(openingRoster, player.id, position) || order.some(row => row.id === player.id)));
   const lineup = normalize(requested.lineup);
-  const platoon = requested.platoon && Object.fromEntries(Object.entries(requested.platoon)
-    .map(([hand, order]) => [hand, normalize(order)]));
-  const config = { ...requested, lineup, ...(platoon ? { platoon } : {}) };
+  const manualDH = {};
+  const platoon = requested.platoon && Object.fromEntries(Object.entries(requested.platoon).map(([hand, order]) => {
+    const rows = normalize(order, manualDesignatedHitter(requested, hand));
+    manualDH[hand] = rows.some(slot => slot.position === "DH" && slot.id != null);
+    return [hand, rows];
+  }));
+  const config = { ...requested, lineup, ...(platoon ? { platoon, manualDH } : {}) };
   if (config.pitcherCallups == null && players.some(player => player.id === config.priority && player.roles.includes("pitching"))) {
     config.pitcherCallups = [config.priority];
     delete config.priority;
@@ -210,7 +222,8 @@ export function positionValue(player, position) {
   return battingValue(player) * 0.55 + fieldingValue(player, position) * 1.3;
 }
 
-export function eligibleLineup(players, preferred = lineupPriority.map(position => ({ position })), eligible = canField) {
+export function eligibleLineup(players, preferred = lineupPriority.map(position => ({ position })), eligible = canField,
+  designatedHitter = battingValue) {
   const byId = new Map(players.map(player => [player.id, player]));
   const occupied = new Set();
   const lineup = preferred.map(({ position, id }) => {
@@ -222,8 +235,9 @@ export function eligibleLineup(players, preferred = lineupPriority.map(position 
   if (!vacancies.length) return lineup;
   const options = Object.fromEntries(lineup.map(({ position }) => [position,
     players.filter(player => eligible(player, position))
-      .sort((a, b) => Number(occupied.has(a.id)) - Number(occupied.has(b.id))
-        || positionValue(b, position) - positionValue(a, position) || a.id - b.id)]));
+      .sort((a, b) => (position === "DH" ? designatedHitter(b) - designatedHitter(a)
+        : Number(occupied.has(a.id)) - Number(occupied.has(b.id))
+          || positionValue(b, position) - positionValue(a, position)) || a.id - b.id)]));
   const locations = new Map(lineup.filter(slot => slot.id != null).map(slot => [slot.id, slot]));
   const fill = (slot, tried) => {
     for (const { id } of options[slot.position]) {
@@ -237,8 +251,19 @@ export function eligibleLineup(players, preferred = lineupPriority.map(position 
     }
     return false;
   };
-  vacancies.sort((a, b) => options[a.position].length - options[b.position].length);
-  for (const slot of vacancies) fill(slot, new Set());
+  vacancies.sort((a, b) => Number(a.position === "DH") - Number(b.position === "DH")
+    || options[a.position].length - options[b.position].length);
+  for (const slot of vacancies) {
+    // Fill DH after the field is set, using an unassigned hitter when possible.
+    if (slot.position === "DH") {
+      const unused = options.DH.find(player => !locations.has(player.id));
+      if (unused) {
+        slot.id = unused.id;
+        continue;
+      }
+    }
+    fill(slot, new Set());
+  }
   return lineup;
 }
 

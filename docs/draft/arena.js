@@ -120,6 +120,10 @@ export function importRosterCard(text, pool) {
       const lineup = order(raw.platoon[hand]);
       validateLineup({ ...config, lineup }, card.ids, pool);
       config.platoon[hand] = lineup;
+      if (typeof raw.manualDH?.[hand] === "boolean") {
+        config.manualDH ??= {};
+        config.manualDH[hand] = raw.manualDH[hand];
+      }
     }
   }
   if (card.ids.includes(raw.priority)) config.priority = raw.priority;

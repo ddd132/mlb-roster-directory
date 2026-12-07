@@ -5,7 +5,7 @@ import { callupSelector, isLegacyReserve } from "../docs/draft/callups.js";
 import { simulateGame } from "../docs/draft/game.js";
 import { arenaPlayerId, arenaRivalConfig, exportRosterCard, importRosterCard, rosterCard } from "../docs/draft/arena.js";
 import { blankStats } from "../docs/draft/box-score.js";
-import { draftRound, eligibleLineup, newSave, pickRound, replaySeason, validateLineup } from "../docs/draft/draft.js";
+import { draftRound, eligibleLineup, leagueLineup, newSave, pickRound, replaySeason, validateLineup } from "../docs/draft/draft.js";
 import { canField, fieldingPlay, fieldingSkill, fieldingValue, fieldingZone, positionFit, withFielding } from "../docs/draft/fielding.js";
 import { playerWar, warEnvironment, warText } from "../docs/draft/war.js";
 import { advanceLeague, createLeague, standings, startLeague } from "../docs/draft/expansion.js";
@@ -143,6 +143,47 @@ const duringGame = injuryReplacement(activeTeam, defensePool, plannedDefense[0],
 assert.equal(duringGame.player.id, secondReserve.id);
 assert.deepEqual(defenseOf(duringGame.lineup), { ...defenseOf(plannedDefense), SS: second, "2B": secondReserve.id });
 assert.deepEqual(activeTeam.lineup, plannedDefense);
+
+const [olson, winn] = [621566, 691026].map(id => pool.players[id]);
+const withPlatoonBat = (player, right, left) => ({ ...player, draftRating: {
+  ...player.draftRating, hitter: { ...player.draftRating.hitter, right, left },
+} });
+const leftyMatchup = withPlatoonBat(fielder(8000016, "DH", {}), 60, 150);
+const extraShortstop = withPlatoonBat(fielder(8000017, "SS", { SS: 0.056 }), 70, 70);
+const dhPool = { ...defensePool, players: { ...defensePool.players, [leftyMatchup.id]: leftyMatchup,
+  [extraShortstop.id]: extraShortstop } };
+const dhPlan = plannedDefense.map(slot => slot.position === "DH" ? { ...slot, id: winn.id } : slot);
+const dhBench = [leftyMatchup.id, extraShortstop.id, olson.id];
+const dhIds = [...dhPlan.map(slot => slot.id), ...dhBench, starter];
+const dhGame = { ...scheduled, clubs: [{ ...scheduled.clubs[0], opening: dhPlan.map(slot => slot.id) }] };
+const dhStart = { starter, expected: starter, rotation: [starter] };
+const dhConfig = { lineup: dhPlan, rotation: [starter], bench: dhBench,
+  platoon: { right: dhPlan, left: dhPlan } };
+const playDh = (config, usage = {}, opposingHand = "R", game = dhGame) => {
+  const plan = leagueLineup(dhIds.map(id => dhPool.players[id]), config);
+  return fieldTeam(dhIds, { ...plan, manualHands: Object.keys(plan.platoon ?? {}) }, dhPool, usage, game, 0, dhStart, opposingHand);
+};
+const dhId = lineup => lineup.find(slot => slot.position === "DH").id;
+const startingDh = playDh(dhConfig);
+assert.equal(dhId(startingDh.lineup), olson.id, "Changing the batting order in a legacy save does not lock its default DH");
+assert.deepEqual(defenseOf(startingDh.lineup), { ...defenseOf(dhPlan), DH: olson.id });
+assert.equal(dhId(playDh({ ...dhConfig, platoon: undefined }).lineup), olson.id);
+assert.equal(dhId(playDh(dhConfig, {}, "L").lineup), leftyMatchup.id);
+assert.equal(dhId(playDh(dhConfig, { [olson.id]: { until: 10 } }).lineup), winn.id);
+const injuredShort = { [short]: { until: 10 } };
+const afterInjury = playDh(dhConfig, injuredShort);
+assert.deepEqual(defenseOf(afterInjury.lineup), { ...defenseOf(dhPlan), SS: extraShortstop.id, DH: olson.id });
+assert.equal(dhId(playDh(dhConfig, injuredShort, "R", { ...dhGame, clubs: undefined }).lineup), olson.id);
+const fixedDh = { ...dhConfig, manualDH: { right: true } };
+assert.equal(dhId(playDh(fixedDh).lineup), winn.id);
+assert.equal(dhId(playDh(fixedDh, { [winn.id]: { until: 10 } }).lineup), olson.id);
+const dhInGame = { ...startingDh, lineup: dhPlan, bench: dhBench,
+  used: new Set([starter, ...dhPlan.map(slot => slot.id)]) };
+for (const [opposingHand, expected] of [["R", olson], ["L", leftyMatchup]]) {
+  const replacement = injuryReplacement(dhInGame, dhPool, dhPlan.at(-1), {}, dhGame, { opposingHand });
+  assert.equal(replacement.player, expected);
+  assert.deepEqual(defenseOf(replacement.lineup), { ...defenseOf(dhPlan), DH: expected.id });
+}
 
 const [judge, smith, ohtani] = [592450, 671922, 660271];
 const playerReports = { [judge]: blankStats(), [smith]: blankStats(), [ohtani]: blankStats() };
@@ -338,6 +379,9 @@ assert.deepEqual(replaySeason(customSeason, pool).configs[0].openingRoster, cust
 const imported = importRosterCard(exportRosterCard(rosterCard(customSeason)), pool);
 assert.deepEqual(imported.config.openingRoster, customRoster);
 assert.deepEqual(imported.config.pitcherCallups, [firstCall, addedArm]);
+const explicitDhCard = { ...imported, config: { ...imported.config, platoon: { right: imported.config.lineup },
+  manualDH: { right: true } } };
+assert.deepEqual(importRosterCard(exportRosterCard(explicitDhCard), pool).config.manualDH, { right: true });
 const mirrored = arenaRivalConfig(imported.config);
 assert.deepEqual(mirrored.openingRoster.pitchers, customRoster.pitchers.map(arenaPlayerId));
 assert.deepEqual(mirrored.openingRoster.hitters, customRoster.hitters.map(arenaPlayerId));

@@ -3,8 +3,8 @@ import { loadArchive } from "../history-data.js";
 import { advanceSeason } from "./box-score.js";
 import { arenaSave, importRosterCard, rosterCard, rosterHistory, rosterReplaySource } from "./arena.js";
 import { arenaCardView } from "./arena-view.js";
-import { automaticLineup, draftRound, leagueLineup, makeSchedule, makeSeed, matchText, newSave, pickRound, replaySeason, rosterCanBat,
-  validateLineup } from "./draft.js";
+import { automaticLineup, draftRound, leagueLineup, makeSchedule, makeSeed, manualDesignatedHitter, matchText, newSave, pickRound,
+  replaySeason, rosterCanBat, validateLineup } from "./draft.js";
 import { availableList, depthTable, draftView, home, lineupView, rosterView, roundReceipt, saveDescription } from "./draft-view.js";
 import { createLeague, LEAGUE_VERSION, startLeague } from "./expansion.js";
 import { canField, withFielding } from "./fielding.js";
@@ -1118,8 +1118,11 @@ const actions = {
 };
 
 function platoonPlan(config, hand) {
+  const dh = manualDesignatedHitter(config, hand);
   config.platoon ??= {};
-  return config.platoon[hand] ??= structuredClone(config.lineup);
+  const lineup = config.platoon[hand] ??= structuredClone(config.lineup);
+  lineup.find(slot => slot.position === "DH").id = dh;
+  return lineup;
 }
 
 function setLineupPlayer(lineup, index, value) {
@@ -1276,8 +1279,17 @@ document.addEventListener("change", ({ target }) => {
   }
   if (target.dataset.lineupSlot != null) void inAction(() => configChange(config =>
     setLineupPlayer(config.lineup, +target.dataset.lineupSlot, value)));
-  if (target.dataset.leagueSlot != null) void inAction(() => configChange(config =>
-    setLineupPlayer(platoonPlan(config, target.dataset.hand), +target.dataset.leagueSlot, value)));
+  if (target.dataset.leagueSlot != null) void inAction(() => configChange(config => {
+    const hand = target.dataset.hand;
+    const index = +target.dataset.leagueSlot;
+    const lineup = platoonPlan(config, hand);
+    const dh = lineup.find(slot => slot.position === "DH");
+    const previousDH = dh.id;
+    setLineupPlayer(lineup, index, value);
+    if (lineup[index] !== dh && dh.id !== previousDH) dh.id = null;
+    config.manualDH ??= {};
+    config.manualDH[hand] = dh.id != null;
+  }));
   if (target.dataset.rotation != null) void inAction(() => configChange(config => {
     const index = +target.dataset.rotation;
     const selected = value === "" ? null : Number(value);

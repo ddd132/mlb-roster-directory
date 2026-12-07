@@ -167,7 +167,7 @@ function swapHitter(context, team, slot, player, outcome, reason, base = null) {
 
 function replaceInjuredHitter(context, team, slot, { lineup, player }, outcome, base = null) {
   const positionById = new Map(lineup.map(row => [row.id, row.position]));
-  const reason = "傷退遞補，依全隊預估 DRS 調整守位";
+  const reason = slot.position === "DH" ? "DH 傷退，依對位打擊能力遞補" : "傷退遞補，依全隊預估 DRS 調整守位";
   slot.position = positionById.get(player.id);
   swapHitter(context, team, slot, player, outcome, reason, base);
   for (const entry of team.lineup) {
@@ -231,7 +231,8 @@ function checkInjury(context, batting, pitching) {
     const choice = chooseReliever(pitching, pool, context.usage[pitching.side], context.schedule,
       { inning: state.inning, lead: state.score[pitching.side] - state.score[batting.side], outs: state.outs }, true);
     const slot = pitching.lineup.find(slot => slot.id === current.id);
-    const replacement = slot && choice ? injuryReplacement(pitching, pool, slot, context.usage[pitching.side], context.schedule, choice.id) : null;
+    const replacement = slot && choice ? injuryReplacement(pitching, pool, slot, context.usage[pitching.side], context.schedule,
+      { enteringPitcher: choice.id, opposingHand: pool.players[batting.pitcher].throws }) : null;
     if (choice && (!slot || replacement)) {
       injury(context, pitching, pool.players[current.id], 2 + Math.floor(random() * 11), "手臂不適");
       switchPitcher(context, pitching, choice, "先前投手傷退");
@@ -241,7 +242,8 @@ function checkInjury(context, batting, pitching) {
   const battingSlot = batting.lineup[batting.order % 9];
   if (battingSlot.id !== batting.pitcher && !pool.players[battingSlot.id].replacement && random() < 0.00042) {
     const player = pool.players[battingSlot.id];
-    const replacement = injuryReplacement(batting, pool, battingSlot, context.usage[batting.side], context.schedule);
+    const replacement = injuryReplacement(batting, pool, battingSlot, context.usage[batting.side], context.schedule,
+      { opposingHand: pool.players[pitching.pitcher].throws });
     if (replacement) {
       const base = state.bases.findIndex(runner => runner?.id === player.id);
       injury(context, batting, player, 1 + Math.floor(random() * 9), "跑動時拉傷");
@@ -654,6 +656,7 @@ export function simulateGame(save, pool, schedule) {
     }
     const plan = save.configs[team.side].platoon?.[team.platoon === "L" ? "left" : "right"] ?? save.configs[team.side].lineup;
     for (const slot of plan) {
+      if (slot.position === "DH" && slot.id == null) continue;
       const actual = team.lineup.find(row => row.position === slot.position);
       if (slot.id !== actual.id) append(context, { type: "change", outcome: "LINEUP", before: view(state),
         team: team.side, from: slot.id, to: actual.id, reason: team.reasons[slot.id], position: slot.position });

@@ -1,7 +1,7 @@
 import { callupInfo, isLegacyReserve } from "./callups.js";
 import { arenaRivalBrief, arenaRivalReports, arenaSummary } from "./arena-view.js";
 import { innings, rates } from "./box-score.js";
-import { rosterCanBat } from "./draft.js";
+import { manualDesignatedHitter, rosterCanBat } from "./draft.js";
 import { LEAGUE_VERSION, standings } from "./expansion.js";
 import { leagueLeadersView } from "./league-leaders.js";
 import { ROUNDS, postseasonGames } from "./league-playoffs.js";
@@ -46,10 +46,12 @@ function manualLineup(save, pool, plan, hand) {
   const bullpen = (data.openingRoster?.pitchers ?? ids).filter(id => pool.players[id].roles.includes("pitching") && !rotation.includes(id));
   const columns = lineup.map((row, i) => {
     const note = positionNotes[positionFit(pool.players[row.id], row.position)];
+    const dh = row.position === "DH";
     return '<div class="lineup-row"><label>' + (i + 1) + " 棒 · " + positionName(row.position) + '</label>'
-      + choose(row.id, ids.filter(id => canField(pool.players[id], row.position) && rosterCanBat(opening, id, row.position)),
+      + choose(dh ? manualDesignatedHitter(data, hand) : row.id,
+        ids.filter(id => canField(pool.players[id], row.position) && rosterCanBat(opening, id, row.position)),
         'data-league-slot="' + i + '" data-hand="' + hand + '" aria-label="第 ' + (i + 1) + ' 棒 ' + positionName(row.position) + '"',
-        "依守位自動調度")
+        dh ? "依對位打擊能力自動安排" : "依守位自動調度")
       + '<div class="lineup-moves">' + button("上移", "league-order", { cls: "btn-small", data: 'data-hand="' + hand + '" data-index=' + i + ' data-step=-1', disabled: i === 0 })
       + button("下移", "league-order", { cls: "btn-small", data: 'data-hand="' + hand + '" data-index=' + i + ' data-step=1', disabled: i === 8 })
       + '</div>' + (note ? '<small class="meta row-note">' + html(note) + '</small>' : '') + '</div>';
