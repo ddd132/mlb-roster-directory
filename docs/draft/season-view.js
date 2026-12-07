@@ -73,7 +73,8 @@ export function seasonView(save, pool, schedule, state) {
     + playReport(row.number) + "</li>"));
   return scoreboard(save, title, save.records.map(r => r.w + "–" + r.l), ["勝–敗", "勝–敗"],
     used + " / 162 場", '<progress id="season-progress" max="162" value="' + used + '" aria-label="球季進度"></progress><p class="score-note" id="season-status">' + plan + "</p>")
-    + '<div class="buttons season-controls">' + controls + (used && !state.running ? playReport(used) : "") + "</div>"
+    + '<div class="buttons season-controls">' + controls + (used && !state.running ? playReport(used)
+      + button("下載球季結果", "download-season") : "") + "</div>"
     + seasonReview(save)
     + '<div class="cols cols-equal"><div class="stack">'
     + panel("累計勝場", '<div class="legends"><span>' + sideName(save, 0) + "</span><span>" + sideName(save, 1)

@@ -846,6 +846,51 @@ async function openRanked(refresh = true) {
   moveTo("ranked");
 }
 
+async function downloadResults(ranked = false) {
+  if (ranked ? !page.rankedResult : !save?.played.length) return;
+  showModal(ranked ? "下載排位結果" : "下載球季結果",
+    '<div class="stack"><p id="export-status" role="status">正在整理模擬資料…</p>'
+    + '<div class="buttons"><a id="export-file" class="btn btn-primary" hidden>下載 ZIP</a>'
+    + '<button id="export-share" class="btn" type="button" hidden>分享或存到檔案</button></div></div>');
+  const status = document.getElementById("export-status");
+  const inDialog = () => dialog.open && dialog.contains(status);
+  try {
+    const { exportRanked, exportSeason } = await import("./season-export.js");
+    const archive = ranked ? exportRanked(page.rankedResult) : await exportSeason(save, leaguePlan?.pool ?? pool, leaguePlan, {
+      forecast: page.forecast,
+      progress: (done, total) => {
+        if (!inDialog()) return false;
+        if (done % 10 === 0 || done === total) status.textContent = "正在打包戰報 " + done + " / " + total + " 場…";
+        return true;
+      },
+    });
+    if (!inDialog() || !archive) return;
+    const link = document.getElementById("export-file");
+    const url = URL.createObjectURL(archive.blob);
+    dialog.addEventListener("close", () => setTimeout(() => URL.revokeObjectURL(url), 60_000), { once: true });
+    link.href = url;
+    link.download = archive.name;
+    link.hidden = false;
+    status.textContent = ranked ? "排位結果已準備好。" : "已打包 " + archive.reportCount + " 場戰報。"
+      + (archive.missing ? " 另有 " + archive.missing + " 場的比分與結果可在逐場戰績查看。" : "");
+    if (navigator.share && navigator.canShare) {
+      const share = { files: [new File([archive.blob], archive.name, { type: archive.blob.type })] };
+      if (navigator.canShare(share)) {
+        const button = document.getElementById("export-share");
+        button.hidden = false;
+        button.addEventListener("click", () => {
+          navigator.share(share).catch(error => {
+            if (error.name !== "AbortError") status.textContent = "分享暫時無法使用，請按「下載 ZIP」。";
+          });
+        });
+      }
+    }
+    link.focus();
+  } catch (error) {
+    if (inDialog()) status.textContent = "無法整理結果檔。" + (error instanceof Error ? error.message : String(error));
+  }
+}
+
 async function runRanked(count) {
   if (!RANKED_COUNTS.includes(count) || !snapshot || !archive) return;
   await refreshLocalSaves();
@@ -960,6 +1005,8 @@ const actions = {
   "open-roster": el => openRoster(el.dataset.id),
   "open-ranked": () => openRanked(),
   "run-ranked": el => runRanked(Number(el.dataset.count)),
+  "download-season": () => downloadResults(),
+  "download-ranked": () => downloadResults(true),
   "back-roster": async () => { await refreshLocalSaves(); openRoster(page.rosterId, page.rosterTab); },
   "roster-tab": el => {
     page.rosterTab = el.dataset.tab;

@@ -256,6 +256,7 @@ export function leagueDashboard(save, pool, plan, page, weeks, week, stats) {
       + (league.postGames.length ? ' · ' + league.postGames.length + ' 場季後賽戰報' : '')) + '</p></section>'
     + '<div class="buttons season-controls">' + controls
     + button("調整陣容", "view", { data: 'data-view="lineup"', disabled: page.running })
+    + (save.played.length && !page.running ? button("下載球季結果", "download-season") : "")
     + (regularRemaining && !page.running ? '<p class="meta">本次推進 ' + regularRemaining + ' 場</p>' : '') + '</div>' + shortPlay
     + '<div class="stack">' + (save.arena ? arenaSummary(save, plan, ranked) : "") + seasonReview(save) + replay
     + '<div class="league-week-bar">' + picker + nav + '</div>' + body

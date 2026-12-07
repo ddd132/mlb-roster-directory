@@ -114,12 +114,17 @@ async function encode(game) {
   return { gzip: await new Response(blob).arrayBuffer() };
 }
 
-export async function loadGame(id, number) {
-  const item = await read("games", [id, number]);
+export const loadGameRecord = (id, number) => read("games", [id, number]);
+
+export function decodeGameRecord(item) {
   if (!item) throw new Error("找不到這場比賽的紀錄");
   if (item.content) return JSON.parse(item.content);
   const stream = new Blob([item.gzip]).stream().pipeThrough(new DecompressionStream("gzip"));
   return new Response(stream).json();
+}
+
+export async function loadGame(id, number) {
+  return decodeGameRecord(await loadGameRecord(id, number));
 }
 
 export async function saveAnalysis(id, number, analysis) {

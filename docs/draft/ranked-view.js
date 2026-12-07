@@ -24,7 +24,7 @@ export function rankedPair(result, first, second) {
   ], "兩隊交手結果");
 }
 
-function resultsView(result, rosterKey) {
+function resultsView(result, rosterKey, run) {
   const date = taipeiTime(result.date);
   const [a, b] = result.table;
   const options = defaultId => result.table.map(row => '<option value="' + html(row.id) + '"'
@@ -36,6 +36,7 @@ function resultsView(result, rosterKey) {
     decimal(row.OPS), row.ERA.toFixed(2), (row.DRS >= 0.05 ? "+" : "") + row.DRS.toFixed(1)]);
   return panel("排位排行榜", '<div class="stack"><p class="meta">' + number(result.count) + ' 個球季 · '
     + result.table.length + ' 支陣容 · ' + html(date.date + " " + date.clock) + '</p>'
+    + '<div class="buttons">' + button("下載排位結果", "download-ranked", { disabled: Boolean(run) }) + '</div>'
     + (rosterKey !== result.rosterKey ? '<p class="status-note">已存陣容或排陣有更新。重新模擬可取得本輪排名。</p>' : '')
     + '<p class="meta ranked-scroll-tip">左右滑動表格可查看得失分、OPS、ERA 和 DRS。</p>'
     + table(["名次", "陣容", "排位分", "勝率", "得分", "失分", "OPS", "ERA", "DRS"], rows, "排位排行榜")
@@ -58,5 +59,5 @@ export function rankedView({ cards, ready, result, run, rosterKey }) {
     + panel("開始模擬", '<div class="stack"><p class="meta">已選完的陣容 ' + cards.length + ' 隊'
       + (cards.length < 2 ? ' · 至少需要兩隊' : '') + '</p>' + setup + progress
       + (!ready && cards.length >= 2 ? '<p class="meta">載入球員資料後即可開始模擬。</p>' : '') + '</div>' + notes)
-    + (result ? resultsView(result, rosterKey) : '') + '</div>';
+    + (result ? resultsView(result, rosterKey, run) : '') + '</div>';
 }
