@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101f35">
+  <meta name="description" content="查看已公開的 MLB 模擬球季、32 隊擂台和排位賽結果。">
+  <title>公開戰績｜MLB 文字選秀對戰</title>
+  <link rel="icon" href="pwa-icon-192.png">
+  <link rel="stylesheet" href="draft-game.css">
+  <script type="module" src="draft/public-records.js"></script>
+</head>
+<body>
+  <a class="game-skip" href="#public-records">跳至公開戰績</a>
+  <header class="game-header">
+    <div class="game-wrap game-header-inner">
+      <a class="game-brand" href="draft-game.html"><img src="pwa-icon-180.png" width="40" height="40" alt="">文字選秀對戰</a>
+      <nav class="header-actions" aria-label="網站導覽">
+        <a href="draft-game.html">回到遊戲</a>
+      </nav>
+    </div>
+  </header>
+  <main id="public-records" class="game-wrap stack" tabindex="-1">
+    <p class="empty-panel" role="status">正在讀取公開戰績…</p>
+    <noscript>請啟用 JavaScript 查看公開戰績。</noscript>
+  </main>
+  <dialog id="public-game-dialog" aria-labelledby="public-game-title"></dialog>
+</body>
+</html>
