@@ -1,9 +1,7 @@
 import { isLegacyReserve } from "./callups.js";
 import { escape } from "../mlb.js";
-import { BASELINE } from "./forecast-talent.js";
 import { POSITION_NAMES } from "./model.js";
 import { MINOR_LEVELS } from "./minor-talent.js";
-import { RATING_POINTS } from "./rating.js";
 
 export { escape as html };
 export const sideName = (save, side) => escape(side === 0 ? save.name : save.aiName);
@@ -49,22 +47,6 @@ const indicators = [
   ["hit", "非全壘打公平擊球成為安打"],
 ];
 
-export function scoreParts(pick) {
-  if (!pick.ratingVersion) return '<p class="status-note">歷史選秀分 ' + pick.score.toFixed(1)
-    + " · 依能力百分位、守位缺額和彈性計算。</p>";
-  const plus = value => "+" + value.toFixed(1);
-  const minus = value => "−" + value.toFixed(1);
-  const rows = [["固定能力分", pick.ability.toFixed(1)],
-    ["耐久風險", minus(pick.durabilityPenalty)], ["本隊守位需求", plus(pick.needPoints)],
-    ["守位或投手角色彈性", plus(pick.flexibilityPoints)]];
-  if (pick.samplePenalty) rows.splice(1, 0, ["樣本不足", minus(pick.samplePenalty)]);
-  if (pick.conversion) rows.push(["先發轉牛棚", plus(pick.conversion)]);
-  rows.push(["本輪選秀分", pick.score.toFixed(1)]);
-  return '<section class="stack section-heading"><h3>' + positionName(pick.role) + " · 本輪選秀分 " + pick.score.toFixed(1)
-    + '</h3><p class="meta">能力分以聯盟平均 50 分為基準。以下為本輪實際加扣的分數。</p>'
-    + table(["計分項目", "分數"], rows, "本輪選秀分拆解") + '</section>';
-}
-
 const showNumber = (value, digits = 0) => Number.isFinite(value) ? value.toFixed(digits) : "—";
 function projectedRole(report, pitch) {
   const role = pitch ? "投球" : "打擊";
@@ -72,17 +54,11 @@ function projectedRole(report, pitch) {
   const sample = report.seasons.reduce((sum, row) => sum + row.sample, 0);
   const minor = row => (row.minor ?? []).map(part => MINOR_LEVELS[part.level] + " " + part.sample).join("／") || "—";
   const actualWeight = row => row.usedWeight == null ? "—" : pct(row.usedWeight, 1);
-  const expression = pitch ? RATING_POINTS.pitchingFip + " ×（" + BASELINE.fip.toFixed(3) + " − 預測 FIP）"
-    : RATING_POINTS.battingWrc + " ×（預測 wRC+ − 100）";
-  const formula = report.sample === 0 ? "沒有可用的投打樣本，能力分以聯盟平均 50 分估計。"
-    : "能力分 = " + RATING_POINTS.average + " ＋ " + expression + "，限制在 0–100 分。";
   const rows = report.seasons.map(row => [row.year, pct(row.weight, 0), actualWeight(row), row.sample, minor(row),
     showNumber(row.raw, pitch ? 2 : 0), showNumber(row.projected ?? row.regressed, pitch ? 2 : 1)]);
-  return '<section class="stack"><h3>' + role + '預測</h3><div class="forecast-metrics">'
-    + '<div><span>預測表現</span><strong>' + visible + '</strong></div>'
-    + '<div><span>固定能力分</span><strong>' + report.score.toFixed(1) + ' / 100</strong></div></div>'
+  return '<section class="stack"><h3>' + role + '預測</h3><p class="stats-inline"><span>預測表現 <b>' + visible + '</b></span></p>'
     + '<p class="meta">三季 MLB 共 ' + sample + " " + report.unit + " · 合併層級後等效樣本 " + report.sample.toFixed(1) + " " + report.unit + '</p>'
-    + '<p class="meta">' + formula + '</p>'
+    + (report.sample === 0 ? '<p class="meta">零樣本時以聯盟平均估計。</p>' : "")
     + '<p class="meta">最新季 50%、前一季 30%、再前一季 20%。沒有觀測的球季分攤給有資料的球季。小樣本降低實際比重，小聯盟成績按層級換算。</p>'
     + '<p class="stats-inline"><span>' + (pitch ? "對右打 RA9 " : "對右投 wRC+ ") + showNumber(report.right, pitch ? 2 : 0)
     + '</span><span>' + (pitch ? "對左打 RA9 " : "對左投 wRC+ ") + showNumber(report.left, pitch ? 2 : 0)
@@ -110,10 +86,8 @@ export function abilityTable(player, role) {
   });
   const sample = role === "hitting" ? "打席" : "面對打者";
   return '<section class="stack"><h3>' + title + " · " + statYear(profile) + "</h3><p class=\"meta\">"
-    + profile.sample + " " + sample + (profile.sample && profile.sample < 100 ? " · 小樣本估計" : "")
-    + (profile.ability != null && !player.draftRating ? " · 舊版能力百分位分 " + profile.ability.toFixed(1) : "") + "</p>"
-    + '<p class="stats-inline">' + labels.map((label, i) => "<span>" + label + " <b>" + metrics[i] + "</b>"
-      + (profile.pr && !player.draftRating ? " · PR " + Math.round(profile.pr[i]) : "") + "</span>").join("") + "</p>"
+    + profile.sample + " " + sample + (profile.sample && profile.sample < 100 ? " · 小樣本估計" : "") + "</p>"
+    + '<p class="stats-inline">' + labels.map((label, i) => "<span>" + label + " <b>" + metrics[i] + "</b></span>").join("") + "</p>"
     + (profile.stat ? '<p class="stats-inline">' + (profile.source ?? "MLB") + ' 原始數據 · ' + (role === "hitting"
       ? "OPS " + escape(profile.stat.ops ?? "—") + "／全壘打 " + escape(profile.stat.homeRuns ?? "—")
       : inningsText(profile.stat.outs) + " 局／三振 " + escape(profile.stat.strikeOuts ?? "—") + "／保送 " + escape(profile.stat.baseOnBalls ?? "—")) + "</p>" : "")
@@ -134,7 +108,7 @@ function inningsText(outs) {
 export function playerAbility(player) {
   const defense = Object.entries(player.defense).filter(([key]) => key !== "DH")
     .map(([key, state]) => [
-      positionName(key), state.year ?? "—", state.games, state.chances, state.rating.toFixed(1), escape(state.source),
+      positionName(key), state.year ?? "—", state.games, state.chances, escape(state.source),
     ]);
   return '<div class="stack"><p class="meta">' + positionDisplay(player) + " · 打 " + escape(player.bats || "—")
     + "／投 " + escape(player.throws || "—") + " · 跑速 " + player.speed.toFixed(1) + " ft/s"
@@ -142,15 +116,14 @@ export function playerAbility(player) {
     + (player.draftRating ? projectedAbility(player) + '<details class="subpanel"><summary>逐球模型與原始數據</summary>' : "")
     + player.roles.map(role => abilityTable(player, role)).join("") + (player.draftRating ? "</details>" : "")
     + '<details class="subpanel"><summary>球員 × 守位估計</summary>'
-    + table(["守位", "球季", "場數", "守備機會", "評級", "來源"], defense, "守位估計") + "</details>"
+    + table(["守位", "球季", "場數", "守備機會", "來源"], defense, "守位估計") + "</details>"
     + '<a href="player.html?id=' + player.id + '" target="_blank" rel="noopener">回圖鑑查看 MLB 原始成績</a></div>';
 }
 
 export function comparison(left, right) {
   if (left.draftRating && right.draftRating) {
-    const items = [["預測 wRC+", "hitter", "projection", 0], ["打擊能力分", "hitter", "score", 1],
-      ["打擊加權 PA", "hitter", "sample", 1], ["預測 FIP", "pitcher", "projection", 2],
-      ["投球能力分", "pitcher", "score", 1], ["投球加權 BF", "pitcher", "sample", 1]];
+    const items = [["預測 wRC+", "hitter", "projection", 0], ["打擊加權 PA", "hitter", "sample", 1],
+      ["預測 FIP", "pitcher", "projection", 2], ["投球加權 BF", "pitcher", "sample", 1]];
     const display = (player, kind, key, digits) => player.roles.includes(kind === "hitter" ? "hitting" : "pitching")
       ? showNumber(player.draftRating[kind][key], digits) : "—";
     return table(["數據", left.name, right.name], items.map(([label, kind, key, digits]) =>

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { availableList } from "../docs/draft/draft-view.js";
+import { availableList, draftHistory, roundReceipt } from "../docs/draft/draft-view.js";
 import { draftPlayerHistory, draftStatYears, draftYearStats } from "../docs/draft/draft-player-view.js";
 import { makePool } from "../docs/draft/model.js";
 import { withRatings } from "../docs/draft/rating.js";
+import { comparison } from "../docs/draft/view.js";
 
 const read = path => readFileSync(new URL("../docs/data/" + path, import.meta.url));
 const packed = name => JSON.parse(gunzipSync(read("draft-" + name + ".json.gz")));
@@ -35,7 +36,7 @@ for (const [year, weight] of [[2024, "20%"], [2025, "30%"], [2026, "50%"]]) {
   assert.match(body, /<dt[^>]*>OAA<\/dt><dd>[+−-]?\d/);
 }
 
-const current = draftPlayerHistory(ohtani, null, 2026, archive, forecast, history);
+const current = draftPlayerHistory(ohtani, 2026, archive, forecast, history);
 assert.equal((current.match(/data-action="draft-history-year"/g) ?? []).length, 3);
 assert.match(current, /data-year="2026" aria-pressed="true"/);
 assert.match(current, /MLB 打擊成績/);
@@ -50,7 +51,7 @@ const fallback = draftYearStats(judge, 2024, archive, forecast, null);
 field(fallback, "HR", 58);
 field(fallback, "fWAR", "—");
 
-const pitcher = draftPlayerHistory(bernardino, { id: bernardino.id, score: 54.4 }, 2024, archive, forecast, history);
+const pitcher = draftPlayerHistory(bernardino, 2024, archive, forecast, history);
 assert.match(pitcher, /class="draft-position-badge">P · 投手/);
 assert.doesNotMatch(pitcher.split('<div id="draft-season-stats"')[0], /能力|本輪選秀/);
 assert.deepEqual([...pitcher.matchAll(/<dd class="draft-kpi-caption">([^<]+)/g)].map(match => match[1]),
@@ -62,7 +63,18 @@ assert.match(pitcher, /<dt>當年換算 FIP<\/dt><dd>4\.10<\/dd>/);
 assert.match(pitcher, /<dt>FIP−<\/dt><dd><span class="draft-advanced-value">101\.6<\/span>[\s\S]*?<dd class="draft-advanced-original">FIP 4\.15<\/dd>/);
 assert.match(pitcher, /<dt>快速球<\/dt><dd><span class="draft-advanced-value">91\.4 mph<\/span>/);
 assert.match(pitcher, /<b>\.308<\/b> 被 wOBA/);
-assert.match(pitcher, /三季加權與本輪評分[\s\S]*?draft-detail-chevron/);
+assert.match(pitcher, /三季加權與數據分析[\s\S]*?draft-detail-chevron/);
+assert.match(pitcher, /左右對戰樣本/);
+assert.match(pitcher, /預測表現/);
+const aiPick = { id: bernardino.id, role: "RP", score: 65.22 };
+const game = { name: "測試隊", aiName: "電腦隊", rosters: [[judge.id], [bernardino.id]],
+  rounds: [{ number: 1, team: pool.teams[0].id, player: [judge.id], ai: [aiPick],
+    gm: { candidates: [aiPick], revisedSecond: aiPick } }] };
+for (const markup of [pitcher, current, comparison(ohtani, bernardino), draftHistory(game, pool), roundReceipt(game, pool)]) {
+  assert.doesNotMatch(markup, /選秀分|本輪評分|能力分|加扣|計分項目|守位評級|GM 評分卡|65\.2/);
+}
+assert.match(comparison(ohtani, bernardino), /預測 FIP/);
+assert.match(draftHistory(game, pool), /Brennan Bernardino/);
 
 const exempt = { id: 9000000, name: "未出賽球員", position: "CF" };
 const listed = availableList({ candidates: [judge, ohtani], limits: { max: 2 }, owned: new Map([[judge.id, 0]]),

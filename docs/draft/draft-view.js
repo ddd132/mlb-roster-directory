@@ -164,14 +164,6 @@ function pickedNames(ids, pool, assignments = []) {
   }).join("") + '</ul>';
 }
 
-function gmCard(audit, pool) {
-  if (!audit) return "";
-  const line = audit.candidates.map(pick => '<span>' + labelFor(pool, pick.id) + ' <b>' + pick.score.toFixed(1) + '</b>'
-    + (pick.blocked ? '（' + html(pick.blocked) + '）' : '') + '</span>').join(' <span aria-hidden="true">&gt;</span> ');
-  return '<p class="gm-scorecard"><strong>GM 評分卡</strong> ' + line
-    + (audit.revisedSecond ? ' · 第二選重算 ' + labelFor(pool, audit.revisedSecond.id) + ' <b>' + audit.revisedSecond.score.toFixed(1) + '</b>' : '') + '</p>';
-}
-
 function gmRoster(audit) {
   if (!audit) return "";
   const labels = { SP: "先發投手", RP: "勝利組後援", C: "捕手", INF: "內野手", OF: "外野手／指定打擊" };
@@ -189,7 +181,7 @@ export function roundReceipt(save, pool) {
   return '<div class="stack"><div class="round-receipt' + (solo ? ' solo' : '') + '"><section><h3>你選了</h3>'
     + pickedNames(round.player, pool) + '</section>' + (solo ? '' : '<section><h3>電腦選了</h3>'
     + pickedNames(round.ai.map(pick => pick.id), pool, round.ai) + '</section>') + '</div>'
-    + (solo ? '' : gmCard(round.gm, pool)) + '<section><h3>目前守位深度 · ' + save.rosters[0].length + ' / 40 人</h3>'
+    + '<section><h3>目前守位深度 · ' + save.rosters[0].length + ' / 40 人</h3>'
     + depthTable(save, pool) + '</section>' + (!solo && save.rounds.length === 30 ? gmRoster(round.gm) : '') + '</div>';
 }
 
@@ -199,8 +191,8 @@ export function draftHistory(save, pool) {
     ? table(["輪次", "球團", save.name, ...(solo ? [] : [save.aiName, "先選方"])], [...save.rounds].reverse().map(round => [
       round.number, html(pool.teams.find(team => round.team === team.id).shortNameZh),
       round.player.map(id => labelFor(pool, id) + "（" + html(pool.players[id].position) + "）").join("、"),
-      ...(solo ? [] : [round.ai.map(pick => labelFor(pool, pick.id) + "（" + roleLabel(pick.role) + "）").join("、")
-        + gmCard(round.gm, pool), round.first === 0 ? "你" : "電腦"]),
+      ...(solo ? [] : [round.ai.map(pick => labelFor(pool, pick.id) + "（" + roleLabel(pick.role) + "）").join("、"),
+        round.first === 0 ? "你" : "電腦"]),
     ]), "選秀歷程") : '<p class="help">確認第一輪後就會顯示選秀紀錄。</p>');
 }
 
@@ -230,7 +222,7 @@ export function draftView(save, pool, round, state) {
     + '<h1>' + html(team.nameZh) + '</h1><div class="round-number">' + number + '<span> / 30 輪</span></div></div>'
     + (save.arena ? '<p class="meta">第 32 隊 ' + html(save.name) + ' 選秀 · 第 31 隊 ' + html(save.arena.rival.name) + '</p>' : "")
     + (solo ? '' : first === 0 ? '<p class="draft-turn">本輪你先選 · 確認後由電腦接著選</p>'
-      : panel("本輪電腦先選", pickedNames(ai.map(pick => pick.id), pool, ai) + gmCard(round.gm, pool), "draft-ai-top"))
+      : panel("本輪電腦先選", pickedNames(ai.map(pick => pick.id), pool, ai), "draft-ai-top"))
     + '<section class="draft-confirm" aria-label="本輪選擇"><div><span>' + limit + ' · 已選 ' + selected.length
     + ' · 名單 ' + save.rosters[0].length + ' / 40</span>'
     + (selected.length ? '<strong>' + names(pool, selected) + '</strong>' : '') + '</div>'

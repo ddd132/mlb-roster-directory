@@ -4,7 +4,7 @@ import { toWrc } from "./forecast-talent.js";
 import { MINOR_LEVELS, wobaCounts } from "./minor-talent.js";
 import { PITCH_NAMES, POSITIONS } from "./model.js";
 import { formatStat } from "./season-view.js";
-import { button, decimal, html, pct, playerAbility, positionDisplay, scoreParts, table } from "./view.js";
+import { button, decimal, html, pct, playerAbility, positionDisplay, table } from "./view.js";
 
 const COMMON_STATS = { G: "gamesPlayed", GS: "gamesStarted", R: "runs", H: "hits", HR: "homeRuns",
   BB: "baseOnBalls", IBB: "intentionalWalks", SO: "strikeOuts", WAR: "WAR" };
@@ -279,7 +279,7 @@ export function draftYearStats(player, year, archive, forecast, history, loading
     "draft-injury-cards") + '</section>' + roles.map(role => role.minor).join("");
 }
 
-export function draftPlayerHistory(player, pick, year, archive, forecast, history, loading) {
+export function draftPlayerHistory(player, year, archive, forecast, history, loading) {
   const code = html(player.position);
   const position = positionDisplay(player);
   const badge = code && code !== position ? code + " · " + position : position;
@@ -290,6 +290,6 @@ export function draftPlayerHistory(player, pick, year, archive, forecast, histor
         data: 'data-year="' + season + '" aria-pressed="' + (season === year) + '" aria-controls="draft-season-stats"' })).join("") + '</div></div>'
     + '<div id="draft-season-stats" class="draft-season-stats" role="region" aria-labelledby="draft-year-heading">'
     + draftYearStats(player, year, archive, forecast, history, loading) + '</div>'
-    + (player.defense ? statDetails("三季加權與本輪評分", (pick ? scoreParts(pick) : "") + playerAbility(player)) : "")
+    + (player.defense ? statDetails("三季加權與數據分析", playerAbility(player)) : "")
     + '<p class="meta">例行賽數據來自 MLB Stats API、FanGraphs 與 Baseball Savant。fWAR 為歷史成績，— 代表資料缺值。</p></div>';
 }

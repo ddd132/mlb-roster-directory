@@ -440,6 +440,9 @@ dialog::backdrop { background: #102138a8; }
 .draft-detail-chevron { flex: none; color: var(--muted); transition: transform .2s ease; }
 .draft-stat-details[open] > summary .draft-detail-chevron { transform: rotate(90deg); }
 .draft-stat-details > .stack { padding: .15rem .82rem .82rem; min-width: 0; }
+.draft-stat-details .stack { grid-template-columns: minmax(0, 1fr); }
+.draft-stat-details .subpanel, .draft-stat-details .table-wrap { min-width: 0; }
+.draft-stat-details .meta { overflow-wrap: anywhere; }
 .draft-stat-details h4 { margin-bottom: .35rem; }
 @media (max-width: 520px) {
   .draft-stats-modal {
@@ -515,9 +518,6 @@ dialog::backdrop { background: #102138a8; }
   .league-leaders th, .league-leaders td { padding-inline: .5rem; }
 }
 
-.gm-scorecard { font-size: .875rem; color: var(--muted); margin: .65rem 0 0; line-height: 1.55; }
-.gm-scorecard span { display: inline; }
-.gm-scorecard strong { margin-right: .35rem; color: var(--ink, #152538); }
 
 .draft-turn { margin: 0; color: var(--muted); font-weight: 650; }
 .draft-lock { display: block; font-weight: 500; color: var(--muted); }
