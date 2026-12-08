@@ -14,6 +14,7 @@ const history = packed("player-stats");
 const pool = withRatings(makePool(JSON.parse(read("rosters.json")), archive, forecast.minor), forecast);
 const ohtani = pool.players[660271];
 const judge = pool.players[592450];
+const bernardino = pool.players[657514];
 const field = (markup, key, value) => {
   assert.ok(markup.includes(">" + key + "</dt><dd>" + value + "</dd>"), key + " " + value);
 };
@@ -22,7 +23,7 @@ assert.deepEqual(draftStatYears(archive, forecast), [2026, 2025, 2024]);
 for (const [year, weight] of [[2024, "20%"], [2025, "30%"], [2026, "50%"]]) {
   const body = draftYearStats(judge, year, archive, forecast, history);
   const line = history.years[year].hitting[judge.id];
-  assert.match(body, new RegExp('id="draft-year-heading">' + year + ' 年'));
+  assert.match(body, new RegExp('id="draft-year-heading">' + year + ' 年 MLB 例行賽'));
   assert.equal((body.match(/id="draft-year-heading"/g) ?? []).length, 1);
   field(body, "原始權重", weight);
   field(body, "PA", line.plateAppearances);
@@ -39,7 +40,7 @@ assert.equal((current.match(/data-action="draft-history-year"/g) ?? []).length, 
 assert.match(current, /data-year="2026" aria-pressed="true"/);
 assert.match(current, /MLB 打擊成績/);
 assert.match(current, /MLB 投球成績/);
-assert.match(current, /<dt>Stuff\+<\/dt><dd>\d/);
+assert.match(current, /<dt>Stuff\+<\/dt><dd><span class="draft-advanced-value">\d/);
 assert.match(current, /<dt title="中繼成功">HLD<\/dt><dd>0<\/dd>/);
 const past = draftYearStats(ohtani, 2024, archive, forecast, history);
 assert.match(past, /沒有 MLB 投球紀錄/);
@@ -48,6 +49,20 @@ assert.doesNotMatch(past, /<dt>Stuff\+<\/dt>/);
 const fallback = draftYearStats(judge, 2024, archive, forecast, null);
 field(fallback, "HR", 58);
 field(fallback, "fWAR", "—");
+
+const pitcher = draftPlayerHistory(bernardino, { id: bernardino.id, score: 54.4 }, 2024, archive, forecast, history);
+assert.match(pitcher, /class="draft-position-badge">P · 投手/);
+assert.doesNotMatch(pitcher.split('<div id="draft-season-stats"')[0], /能力|本輪選秀/);
+assert.deepEqual([...pitcher.matchAll(/<dd class="draft-kpi-caption">([^<]+)/g)].map(match => match[1]),
+  ["防禦率", "被上壘率", "局數", "勝利貢獻"]);
+for (const [key, value] of [["ERA", "4.06"], ["WHIP", "1.41"], ["IP", "51.0"], ["fWAR", "0.2"], ["W-L", "4-3"], ["R/ER", "25/23"]]) {
+  field(pitcher, key, value);
+}
+assert.match(pitcher, /<dt>當年換算 FIP<\/dt><dd>4\.10<\/dd>/);
+assert.match(pitcher, /<dt>FIP−<\/dt><dd><span class="draft-advanced-value">101\.6<\/span>[\s\S]*?<dd class="draft-advanced-original">FIP 4\.15<\/dd>/);
+assert.match(pitcher, /<dt>快速球<\/dt><dd><span class="draft-advanced-value">91\.4 mph<\/span>/);
+assert.match(pitcher, /<b>\.308<\/b> 被 wOBA/);
+assert.match(pitcher, /三季加權與本輪評分[\s\S]*?draft-detail-chevron/);
 
 const exempt = { id: 9000000, name: "未出賽球員", position: "CF" };
 const listed = availableList({ candidates: [judge, ohtani], limits: { max: 2 }, owned: new Map([[judge.id, 0]]),

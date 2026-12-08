@@ -185,9 +185,13 @@ function moveTo(view, scroll = true) {
   if (scroll) document.getElementById("game-main").scrollIntoView({ block: "start" });
 }
 
-function showModal(title, markup, closeLabel = "關閉") {
+function showModal(title, markup, closeLabel = "關閉", draftStats = false) {
+  dialog.classList.toggle("draft-stats-modal", draftStats);
+  const close = draftStats
+    ? '<button class="draft-modal-close" type="submit" aria-label="關閉球員數據" autofocus><span aria-hidden="true">×</span></button>'
+    : '<button class="btn btn-small" type="submit" autofocus>' + closeLabel + '</button>';
   dialog.innerHTML = '<div class="dialog-top"><h2 id="game-dialog-title">' + title + '</h2>'
-    + '<form method="dialog"><button class="btn btn-small" type="submit" autofocus>' + closeLabel + '</button></form></div>' + markup;
+    + '<form method="dialog">' + close + '</form></div>' + markup;
   if (!dialog.open) dialog.showModal();
 }
 
@@ -218,7 +222,7 @@ function showDraftPlayerStats(id) {
       .finally(() => { historicalStatsRequest = null; });
   }
   showModal(html(player.name), draftPlayerHistory(player, pick, year, archive, forecastArchive, historicalStats,
-    Boolean(historicalStatsRequest)));
+    Boolean(historicalStatsRequest)), "關閉", true);
   dialog.scrollTop = 0;
   const card = dialog.querySelector(".draft-player-history");
   if (historicalStatsRequest) void historicalStatsRequest.then(() => {
