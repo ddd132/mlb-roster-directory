@@ -58,7 +58,7 @@ for (const row of result.table) {
   assert.equal(result.matchups[i][i], 0);
   const played = result.matchups[i].reduce((total, wins, j) => total + wins + result.matchups[j][i], 0);
   assert.equal(played, count * RANKED_GAMES);
-  for (const key of ["points", "OPS", "ERA", "DRS", "RS", "RA"]) assert.ok(Number.isFinite(row[key]), key);
+  for (const key of ["points", "OPS", "ERA", "FIP", "DRS", "RS", "RA"]) assert.ok(Number.isFinite(row[key]), key);
   assert.ok(row.ERA > 0 && row.ERA <= row.RA / RANKED_GAMES);
 }
 assert.ok(Math.abs(result.table.reduce((sum, row) => sum + row.RS - row.RA, 0)) < 1e-8);
@@ -66,10 +66,17 @@ const a = result.table.find(row => row.id === first.id), b = result.table.find(r
 const w = result.table.at(-1);
 assert.equal(w.id, weak.id);
 assert.ok(a.points > w.points && a.OPS > w.OPS && a.ERA < w.ERA && a.DRS > w.DRS);
+assert.ok(a.FIP < w.FIP);
 const aBeatsB = result.matchups[a.index][b.index] / (result.matchups[a.index][b.index] + result.matchups[b.index][a.index]);
 assert.ok(Math.abs(aBeatsB - 0.5) < 0.02);
-const markup = rankedView({ cards: entrants, ready: true, result: { ...result, date: "2026-12-06T09:00:00Z" }, rosterKey: result.rosterKey });
-for (const label of ["排位分", "得分", "失分", "OPS", "ERA", "DRS"]) assert.ok(markup.includes('scope="col">' + label + '</th>'));
+const view = { cards: entrants, ready: true, result: { ...result, date: "2026-12-06T09:00:00Z" }, rosterKey: result.rosterKey };
+const markup = rankedView(view);
+for (const label of ["排位分", "得分", "失分", "OPS", "ERA", "FIP", "DRS"]) assert.ok(markup.includes('scope="col">' + label + '</th>'));
+assert.ok(markup.includes("<td>" + a.ERA.toFixed(2) + "</td><td>" + a.FIP.toFixed(2) + "</td>"));
+const legacyTable = result.table.map(({ FIP, ...row }) => row);
+const legacy = rankedView({ ...view, result: { ...view.result, table: legacyTable } });
+assert.ok(legacy.includes("<td>" + a.ERA.toFixed(2) + "</td><td>—</td>"));
+assert.match(legacy, /重新模擬即可取得 FIP/);
 assert.match(rankedPair(result, a.id, b.id), /交手勝率/);
 console.log("Ranked schedule, neutral mirrored matchups, 162 games per season, independent results and ranking stats verified.");
-console.table(result.table.map(({ name, points, RS, RA, OPS, ERA, DRS }) => ({ name, points, RS, RA, OPS, ERA, DRS })));
+console.table(result.table.map(({ name, points, RS, RA, OPS, ERA, FIP, DRS }) => ({ name, points, RS, RA, OPS, ERA, FIP, DRS })));

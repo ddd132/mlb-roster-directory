@@ -6,6 +6,7 @@ import { BASELINE } from "./forecast-talent.js";
 import { drawStrength, projectedTeam } from "./league-forecast.js";
 import { calibrateLeaguePlayer } from "./league-talent.js";
 import { clamp, seeded, sourceRates } from "./model.js";
+import { fipComponent } from "./war.js";
 
 export const RANKED_COUNTS = [1000, 2000];
 export const RANKED_GAMES = BASELINE.games;
@@ -143,7 +144,8 @@ function halfInning(random, line, limits, extra) {
         errorRunners = marked & 7;
       }
     } else {
-      if (roll >= strikeout) line.contact++;
+      if (roll < strikeout) line.SO++;
+      else line.contact++;
       if (roll >= error && (bases & 4) && outs < 2 && random() < 0.14) {
         line.SF++;
         scored = 1;
@@ -172,6 +174,7 @@ function playGame(random, teams, state, totals, lineRates, a, b, day) {
   const awayLimits = thresholds(lineRates[b][a], form(b, a), homeField, teams[a].errors);
   const aRuns = home.bat.R, bRuns = away.bat.R, aEarned = home.bat.earned, bEarned = away.bat.earned;
   const aContact = home.bat.contact, bContact = away.bat.contact;
+  const aFipNumerator = fipComponent(home.bat), bFipNumerator = fipComponent(away.bat);
   let innings = 0;
   do {
     const extra = innings >= 9;
@@ -185,13 +188,15 @@ function playGame(random, teams, state, totals, lineRates, a, b, day) {
   away.ER += home.bat.earned - aEarned;
   home.RA += away.bat.R - bRuns;
   away.RA += home.bat.R - aRuns;
+  home.fipNumerator += fipComponent(away.bat) - bFipNumerator;
+  away.fipNumerator += fipComponent(home.bat) - aFipNumerator;
   home.DRS += homeField * (away.bat.contact - bContact) / BALLS_IN_PLAY;
   away.DRS += awayField * (home.bat.contact - aContact) / BALLS_IN_PLAY;
   return home.bat.R - aRuns > away.bat.R - bRuns ? a : b;
 }
 
-const emptyTeam = () => ({ bat: { AB: 0, H: 0, "2B": 0, "3B": 0, HR: 0, BB: 0, HBP: 0, SF: 0, R: 0, earned: 0, contact: 0 },
-  O: 0, ER: 0, RA: 0, DRS: 0 });
+const emptyTeam = () => ({ bat: { AB: 0, H: 0, "2B": 0, "3B": 0, HR: 0, BB: 0, HBP: 0, SO: 0, SF: 0, R: 0, earned: 0, contact: 0 },
+  O: 0, ER: 0, RA: 0, DRS: 0, fipNumerator: 0 });
 
 export function runRankedSeasons(cards, source, { count = RANKED_COUNTS[0], progress = () => {} } = {}) {
   const entrants = [...cards].sort((a, b) => a.id.localeCompare(b.id));
@@ -222,6 +227,9 @@ export function runRankedSeasons(cards, source, { count = RANKED_COUNTS[0], prog
     if ((trial + 1) % 20 === 0 || trial + 1 === count) progress(trial + 1, count);
   }
   const matchups = wins.map(row => [...row]);
+  const leagueOuts = sum(totals, row => row.O);
+  // Align the pooled FIP with the ERA of the same batch of games.
+  const fipConstant = (27 * sum(totals, row => row.ER) - 3 * sum(totals, row => row.fipNumerator)) / leagueOuts;
   const table = teams.map(({ id, name }, i) => {
     const won = sum(matchups[i], value => value);
     const games = count * RANKED_GAMES;
@@ -231,9 +239,9 @@ export function runRankedSeasons(cards, source, { count = RANKED_COUNTS[0], prog
     });
     const winRate = sum(perOpponent, value => value) / perOpponent.length;
     const points = 1500 + 400 * Math.log10(odds(winRate));
-    const { bat, RA, O, ER, DRS } = totals[i];
+    const { bat, RA, O, ER, DRS, fipNumerator } = totals[i];
     return { id, name, index: i, wins: won, games, winRate, points, RS: bat.R / count, RA: RA / count,
-      OPS: rates(bat, "bat").OPS, ERA: ER * 27 / O, DRS: DRS / count };
+      OPS: rates(bat, "bat").OPS, ERA: ER * 27 / O, FIP: fipConstant + fipNumerator * 3 / O, DRS: DRS / count };
   }).sort((a, b) => b.points - a.points || (b.RS - b.RA) - (a.RS - a.RA) || a.id.localeCompare(b.id));
   return { count, table, matchups, rosterKey: rankedRosterKey(entrants) };
 }

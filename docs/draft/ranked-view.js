@@ -33,14 +33,16 @@ function resultsView(result, rosterKey, run) {
     + '</select></label><label>第二隊<select id="ranked-second">' + options(b.id) + '</select></label></div>';
   const rows = result.table.map((row, i) => [i + 1, '<b>' + html(teamLabel(row, result.table)) + '</b>',
     number(Math.round(row.points)), pct(row.winRate, 2), row.RS.toFixed(1), row.RA.toFixed(1),
-    decimal(row.OPS), row.ERA.toFixed(2), (row.DRS >= 0.05 ? "+" : "") + row.DRS.toFixed(1)]);
+    decimal(row.OPS), row.ERA.toFixed(2), Number.isFinite(row.FIP) ? row.FIP.toFixed(2) : "—",
+    (row.DRS >= 0.05 ? "+" : "") + row.DRS.toFixed(1)]);
   return panel("排位排行榜", '<div class="stack"><p class="meta">' + number(result.count) + ' 個球季 · '
     + result.table.length + ' 支陣容 · ' + html(date.date + " " + date.clock) + '</p>'
     + '<div class="buttons">' + button("下載排位結果", "download-ranked", { disabled: Boolean(run) }) + '</div>'
     + (rosterKey !== result.rosterKey ? '<p class="status-note">已存陣容或排陣有更新。重新模擬可取得本輪排名。</p>' : '')
-    + '<p class="meta ranked-scroll-tip">左右滑動表格可查看得失分、OPS、ERA 和 DRS。</p>'
-    + table(["名次", "陣容", "排位分", "勝率", "得分", "失分", "OPS", "ERA", "DRS"], rows, "排位排行榜")
-    + '<p class="meta">得分、失分與 DRS 為每季平均。OPS 依全批次打擊數據結算，ERA 依自責分與投球局數結算。</p></div>')
+    + '<p class="meta ranked-scroll-tip">左右滑動表格可查看得失分、OPS、ERA、FIP 和 DRS。</p>'
+    + table(["名次", "陣容", "排位分", "勝率", "得分", "失分", "OPS", "ERA", "FIP", "DRS"], rows, "排位排行榜")
+    + (result.table.some(row => !Number.isFinite(row.FIP)) ? '<p class="meta">重新模擬即可取得 FIP。</p>' : '')
+    + '<p class="meta">得分、失分與 DRS 為每季平均。OPS 依全批次打擊數據結算，ERA 與 FIP 依全批次投球數據結算。</p></div>')
     + panel("兩隊交手比較", '<div class="stack ranked-comparison">' + picker
       + '<div id="ranked-pair-result">' + rankedPair(result, a.id, b.id) + '</div></div>');
 }
