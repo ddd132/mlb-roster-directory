@@ -295,13 +295,22 @@ dialog::backdrop { background: #102138a8; }
   border-radius: var(--radius); color: var(--ink); background: var(--paper); text-decoration: none; overflow-wrap: anywhere; }
 .public-record-card:hover { border-color: var(--blue); background: var(--blue-soft); }
 .public-record-card strong { font-size: 1.2rem; }
-.public-arena-panel { margin-top: 1rem; }
-.public-arena-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .7rem;
-  list-style: none; margin: 0; padding: 0; }
-.public-arena-card { display: grid; gap: .35rem; padding: .8rem; background: #f6f9fd;
-  border: 1px solid var(--line); border-radius: 11px; overflow-wrap: anywhere; }
-.public-arena-card h3 { font-size: 1.14rem; }
-.public-arena-card .buttons { margin-top: .2rem; gap: .45rem; }
+.public-arena-panel { margin-top: .75rem; padding: .45rem .7rem .35rem; }
+.public-arena-panel .panel-head { margin-bottom: .2rem; }
+.public-arena-panel h2 { font-size: 1rem; }
+.public-arena-list { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min(100%, 9.5rem), 1fr);
+  gap: .45rem; list-style: none; margin: 0; padding: .2rem;
+  overflow-x: auto; scrollbar-width: thin; scroll-snap-type: x proximity; scroll-padding-inline: .2rem; }
+.public-arena-list:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.public-arena-card { display: flex; flex-direction: column; gap: .08rem; min-width: 0; padding: .34rem .48rem .14rem;
+  background: #f6f9fd; border: 1px solid var(--line); border-radius: 9px; overflow-wrap: anywhere; scroll-snap-align: start; }
+.public-arena-card h3 { font-size: .94rem; line-height: 1.3; }
+.public-arena-card .meta { font-size: .72rem; line-height: 1.35; }
+.public-arena-card .meta span { white-space: nowrap; }
+.public-arena-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .45rem; margin-top: auto; }
+.public-arena-actions :is(button, a) { display: inline-flex; align-items: center; min-height: 40px; font-size: .8rem; white-space: nowrap; }
+.public-arena-actions .btn { color: var(--blue); padding: .18rem .42rem; }
+.public-arena-actions a { text-decoration-thickness: 1px; text-underline-offset: .15em; }
 .public-record-section > summary { font-size: 1.05rem; }
 .public-record-section[open] > summary { margin-bottom: .45rem; }
 .public-game-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .55rem;

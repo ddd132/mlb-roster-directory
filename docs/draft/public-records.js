@@ -6,7 +6,8 @@ import { button, html, panel, table } from "./view.js";
 const folder = new URL("../data/public-records/", import.meta.url);
 const content = document.getElementById("public-records");
 const dialog = document.getElementById("public-game-dialog");
-const id = new URL(location.href).searchParams.get("record");
+const query = new URL(location.href).searchParams;
+const id = query.get("record");
 const labels = { season: "31 隊擴編聯賽", arena: "32 隊擂台", duel: "雙隊對戰", ranked: "排位賽" };
 const value = cell => html(cell == null || cell === "" ? "—" : cell);
 const dateText = date => date ? taipeiTime(date).date : "";
@@ -26,6 +27,21 @@ function recordTable({ title, headers, rows }, opened = false) {
   if (!rows.length) return "";
   return '<details class="panel public-record-section"' + (opened ? ' open' : '') + '><summary>' + html(title) + '</summary>'
     + table(headers, rows.map(row => row.map(value)), title) + '</details>';
+}
+
+function rosterSection(record, { title, headers, rows }) {
+  const byClub = new Map();
+  for (const [club, ...player] of rows) {
+    if (!byClub.has(club)) byClub.set(club, []);
+    byClub.get(club).push(player);
+  }
+  const clubs = [...byClub];
+  const selected = record.rosters?.findIndex(card => card.id === query.get("team"));
+  const first = clubs[selected] ?? clubs[0];
+  const body = [first, ...clubs.filter(club => club !== first)].map(([club, players], i) =>
+    '<details class="subpanel public-record-section"' + (i === 0 ? ' open' : '') + '><summary>' + html(club)
+    + '</summary>' + table(headers.slice(1), players.map(row => row.map(value)), club + " " + title) + '</details>').join("");
+  return panel(title, body, "public-roster-panel");
 }
 
 function gameList(matches) {
@@ -51,6 +67,8 @@ function gameList(matches) {
 }
 
 function recordPage(record) {
+  const roster = record.tables.find(sheet => sheet.title === "40 人名單" && sheet.rows.length);
+  const stats = record.tables.filter(sheet => sheet !== roster);
   const challenges = (record.rosters ?? []).map(card =>
     '<a class="btn btn-primary btn-small" href="draft-game.html?challenge=' + encodeURIComponent(card.id)
     + '#arena">挑戰 ' + html(card.name) + '</a>').join("");
@@ -60,7 +78,8 @@ function recordPage(record) {
     + '<h1>' + html(record.title) + '</h1><p>' + html(record.subtitle) + '</p>'
     + (record.champion ? '<p><strong>冠軍</strong> ' + html(record.champion) + '</p>' : '') + '</section>'
     + (challenges ? '<div class="buttons">' + challenges + '</div>' : '')
-    + record.tables.map((sheet, index) => recordTable(sheet, index === 0)).join("") + gameList(record.matches);
+    + (roster ? rosterSection(record, roster) : '')
+    + stats.map((sheet, index) => recordTable(sheet, !roster && index === 0)).join("") + gameList(record.matches);
 }
 
 function renderGame(game) {

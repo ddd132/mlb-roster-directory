@@ -16,13 +16,14 @@ function arenaRivalOptions(cards, publicCards) {
 
 export function publicArenaView(cards, ready) {
   if (!cards.length) return "";
-  return panel("公開挑戰陣容", '<ul class="public-arena-list">' + cards.map(card =>
-    '<li class="public-arena-card"><h3>' + html(card.name) + '</h3><p class="meta">' + html(card.year) + ' 年 · '
-    + html(card.wins) + ' 勝 ' + html(card.losses) + ' 敗' + (card.publisher ? ' · ' + html(card.publisher) + '發布' : '') + '</p><div class="buttons">'
-    + button("挑戰這支陣容", "public-arena-challenge", { cls: "btn-primary btn-small", disabled: !ready,
+  return panel("公開挑戰陣容", '<ul class="public-arena-list" aria-label="可挑戰的公開陣容" tabindex="0">' + cards.map(card =>
+    '<li class="public-arena-card"><h3>' + html(card.name) + '</h3><p class="meta">' + html(card.wins) + '–' + html(card.losses)
+    + (card.publisher ? ' · <span>' + html(card.publisher) + '發布</span>' : '') + '</p><div class="public-arena-actions">'
+    + button("挑戰", "public-arena-challenge", { cls: "btn-small", disabled: !ready,
       data: 'data-id="' + html(card.id) + '" aria-label="挑戰 ' + html(card.name) + '"' })
-    + '<a class="btn btn-small" href="draft-records.html?record=' + encodeURIComponent(card.recordId)
-    + '">名單與戰報</a></div></li>').join("") + '</ul>', "public-arena-panel");
+    + '<a href="draft-records.html?record=' + encodeURIComponent(card.recordId)
+    + '&amp;team=' + encodeURIComponent(card.id) + '" aria-label="查看 ' + html(card.name) + ' 的名單與戰報">名單與戰報</a></div></li>').join("")
+    + '</ul>', "public-arena-panel");
 }
 
 export function rosterArenaForm(card, opponents, ready, publicCards = []) {
