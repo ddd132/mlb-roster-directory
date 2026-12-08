@@ -89,6 +89,30 @@ def game_report(game, players, clubs):
     return {"score": game["score"], "lines": game["lines"], "teams": teams, "plays": plays}
 
 
+def published_roster(card, record):
+    ids = card["ids"]
+    if len(ids) != 40 or len(set(ids)) != 40 or any(not isinstance(player, int) or player <= 0 for player in ids):
+        raise ValueError(f'陣容「{card["name"]}」需要 40 位不同球員。')
+    raw = card["config"]
+
+    def lineup(rows):
+        return [{"position": row["position"], "id": row.get("id")} for row in rows]
+
+    config = {"lineup": lineup(raw["lineup"]), "rotation": raw["rotation"], "bench": raw["bench"], "closer": raw.get("closer")}
+    if raw.get("platoon"):
+        config["platoon"] = {hand: lineup(raw["platoon"][hand]) for hand in ("left", "right") if hand in raw["platoon"]}
+    for key in ("manualDH", "openingRoster", "pitcherCallups", "priority", "strategy"):
+        if key in raw:
+            config[key] = raw[key]
+    ident = "public-" + hashlib.sha256(card["id"].encode("utf-8")).hexdigest()[:24]
+    result = {"format": 1, "id": ident, "name": card["name"], "year": card["year"], "createdAt": card.get("createdAt"),
+              "ids": ids, "config": config, "wins": record["w"], "losses": record["l"]}
+    opening = card.get("opening")
+    if opening and len(set(opening)) == len(opening) == 26 and set(opening) <= set(ids):
+        result["opening"] = opening
+    return result
+
+
 def season_record(archive, source):
     save, players, clubs = source["save"], source["players"], source["teams"]
     kind = "arena" if save.get("arena") else "season" if save.get("league") else "duel"
@@ -110,6 +134,13 @@ def season_record(archive, source):
     headers, rows = read_csv(archive, "逐場戰績")
     path_column = headers.index("戰報檔案")
     own = save["league"]["records"]["0"]["regular"] if save.get("league") else save["records"][0]
+    cards = [published_roster({
+        "id": save.get("cardId") or save["id"], "name": save["name"], "year": save["year"], "createdAt": save["createdAt"],
+        "ids": save["rosters"][0], "config": save["configs"][0],
+        "opening": (save.get("league") or {}).get("openingReport", {}).get("opening"),
+    }, own)]
+    if kind == "arena":
+        cards.append(published_roster(rival, save["league"]["records"]["1"]["regular"]))
     subtitle = f'{save["year"]} 年 · {len(save["played"])} 場例行賽 · {own["w"]} 勝 {own["l"]} 敗'
     if save["phase"] != "complete":
         subtitle += " · 球季進行中"
@@ -127,7 +158,7 @@ def season_record(archive, source):
             report_ids[path] = report_id
         matches.append([*row[:path_column], report_id])
     detail = {"tables": tables, "champion": champion, "matches": {"headers": headers[:path_column], "rows": matches}}
-    return kind, title, subtitle, save["updatedAt"], save["id"], detail, reports
+    return kind, title, subtitle, save["updatedAt"], save["id"], detail, reports, cards
 
 
 def prepare_record(path):
@@ -135,28 +166,31 @@ def prepare_record(path):
         entries = set(archive.namelist())
         if "球季原始資料.json" in entries:
             source = json.loads(archive.read("球季原始資料.json"))
-            kind, title, subtitle, date, reference, detail, reports = season_record(archive, source)
+            kind, title, subtitle, date, reference, detail, reports, cards = season_record(archive, source)
         elif "排位原始資料.json" in entries:
             source = json.loads(archive.read("排位原始資料.json"))
             kind, title = "ranked", "排位賽結果"
             subtitle = f'{source["count"]:,} 季 · {len(source["table"])} 支陣容'
             date, reference = source["date"], source["date"] + "|" + source["rosterKey"]
-            detail, reports = {"tables": sheets(archive, RANKED_SHEETS)}, {}
+            detail, reports, cards = {"tables": sheets(archive, RANKED_SHEETS)}, {}, []
         else:
             raise ValueError("請使用遊戲下載的球季結果或排位結果 ZIP。")
     ident = hashlib.sha256((kind + "|" + reference).encode("utf-8")).hexdigest()[:24]
     datetime.fromisoformat(date.replace("Z", "+00:00"))
-    summary = {"id": ident, "kind": kind, "title": title, "subtitle": subtitle, "date": date}
+    summary = {"id": ident, "kind": kind, "title": title, "subtitle": subtitle, "date": date, "rosters": cards}
     return summary, {**summary, **detail}, reports
 
 
-def add_record(path, site):
+def add_record(path, site, publisher=None):
     summary, detail, reports = prepare_record(path)
     root = site / "data" / "public-records"
     catalog = root / "index.json"
     records = json.loads(catalog.read_text(encoding="utf-8")) if catalog.exists() else []
     ident = summary["id"]
     current = next((record for record in records if record["id"] == ident), None)
+    byline = publisher or (current or {}).get("publisher")
+    if byline:
+        summary["publisher"] = detail["publisher"] = byline.strip()
     summary["publishedAt"] = current["publishedAt"] if current else datetime.now(timezone.utc).isoformat()
     records = [summary] + [record for record in records if record["id"] != ident]
     outputs = {
@@ -181,8 +215,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--site", type=Path, default=Path(__file__).resolve().parents[1] / "docs")
+    parser.add_argument("--publisher")
     args = parser.parse_args()
     try:
-        print(json.dumps(add_record(args.archive, args.site), ensure_ascii=False))
+        print(json.dumps(add_record(args.archive, args.site, args.publisher), ensure_ascii=False))
     except (BadZipFile, KeyError, ValueError, OSError, StopIteration) as error:
         parser.exit(1, f"無法整理公開戰績。{error}\n")

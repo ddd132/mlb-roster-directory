@@ -69,7 +69,7 @@ export function rosterHistory(saves, archived, results = []) {
     }
     const owner = add(card, idFor(save.id) === save.id);
     owner.records.push({ save, side: EXPANSION_TEAM });
-    if (save.arena) {
+    if (save.arena && !save.arena.rival.published) {
       const rival = add(save.arena.rival);
       if (rival !== owner) rival.records.push({ save, side: ARENA_RIVAL });
     }

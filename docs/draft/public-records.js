@@ -10,11 +10,12 @@ const id = new URL(location.href).searchParams.get("record");
 const labels = { season: "31 隊擴編聯賽", arena: "32 隊擂台", duel: "雙隊對戰", ranked: "排位賽" };
 const value = cell => html(cell == null || cell === "" ? "—" : cell);
 const dateText = date => date ? taipeiTime(date).date : "";
+const byline = record => record.publisher ? " · " + html(record.publisher) + "發布" : "";
 let gameReports;
 
 function recordList(records) {
   const links = records.map(record => '<li><a class="public-record-card" href="?record=' + encodeURIComponent(record.id) + '">'
-    + '<span class="meta">' + html(labels[record.kind] ?? "模擬紀錄") + ' · ' + dateText(record.date) + '</span>'
+    + '<span class="meta">' + html(labels[record.kind] ?? "模擬紀錄") + ' · ' + dateText(record.date) + byline(record) + '</span>'
     + '<strong>' + html(record.title) + '</strong><span>' + html(record.subtitle) + '</span></a></li>').join("");
   return '<section class="scoreboard"><h1>公開戰績</h1></section>'
     + (links ? '<ul class="public-record-list" aria-label="模擬紀錄">' + links + '</ul>'
@@ -50,11 +51,15 @@ function gameList(matches) {
 }
 
 function recordPage(record) {
+  const challenges = (record.rosters ?? []).map(card =>
+    '<a class="btn btn-primary btn-small" href="draft-game.html?challenge=' + encodeURIComponent(card.id)
+    + '#arena">挑戰 ' + html(card.name) + '</a>').join("");
   return '<div class="buttons"><a class="btn btn-small" href="draft-records.html">返回公開戰績</a>'
     + button("複製分享連結", "public-copy", { cls: "btn-small" }) + '<span id="public-copy-status" class="meta" role="status"></span></div>'
-    + '<section class="scoreboard public-record-scoreboard"><p class="meta">' + html(labels[record.kind] ?? "模擬紀錄") + '</p>'
+    + '<section class="scoreboard public-record-scoreboard"><p class="meta">' + html(labels[record.kind] ?? "模擬紀錄") + byline(record) + '</p>'
     + '<h1>' + html(record.title) + '</h1><p>' + html(record.subtitle) + '</p>'
     + (record.champion ? '<p><strong>冠軍</strong> ' + html(record.champion) + '</p>' : '') + '</section>'
+    + (challenges ? '<div class="buttons">' + challenges + '</div>' : '')
     + record.tables.map((sheet, index) => recordTable(sheet, index === 0)).join("") + gameList(record.matches);
 }
 

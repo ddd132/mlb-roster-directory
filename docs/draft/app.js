@@ -35,6 +35,7 @@ const forecastFile = new URL("../data/draft-forecast.json.gz", import.meta.url);
 const expansionFile = new URL("../data/draft-expansion.json.gz", import.meta.url);
 const fieldingFile = new URL("../data/draft-fielding.json.gz", import.meta.url);
 const draftPlayerStatsFile = new URL("../data/draft-player-stats.json.gz", import.meta.url);
+const publicRecordsFile = new URL("../data/public-records/index.json", import.meta.url);
 const page = {
   view: "home", search: "", position: "", selected: new Set(), round: null, month: "all", analysisSide: 0,
   filters: { team: "all", type: "bat", search: "", sort: DEFAULT_PLAYER_SORT.bat }, leaders: newLeaderFilters(), running: false, pausing: false,
@@ -46,6 +47,7 @@ const page = {
 let archive, forecastArchive, snapshot, save, pool, schedule, worker, leaguePlan;
 let historicalStats, draftStatsRequest, activeDraftStatsPlayer, rosterCardPool;
 let saves = [], historyIndex = rosterHistory([], []);
+let publicCards = [];
 let rosterCheck, checkedRosterAt = 0, rosterIsLive = false;
 const tasks = new Map();
 let jobId = 0;
@@ -69,6 +71,7 @@ function activeYear() {
 
 function setRoute() {
   const url = new URL(location.href);
+  url.searchParams.delete("challenge");
   if (page.rosterId) url.searchParams.set("roster", page.rosterId);
   else url.searchParams.delete("roster");
   if (["home", "roster", "ranked"].includes(page.view)) {
@@ -88,16 +91,28 @@ function findRoster(id) {
   return historyIndex.groups.find(group => group.card.id === canonical);
 }
 
+async function loadPublicRosters() {
+  const records = await loadArchive(publicRecordsFile);
+  const known = new Map();
+  const add = (record, card) => {
+    if (card && !known.has(card.id)) known.set(card.id, { ...card, published: true, recordId: record.id, publisher: record.publisher });
+  };
+  // Prefer the season exported by the team itself when it also appears as a visiting rival.
+  for (const record of records) add(record, record.rosters?.[0]);
+  for (const record of records) for (const card of record.rosters?.slice(1) ?? []) add(record, card);
+  publicCards = [...known.values()];
+}
+
 function render() {
   if (page.view === "home") {
     content.innerHTML = home({ snapshot, archive, history: historyIndex, seed: page.seed,
-      ready: Boolean(snapshot && archive), refreshing: page.refreshing });
+      ready: Boolean(snapshot && archive), refreshing: page.refreshing, publicCards });
     updateArenaOptions(document.getElementById("new-arena"));
     return;
   }
   if (page.view === "roster") {
     content.innerHTML = rosterView(findRoster(page.rosterId), historyIndex.groups.map(group => group.card), page.rosterTab,
-      Boolean(snapshot && archive));
+      Boolean(snapshot && archive), publicCards);
     return;
   }
   if (page.view === "ranked") {
@@ -413,7 +428,10 @@ async function prepareSave(selected, data) {
 async function poolForRosters(source, suffix, entrants, models) {
   const missing = new Set(entrants.flatMap(card => card.ids.filter(id => !source.players[id])));
   if (!missing.size) return source;
-  const previous = await Promise.all([...new Set(entrants.map(card => card.poolKey))].map(loadPool));
+  const previous = await Promise.all([...new Set(entrants.map(card => card.poolKey).filter(Boolean))].map(loadPool));
+  if (entrants.some(card => card.published && card.ids.some(id => missing.has(id)))) {
+    previous.push(await ratedPool(await fetchSnapshot()));
+  }
   const players = { ...source.players };
   for (const id of missing) {
     const saved = previous.find(data => data?.players[id]);
@@ -430,7 +448,8 @@ async function startNew(form) {
   const arena = form.id !== "new-game";
   const useSaved = arena && input.get("arenaMode") === "saved";
   if (arena) await refreshLocalSaves();
-  const rival = arena ? findRoster(input.get("rival"))?.card : null;
+  const rivalId = input.get("rival");
+  let rival = arena ? publicCards.find(card => card.id === rivalId) ?? findRoster(rivalId)?.card : null;
   const challenger = useSaved ? findRoster(input.get("challenger"))?.card : null;
   if (arena && !rival) throw new Error("請選擇一份已選滿 40 人的存檔作為第 31 隊。");
   if (useSaved && !challenger) throw new Error("請選擇一份已選滿 40 人的存檔作為第 32 隊。");
@@ -443,13 +462,14 @@ async function startNew(form) {
   const [live, models] = await Promise.all([checkRoster(), loadForecastData()]);
   let gamePool = await ratedPool(snapshot);
   const initial = newSave(gamePool, nickname, seed, year);
-  const game = rival ? arenaSave(initial, rival, challenger) : initial;
   const entrants = [rival, challenger].filter(Boolean);
   if (rival) {
-    gamePool = await poolForRosters(gamePool, "arena|" + game.id, entrants, models);
-    game.poolKey = gamePool.key;
-  } else if (input.get("mode") === "league") game.expansion = leagueOptions(Object.fromEntries(input));
-  await prepareSave(await writeSave(game, { pool: gamePool, cards: entrants }), gamePool);
+    gamePool = await poolForRosters(gamePool, "arena|" + initial.id, entrants, models);
+    if (rival.published) rival = { ...importRosterCard(JSON.stringify(rival), gamePool), published: true };
+  }
+  const game = rival ? arenaSave({ ...initial, poolKey: gamePool.key }, rival, challenger) : initial;
+  if (!rival && input.get("mode") === "league") game.expansion = leagueOptions(Object.fromEntries(input));
+  await prepareSave(await writeSave(game, { pool: gamePool, cards: entrants.filter(card => !card.published) }), gamePool);
   if (challenger) {
     page.rosterId = challenger.id;
     page.rosterTab = "matches";
@@ -843,6 +863,17 @@ function updateArenaOptions(form) {
   submit.disabled = form.dataset.ready !== "true" || !rival.value || (useSaved && !challenger.value);
 }
 
+function choosePublicRival(id) {
+  const form = document.getElementById("new-arena");
+  if (!form || !publicCards.some(card => card.id === id)) throw new Error("找不到這套公開陣容。");
+  form.elements.rival.value = id;
+  const saved = form.querySelector('[name="arenaMode"][value="saved"]');
+  if (!saved.disabled) saved.checked = true;
+  updateArenaOptions(form);
+  form.scrollIntoView({ block: "start" });
+  form.querySelector('[name="arenaMode"]:checked').focus({ preventScroll: true });
+}
+
 function method() {
   const year = activeYear();
   const documentSource = '<div class="source-box">' + (pool ? "鎖定名單 " + html(pool.rosterDate) + " · " : "")
@@ -993,7 +1024,7 @@ async function addArenaCard(form) {
 async function openingPage() {
   const url = new URL(location.href);
   const id = url.searchParams.get("save");
-  const [storage, source] = await Promise.allSettled([refreshLocalSaves(), loadSource()]);
+  const [storage, source] = await Promise.allSettled([refreshLocalSaves(), loadSource(), loadPublicRosters()]);
   if (storage.status === "rejected") announce("目前無法開啟本機存檔。請使用允許網站儲存資料的瀏覽器。", "error");
   if (source.status === "rejected") announce("開局資料暫時無法讀取。已有存檔仍可繼續。", "error");
   const group = findRoster(url.searchParams.get("roster"));
@@ -1003,7 +1034,11 @@ async function openingPage() {
     await resume(id, url.hash);
   } else if (url.hash === "#ranked" && storage.status === "fulfilled") await openRanked(false);
   else if (group) openRoster(group.card.id);
-  else render();
+  else {
+    render();
+    const challenge = url.searchParams.get("challenge");
+    if (challenge) choosePublicRival(challenge);
+  }
 }
 
 function askDeleteSave(id) {
@@ -1052,6 +1087,7 @@ const actions = {
   "confirm-delete-save": el => removeSave(el.dataset.id),
   home: async () => { await refreshLocalSaves(); goHome(); },
   "open-roster": el => openRoster(el.dataset.id),
+  "public-arena-challenge": el => choosePublicRival(el.dataset.id),
   "open-ranked": () => openRanked(),
   "run-ranked": el => runRanked(Number(el.dataset.count)),
   "download-season": () => downloadResults(),

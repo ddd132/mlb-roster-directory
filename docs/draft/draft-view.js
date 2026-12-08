@@ -1,5 +1,5 @@
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
-import { arenaHome, rosterArenaForm } from "./arena-view.js";
+import { arenaHome, publicArenaView, rosterArenaForm } from "./arena-view.js";
 import { rosterReplaySource } from "./arena.js";
 import { canField } from "./fielding.js";
 import { canStart } from "./pitching-roles.js";
@@ -56,7 +56,7 @@ function rosterList(groups, drafts) {
     + (!groups.length && !drafts.length ? '<p class="help">這台裝置還沒有存檔。</p>' : "");
 }
 
-export function rosterView(group, cards, selected, ready) {
+export function rosterView(group, cards, selected, ready, publicCards = []) {
   const { card, records } = group;
   const tabs = [
     ["seasons", "球季紀錄", records.filter(({ save }) => !save.arena && !save.replayOf)],
@@ -72,17 +72,17 @@ export function rosterView(group, cards, selected, ready) {
     + '</div><section class="panel"><div class="panel-head"><h1 id="roster-title" tabindex="-1">' + html(card.name) + '</h1></div>'
     + '<div class="buttons">' + button(rosterReplaySource(group) ? "重跑球季" : "開始球季", "roster-replay", { cls: "btn-primary" })
     + button("查看 40 人名單", "arena-card", { data: 'data-id="' + html(card.id) + '" aria-haspopup="dialog"' }) + '</div>'
-    + rosterArenaForm(card, opponents, ready) + '</section><section class="panel">' + nav
+    + rosterArenaForm(card, opponents, ready, publicCards) + '</section><section class="panel">' + nav
     + (items.length ? '<ul class="save-list" aria-label="' + label + '">' + items.map(({ save, side }) => savedGameRow(save, side)).join("") + '</ul>'
       : '<p class="meta">目前沒有' + label + '。</p>') + '</section></div>';
 }
 
-export function home({ snapshot, archive, history, seed, ready, refreshing }) {
+export function home({ snapshot, archive, history, seed, ready, refreshing, publicCards = [] }) {
   const { groups, drafts, results } = history;
   const cards = groups.map(group => group.card);
   return '<section class="hero"><h1>MLB 文字選秀對戰</h1><p>從 30 支 MLB 球團選出 40 人，帶隊進入擴編聯賽。</p>'
     + '<div class="hero-totals"><span><strong>30</strong> 輪選秀</span><span><strong>40</strong> 人名單</span>'
-    + '<span><strong>162</strong> 場逐球模擬</span></div></section><div class="cols">'
+    + '<span><strong>162</strong> 場逐球模擬</span></div></section>' + publicArenaView(publicCards, ready && !refreshing) + '<div class="cols">'
     + panel("開始選秀", '<form id="new-game"><div class="form-grid">'
       + '<label class="wide">你的球隊名稱<input name="name" required maxlength="24" value="我的球隊" autocomplete="off"></label>'
       + '<label>亂數種子<input id="start-seed" name="seed" maxlength="60" required value="' + html(seed) + '" autocomplete="off"></label>'
@@ -98,7 +98,7 @@ export function home({ snapshot, archive, history, seed, ready, refreshing }) {
       + '<div class="form-controls"><button class="btn btn-primary" type="submit"' + (!ready || refreshing ? " disabled" : "") + '>新遊戲</button>'
       + button("換一個種子", "seed", { cls: "btn-small" }) + '</div></form><p class="help">相同名單快照、種子、陣容與選擇可重現賽季。進度儲存在這台裝置。</p>', "pick-panel")
     + '<div class="stack"><div id="saved-rosters">' + panel("繼續遊戲", rosterList(groups, drafts)) + '</div>'
-    + arenaHome(cards, drafts.length > 0, results, ready && !refreshing)
+    + arenaHome(cards, drafts.length > 0, results, ready && !refreshing, publicCards)
     + panel("排位賽", '<p class="meta">讓所有已存陣容一鍵模擬 1,000 或 2,000 個球季。</p><div class="buttons">'
       + button("進入排位賽", "open-ranked") + '</div>')
     + panel("開局資料", snapshot

@@ -8,30 +8,49 @@ function arenaOptions(cards) {
     + ' · ' + card.year + ' · #' + html(card.id.slice(0, 6)) + '</option>').join("");
 }
 
-export function rosterArenaForm(card, opponents, ready) {
-  return '<details class="subpanel"><summary>對戰其他陣容</summary>' + (opponents.length
+function arenaRivalOptions(cards, publicCards) {
+  return (publicCards.length ? '<optgroup label="公開陣容">' + publicCards.map(card =>
+    '<option value="' + html(card.id) + '">' + html(card.name) + ' · ' + html(card.year) + ' 年</option>').join("") + '</optgroup>' : "")
+    + (cards.length ? '<optgroup label="本機陣容">' + arenaOptions(cards) + '</optgroup>' : "");
+}
+
+export function publicArenaView(cards, ready) {
+  if (!cards.length) return "";
+  return panel("公開挑戰陣容", '<ul class="public-arena-list">' + cards.map(card =>
+    '<li class="public-arena-card"><h3>' + html(card.name) + '</h3><p class="meta">' + html(card.year) + ' 年 · '
+    + html(card.wins) + ' 勝 ' + html(card.losses) + ' 敗' + (card.publisher ? ' · ' + html(card.publisher) + '發布' : '') + '</p><div class="buttons">'
+    + button("挑戰這支陣容", "public-arena-challenge", { cls: "btn-primary btn-small", disabled: !ready,
+      data: 'data-id="' + html(card.id) + '" aria-label="挑戰 ' + html(card.name) + '"' })
+    + '<a class="btn btn-small" href="draft-records.html?record=' + encodeURIComponent(card.recordId)
+    + '">名單與戰報</a></div></li>').join("") + '</ul>', "public-arena-panel");
+}
+
+export function rosterArenaForm(card, opponents, ready, publicCards = []) {
+  const choices = arenaRivalOptions(opponents, publicCards);
+  return '<details class="subpanel"><summary>對戰其他陣容</summary>' + (choices
     ? '<form id="roster-arena" class="stack"><input type="hidden" name="arenaMode" value="saved">'
       + '<input type="hidden" name="challenger" value="' + html(card.id) + '">'
-      + '<label>選擇對手（第 31 隊）<select name="rival" required><option value="">選擇已存檔的陣容</option>'
-      + arenaOptions(opponents) + '</select></label><div class="buttons"><button class="btn btn-primary" type="submit"'
+      + '<label>選擇對手（第 31 隊）<select name="rival" required><option value="">選擇陣容</option>'
+      + choices + '</select></label><div class="buttons"><button class="btn btn-primary" type="submit"'
       + (ready ? '' : ' disabled') + '>帶入兩隊陣容</button></div></form>'
     : '<p class="meta">再完成一支球隊的選秀，即可從這裡開打 32 隊擂台。</p>') + '</details>';
 }
 
-export function arenaHome(cards, hasDrafts, results, ready) {
+export function arenaHome(cards, hasDrafts, results, ready, publicCards = []) {
   const choices = arenaOptions(cards);
+  const rivals = arenaRivalOptions(cards, publicCards);
   const empty = hasDrafts ? '在「繼續遊戲」接著選秀，選滿 40 人即可加入擂台。'
     : '請用原本玩遊戲的瀏覽器開啟此頁，即可讀取該瀏覽器的存檔。';
-  const canUseTwo = cards.length >= 2;
+  const canUseTwo = cards.length > 0 && cards.length + publicCards.length >= 2;
   const start = '<form id="new-arena" class="stack" data-ready="' + ready + '">'
     + '<fieldset class="arena-modes"><legend>對戰方式</legend><div class="arena-mode-options">'
-    + '<label><input type="radio" name="arenaMode" value="draft" checked>舊隊迎戰新選秀隊</label>'
+    + '<label><input type="radio" name="arenaMode" value="draft" checked>新選秀隊迎戰</label>'
     + '<label><input type="radio" name="arenaMode" value="saved"' + (canUseTwo ? '' : ' disabled')
-    + '>兩支已選隊伍對戰' + (canUseTwo ? '' : '（需兩份陣容）') + '</label></div></fieldset>'
-    + '<label>從現有存檔匯入第 31 隊<select id="arena-rival" name="rival" required'
-    + (choices ? '' : ' disabled') + '><option value="">' + (choices ? '選擇已選滿 40 人的隊伍' : '目前沒有可匯入的 40 人陣容')
-    + '</option>' + choices + '</select></label>'
-    + (choices ? '' : '<p class="help">' + empty + '</p>')
+    + '>用已存陣容迎戰' + (canUseTwo ? '' : '（需可用的本機陣容與對手）') + '</label></div></fieldset>'
+    + '<label>選擇對手（第 31 隊）<select id="arena-rival" name="rival" required'
+    + (rivals ? '' : ' disabled') + '><option value="">' + (rivals ? '選擇陣容' : '目前沒有可用的 40 人陣容')
+    + '</option>' + rivals + '</select></label>'
+    + (rivals ? '' : '<p class="help">' + empty + '</p>')
     + '<label>第 32 隊名稱<input name="name" value="我的挑戰者" maxlength="24" required autocomplete="off"></label>'
     + '<label hidden>選擇第 32 隊（你的操作隊伍）<select id="arena-challenger" name="challenger" disabled required>'
     + '<option value="">選擇另一支已選滿 40 人的隊伍</option>' + choices + '</select></label>'

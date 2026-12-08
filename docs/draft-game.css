@@ -295,6 +295,13 @@ dialog::backdrop { background: #102138a8; }
   border-radius: var(--radius); color: var(--ink); background: var(--paper); text-decoration: none; overflow-wrap: anywhere; }
 .public-record-card:hover { border-color: var(--blue); background: var(--blue-soft); }
 .public-record-card strong { font-size: 1.2rem; }
+.public-arena-panel { margin-top: 1rem; }
+.public-arena-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .7rem;
+  list-style: none; margin: 0; padding: 0; }
+.public-arena-card { display: grid; gap: .35rem; padding: .8rem; background: #f6f9fd;
+  border: 1px solid var(--line); border-radius: 11px; overflow-wrap: anywhere; }
+.public-arena-card h3 { font-size: 1.14rem; }
+.public-arena-card .buttons { margin-top: .2rem; gap: .45rem; }
 .public-record-section > summary { font-size: 1.05rem; }
 .public-record-section[open] > summary { margin-bottom: .45rem; }
 .public-game-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .55rem;
