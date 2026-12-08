@@ -1,7 +1,7 @@
 import { arenaStandings, exportRosterCard } from "./arena.js";
 import { ARENA_RIVAL, EXPANSION_TEAM } from "./league-schedule.js";
 import { gameId } from "./league-progress.js";
-import { button, decimal, html, labelFor, panel, pct, shortDate, table } from "./view.js";
+import { button, decimal, draftStatsButton, html, labelFor, panel, pct, shortDate, table } from "./view.js";
 
 function arenaOptions(cards) {
   return cards.map(card => '<option value="' + html(card.id) + '">' + html(card.name)
@@ -55,9 +55,10 @@ export function arenaCardView(card, pool) {
   const groups = card.opening ? [["開季登錄", card.opening], ["深度名單", card.ids.filter(id => !opening.has(id))]]
     : [["40 人名單", card.ids]];
   return groups.map(([title, ids]) => '<h3 class="section-heading">' + title + '</h3>'
-    + table(["球員", "主要守位"], ids.map(id => [
+    + table(["球員", "主要守位", "數據"], ids.map(id => [
       labelFor(pool, id), html(pool.players[id]?.positionZh ?? pool.players[id]?.position ?? "—"),
-    ]), title)).join("")
+      draftStatsButton(pool.players[id]),
+    ]), title, "roster-stats-table")).join("")
     + '<details class="subpanel"><summary>複製陣容卡</summary><label>陣容卡<textarea rows="4" readonly>'
     + html(exportRosterCard(card)) + '</textarea></label></details>';
 }

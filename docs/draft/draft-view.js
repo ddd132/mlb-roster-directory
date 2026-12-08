@@ -8,7 +8,7 @@ import { taipeiTime } from "../mlb.js";
 import { GM_QUOTAS } from "./gm.js";
 import { ARENA_RIVAL, DIVISIONS } from "./league-schedule.js";
 import { fieldTeam, positionWarnings } from "./lineup.js";
-import { button, html, labelFor, names, panel, positionDisplay, positionName, sideName, table } from "./view.js";
+import { button, draftStatsButton, html, labelFor, names, panel, positionDisplay, positionName, sideName, table } from "./view.js";
 
 const phaseNames = { draft: "選秀中", lineup: "排陣中", season: "球季中", postseason: "季後賽", complete: "已完成球季" };
 const intOption = (value, label, selected) => '<option value="' + value + '"' + (selected ? " selected" : "") + ">" + label + "</option>";
@@ -71,7 +71,7 @@ export function rosterView(group, cards, selected, ready) {
   return '<div class="stack"><div class="buttons">' + button("返回繼續遊戲", "home", { cls: "btn-small" })
     + '</div><section class="panel"><div class="panel-head"><h1 id="roster-title" tabindex="-1">' + html(card.name) + '</h1></div>'
     + '<div class="buttons">' + button(rosterReplaySource(group) ? "重跑球季" : "開始球季", "roster-replay", { cls: "btn-primary" })
-    + button("查看 40 人名單", "arena-card", { data: 'data-id="' + html(card.id) + '"' }) + '</div>'
+    + button("查看 40 人名單", "arena-card", { data: 'data-id="' + html(card.id) + '" aria-haspopup="dialog"' }) + '</div>'
     + rosterArenaForm(card, opponents, ready) + '</section><section class="panel">' + nav
     + (items.length ? '<ul class="save-list" aria-label="' + label + '">' + items.map(({ save, side }) => savedGameRow(save, side)).join("") + '</ul>'
       : '<p class="meta">目前沒有' + label + '。</p>') + '</section></div>';
@@ -117,8 +117,7 @@ function applicantLine(player, selected, blocked, status = "") {
     cls: "draft-candidate", data: 'data-player="' + player.id + '" aria-pressed="' + selected
       + '" aria-label="' + (status ? html(player.name + " · " + status) : (selected ? "取消 " : "選入 ") + html(player.name)) + '"',
     disabled: Boolean(status) || blocked && !selected,
-  }) + button("查看數據", "draft-stats", { cls: "btn-small draft-stats-button",
-    data: 'data-player="' + player.id + '" aria-haspopup="dialog" aria-label="查看 ' + html(player.name) + ' 的逐年數據"' }) + '</li>';
+  }) + draftStatsButton(player) + '</li>';
 }
 
 export function availableList(round, state) {
@@ -199,7 +198,8 @@ export function draftHistory(save, pool) {
 export function draftView(save, pool, round, state) {
   if (!round) {
     return '<div class="stack">' + panel("30 輪選秀完成", '<div class="buttons">' + button("查看球隊與陣容", "view",
-      { cls: "btn-primary", data: 'data-view="lineup"' }) + "</div>" + (save.expansion ? depth(save, pool, 0)
+      { cls: "btn-primary", data: 'data-view="lineup"' })
+      + button("查看 40 人名單", "arena-card", { data: 'aria-haspopup="dialog"' }) + "</div>" + (save.expansion ? depth(save, pool, 0)
         : depth(save, pool, 0) + depth(save, pool, 1) + gmRoster(save.rounds.at(-1)?.gm)))
       + draftHistory(save, pool) + "</div>";
   }
@@ -291,5 +291,6 @@ export function lineupView(save, pool, schedule) {
     + panel("輪值與牛棚", '<div class="form-grid">' + rotations + '<label>終結者'
       + (editable ? selectPlayers(natural.filter(id => !config.rotation.includes(id)), config.closer, pool, "data-closer", "終結者")
         : "<strong>" + labelFor(pool, config.closer) + "</strong>") + '</label></div>' + bench)
-    + panel("完整 40 人名單", [0, 1].map(side => depth(save, pool, side)).join("")) + "</div></div>";
+    + panel("完整 40 人名單", button("查看 40 人名單", "arena-card", { data: 'aria-haspopup="dialog"' })
+      + [0, 1].map(side => depth(save, pool, side)).join("")) + "</div></div>";
 }

@@ -13,7 +13,7 @@ import { seasonReview } from "./season-review.js";
 import { eventName, halfEvents, inningSelect, playersView } from "./season-view.js";
 import { canStart } from "./pitching-roles.js";
 import { ARENA_RIVAL } from "./league-schedule.js";
-import { button, decimal, halfName, html, labelFor, names, panel, pct, positionName, shortDate, table } from "./view.js";
+import { button, decimal, draftStatsButton, halfName, html, labelFor, names, panel, pct, positionName, shortDate, table } from "./view.js";
 
 const recordText = record => record.w + " 勝 " + record.l + " 敗";
 const clubName = (plan, id) => html(plan.teams[id]?.shortNameZh ?? "—");
@@ -126,8 +126,10 @@ export function leagueOpening(save, pool, plan, hand) {
   const roster = opening.opening.filter(id => pool.players[id] && !isLegacyReserve(id)).map(id => {
     const role = pitch.has(id) ? opening.starting.includes(id) ? "先發輪值" : "牛棚" : "野手";
     return [labelFor(pool, id), positionName(pool.players[id].position),
-      role + ((opening.callups ?? []).includes(id) ? " · 名單外新秀遞補" : "")];
+      role + ((opening.callups ?? []).includes(id) ? " · 名單外新秀遞補" : ""), draftStatsButton(pool.players[id])];
   });
+  const reserves = opening.reserves.map(id => [labelFor(pool, id), positionName(pool.players[id].position),
+    draftStatsButton(pool.players[id])]);
   const draftLoss = Object.values(plan.teams).filter(club => club.id !== 0 && (club.gone.length || club.outsideLimit.length)).map(club => [
     clubName(plan, club.id), save.expansion.ownership === "expansion" ? names(pool, club.gone) : "原隊保留",
     names(pool, club.promoted) || "—", names(pool, club.outsideLimit) || "—"]);
@@ -146,8 +148,8 @@ export function leagueOpening(save, pool, plan, hand) {
     + '<div class="stack">' + (save.phase !== "complete" ? manualLineup(save, pool, plan, hand) : "")
     + panel("開季雙套打序", table(["棒次", "守位", "對右投", "守位", "對左投"], platoon, "開季雙套打序"))
     + panel("開季 26 人", '<p class="meta">' + pitch.size + ' 名投手 · ' + (opening.opening.length - pitch.size) + ' 名野手</p>'
-      + table(["球員", "守位", "角色"], roster, "開季 26 人"))
-    + panel("開季 3A 深度", table(["球員", "守位"], opening.reserves.map(id => [labelFor(pool, id), positionName(pool.players[id].position)]), "3A 深度")
+      + table(["球員", "守位", "角色", "數據"], roster, "開季 26 人", "roster-stats-table"))
+    + panel("開季 3A 深度", table(["球員", "守位", "數據"], reserves, "3A 深度", "roster-stats-table")
       + '<p class="meta">先發轉牛棚 · ' + (names(pool, converted) || "—") + '</p>')
     + (save.arena ? "" : panel("擴編後各隊名單", table(["球隊", "選走的球員", "3A 遞補", "模擬登錄限額外"], draftLoss, "擴編名單影響"))) + '</div>';
 }

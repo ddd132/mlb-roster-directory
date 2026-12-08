@@ -305,6 +305,9 @@ dialog::backdrop { background: #102138a8; }
   gap: 10px; align-items: center; min-height: 44px; width: 100%; padding: 8px 12px; }
 .draft-candidate b { min-width: 0; overflow-wrap: anywhere; }
 .draft-stats-button { min-height: 44px; white-space: nowrap; color: var(--blue); }
+.roster-stats-table :is(th, td) { padding-inline: clamp(.32rem, 1.55vw, .63rem); }
+.roster-stats-table :is(th, td):not(:last-child) { white-space: normal; overflow-wrap: anywhere; }
+.roster-stats-table :is(th, td):last-child { width: 1%; text-align: right; }
 .draft-candidate[aria-pressed="true"] { background: #e7f1ff; border-color: #377bd1; color: #123154; }
 .draft-check { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid currentColor; border-radius: 4px; }
 .draft-stats-modal {

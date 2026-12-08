@@ -21,8 +21,15 @@ export const button = (label, action, options = {}) => {
     + (disabled ? " disabled" : "") + ">" + label + "</button>";
 };
 
-export function table(headers, rows, label) {
-  return '<div class="table-wrap" tabindex="0" role="region" aria-label="' + escape(label) + '"><table><thead><tr>'
+export function draftStatsButton(player) {
+  if (!player || isLegacyReserve(player.id)) return "—";
+  return button("查看數據", "draft-stats", { cls: "btn-small draft-stats-button",
+    data: 'data-player="' + player.id + '" aria-haspopup="dialog" aria-label="查看 ' + escape(player.name) + ' 的逐年數據"' });
+}
+
+export function table(headers, rows, label, classes = "") {
+  return '<div class="table-wrap' + (classes ? ' ' + classes : '') + '" tabindex="0" role="region" aria-label="'
+    + escape(label) + '"><table><thead><tr>'
     + headers.map(header => "<th scope=\"col\">" + escape(header) + "</th>").join("")
     + "</tr></thead><tbody>" + rows.map(row => "<tr>" + row.map(cell => "<td>" + cell + "</td>").join("") + "</tr>").join("")
     + "</tbody></table></div>";

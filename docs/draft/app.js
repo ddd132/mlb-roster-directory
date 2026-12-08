@@ -29,6 +29,7 @@ import { activeTabs, button, comparison, html, labelFor, panel, positionDisplay 
 const content = document.getElementById("game-content");
 const message = document.getElementById("game-message");
 const dialog = document.getElementById("game-dialog");
+const draftStatsDialog = document.getElementById("draft-stats-dialog");
 const dataFile = new URL("../data/draft-stats.json.gz", import.meta.url);
 const forecastFile = new URL("../data/draft-forecast.json.gz", import.meta.url);
 const expansionFile = new URL("../data/draft-expansion.json.gz", import.meta.url);
@@ -43,7 +44,7 @@ const page = {
   statClub: 0, rosterId: "", rosterTab: "", rankedResult: null, rankedRun: null,
 };
 let archive, forecastArchive, snapshot, save, pool, schedule, worker, leaguePlan;
-let historicalStats, historicalStatsRequest;
+let historicalStats, draftStatsRequest, activeDraftStatsPlayer, rosterCardPool;
 let saves = [], historyIndex = rosterHistory([], []);
 let rosterCheck, checkedRosterAt = 0, rosterIsLive = false;
 const tasks = new Map();
@@ -186,46 +187,53 @@ function moveTo(view, scroll = true) {
 }
 
 function showModal(title, markup, closeLabel = "關閉", draftStats = false) {
-  dialog.classList.toggle("draft-stats-modal", draftStats);
+  const target = draftStats ? draftStatsDialog : dialog;
+  if (!draftStats) rosterCardPool = null;
   const close = draftStats
     ? '<button class="draft-modal-close" type="submit" aria-label="關閉球員數據" autofocus><span aria-hidden="true">×</span></button>'
     : '<button class="btn btn-small" type="submit" autofocus>' + closeLabel + '</button>';
-  dialog.innerHTML = '<div class="dialog-top"><h2 id="game-dialog-title">' + title + '</h2>'
+  target.innerHTML = '<div class="dialog-top"><h2 id="' + target.getAttribute("aria-labelledby") + '">' + title + '</h2>'
     + '<form method="dialog">' + close + '</form></div>' + markup;
-  if (!dialog.open) dialog.showModal();
+  if (!target.open) target.showModal();
 }
 
 function draftStatsPlayer(id) {
-  return pool?.players[id] ?? page.round?.team.exemptPlayers?.find(player => player.id === id);
+  return pool?.players[id] ?? page.round?.team.exemptPlayers?.find(player => player.id === id) ?? leaguePlan?.pool.players[id];
 }
 
 function selectDraftYear(card, year) {
-  const player = draftStatsPlayer(Number(card.dataset.player));
   card.dataset.year = year;
   for (const control of card.querySelectorAll('[data-action="draft-history-year"]')) {
     control.setAttribute("aria-pressed", String(Number(control.dataset.year) === year));
   }
   card.querySelector("#draft-season-stats").innerHTML =
-    draftYearStats(player, year, archive, forecastArchive, historicalStats, Boolean(historicalStatsRequest));
+    draftYearStats(activeDraftStatsPlayer, year, archive, forecastArchive, historicalStats, Boolean(draftStatsRequest));
 }
 
-function showDraftPlayerStats(id) {
-  const player = draftStatsPlayer(id);
+async function showDraftPlayerStats(player) {
   if (!player) throw new Error("找不到這位球員的數據");
+  if (!archive) archive = await loadArchive(dataFile);
+  activeDraftStatsPlayer = player;
   const year = draftStatYears(archive, forecastArchive)[0];
-  if (!historicalStats && !historicalStatsRequest) {
-    historicalStatsRequest = loadArchive(draftPlayerStatsFile).then(data => {
+  if (!draftStatsRequest && (!historicalStats || !forecastArchive)) {
+    const requests = [];
+    if (!forecastArchive) requests.push(loadForecastData());
+    if (!historicalStats) requests.push(loadArchive(draftPlayerStatsFile).then(data => {
       if (data?.version !== 1 || !data.years) throw new Error("逐年球員數據格式不符");
       historicalStats = data;
-    }).catch(error => console.warn("Could not load draft player season statistics", error))
-      .finally(() => { historicalStatsRequest = null; });
+    }));
+    draftStatsRequest = Promise.allSettled(requests).then(results => {
+      for (const result of results) if (result.status === "rejected") {
+        console.warn("Could not load draft player season statistics", result.reason);
+      }
+    }).finally(() => { draftStatsRequest = null; });
   }
   showModal(html(player.name), draftPlayerHistory(player, year, archive, forecastArchive, historicalStats,
-    Boolean(historicalStatsRequest)), "關閉", true);
-  dialog.scrollTop = 0;
-  const card = dialog.querySelector(".draft-player-history");
-  if (historicalStatsRequest) void historicalStatsRequest.then(() => {
-    if (dialog.open && card.isConnected) selectDraftYear(card, Number(card.dataset.year));
+    Boolean(draftStatsRequest)), "關閉", true);
+  draftStatsDialog.scrollTop = 0;
+  const card = draftStatsDialog.querySelector(".draft-player-history");
+  if (draftStatsRequest) void draftStatsRequest.then(() => {
+    if (draftStatsDialog.open && card.isConnected) selectDraftYear(card, Number(card.dataset.year));
   });
 }
 
@@ -1056,21 +1064,26 @@ const actions = {
   },
   "roster-replay": rosterReplay,
   "arena-card": async el => {
-    const card = findRoster(el.dataset.id)?.card;
-    const source = card && await loadPool(card.poolKey);
-    if (!source) throw new Error("找不到這張陣容卡的球員資料");
+    const id = el.dataset.id;
+    const card = id ? findRoster(id)?.card : rosterCard(save);
+    const source = id && card ? await loadPool(card.poolKey) : pool;
+    if (!card || !source) throw new Error("找不到這張陣容卡的球員資料");
     showModal(html(card.name), arenaCardView(card, source));
+    rosterCardPool = source;
   },
   method,
   view: el => el.dataset.view === "forecast" ? openForecast() : moveTo(el.dataset.view),
   "run-forecast": runForecast,
   "forecast-section": el => { page.forecastSection = el.dataset.tab; render(); },
-  "draft-stats": el => showDraftPlayerStats(Number(el.dataset.player)),
+  "draft-stats": el => {
+    const id = Number(el.dataset.player);
+    return showDraftPlayerStats(dialog.contains(el) ? rosterCardPool?.players[id] : draftStatsPlayer(id));
+  },
   "draft-history-year": el => {
     const card = el.closest(".draft-player-history");
     if (el.dataset.year === card.dataset.year) return;
     selectDraftYear(card, Number(el.dataset.year));
-    dialog.scrollTop = 0;
+    draftStatsDialog.scrollTop = 0;
   },
   pick: el => togglePick(+el.dataset.player),
   "draft-depth": () => showModal("我的守位深度", depthTable(save, pool)),
@@ -1213,7 +1226,7 @@ document.addEventListener("submit", event => {
     if (form.id === "add-pitcher-callup") return pitcherCallupChange(order => { order.push(Number(values.get("pitcher"))); });
     if (form.id === "text-pick") return textualPicks(String(values.get("picktext")));
     if (form.id === "draft-detail") {
-      return showDraftPlayerStats(Number(values.get("player")));
+      return showDraftPlayerStats(draftStatsPlayer(Number(values.get("player"))));
     }
     const [left, right] = values.getAll("comparison").map(Number);
     if (left === right) throw new Error("請選兩位不同球員比較");

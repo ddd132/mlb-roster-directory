@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
+import { arenaCardView } from "../docs/draft/arena-view.js";
 import { availableList, draftHistory, roundReceipt } from "../docs/draft/draft-view.js";
 import { draftPlayerHistory, draftStatYears, draftYearStats } from "../docs/draft/draft-player-view.js";
 import { makePool } from "../docs/draft/model.js";
@@ -82,4 +83,14 @@ const listed = availableList({ candidates: [judge, ohtani], limits: { max: 2 }, 
 assert.equal((listed.match(/data-action="draft-stats"/g) ?? []).length, 3);
 assert.match(listed, /40 人名額外/);
 assert.match(draftYearStats(exempt, 2024, archive, forecast, history), /沒有 MLB 打擊紀錄/);
+
+const ids = [...new Set([judge.id, ...pool.teams.flatMap(team => team.players)])].slice(0, 39).concat(bernardino.id);
+const roster = { id: "saved-team", name: "已完成選秀", ids };
+const playerStatsIds = markup => [...markup.matchAll(/data-action="draft-stats" data-player="(\d+)"/g)]
+  .map(([, id]) => Number(id));
+assert.deepEqual(playerStatsIds(arenaCardView(roster, pool)), ids);
+const splitRoster = arenaCardView({ ...roster, opening: ids.slice(0, 26) }, pool);
+const [opening, reserves] = splitRoster.split('>深度名單</h3>');
+assert.deepEqual(playerStatsIds(opening), ids.slice(0, 26));
+assert.deepEqual(playerStatsIds(reserves), ids.slice(26));
 console.log("Verified separate draft seasons, MLB leaderboard stats, fielding, split ratings, and no-data states.");
