@@ -57,7 +57,7 @@ export function positionFit(player, position) {
 
 export const canField = (player, position) => positionFit(player, position) !== null;
 
-const weights = [1, 0.40, 0.20];
+export const FIELDING_YEAR_FACTORS = [1, 0.40, 0.20];
 const shift = { "corner-to-center": 0.029, outfield: 0.012, shortstop: 0.018, "infield-to-first": 0.015 };
 
 function errorRates(players) {
@@ -124,8 +124,8 @@ export function withFielding(pool, data, forecast) {
   const seasons = Object.keys(forecast?.years ?? data?.years ?? {}).sort().reverse();
   const neutralErrors = errorRates(Object.values(pool.players));
   const players = Object.fromEntries(Object.entries(pool.players).map(([id, player]) => {
-    const years = seasons.slice(0, weights.length).map((year, index) => ({
-      weight: weights[index], field: data?.years[year]?.[id], outs: forecast?.years[year]?.field[id],
+    const years = seasons.slice(0, FIELDING_YEAR_FACTORS.length).map((year, index) => ({
+      weight: FIELDING_YEAR_FACTORS[index], field: data?.years[year]?.[id], outs: forecast?.years[year]?.field[id],
       catcher: forecast?.years[year]?.catcher[id],
     }));
     const observed = Object.keys(player.defense).filter(pos => pos !== "DH" && (

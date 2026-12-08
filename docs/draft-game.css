@@ -300,10 +300,28 @@ dialog::backdrop { background: #102138a8; }
 .draft-confirm > div:first-child { display: grid; gap: 3px; color: var(--muted); }
 .draft-confirm strong { color: var(--ink, #152538); }
 .draft-candidate-list { display: grid; gap: 5px; margin-top: 12px; }
-.draft-candidate-list .draft-candidate { display: grid; grid-template-columns: 22px 1fr auto; text-align: left;
+.draft-candidate-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; }
+.draft-candidate-list .draft-candidate { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; text-align: left;
   gap: 10px; align-items: center; min-height: 44px; width: 100%; padding: 8px 12px; }
+.draft-candidate b { min-width: 0; overflow-wrap: anywhere; }
+.draft-stats-button { min-height: 44px; white-space: nowrap; color: var(--blue); }
 .draft-candidate[aria-pressed="true"] { background: #e7f1ff; border-color: #377bd1; color: #123154; }
 .draft-check { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid currentColor; border-radius: 4px; }
+.draft-player-history, .draft-season-stats { display: grid; min-width: 0; gap: .9rem; }
+.draft-history-years { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem;
+  position: sticky; top: -1.15rem; z-index: 1; padding-block: .55rem; background: white; }
+.draft-history-years button { min-height: 44px; }
+.draft-history-years button[aria-pressed="true"] { color: white; background: var(--blue); border-color: var(--blue); }
+.draft-year-header { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4rem .75rem; }
+.draft-year-section { display: grid; gap: .65rem; min-width: 0; padding: .85rem; border: 1px solid var(--line); border-radius: 9px; }
+.draft-year-section h4 { margin: 0; font-size: 1rem; }
+.draft-year-section .draft-stat-grid + h4 { margin-top: .35rem; }
+.draft-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.45rem), 1fr)); gap: .35rem; margin: 0; }
+.draft-stat-grid > div { min-width: 0; padding: .45rem; border-radius: 6px; background: #f2f6fb; }
+.draft-stat-grid dt { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
+.draft-stat-grid dd { margin: .12rem 0 0; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.draft-stat-details > .stack { margin-top: .8rem; min-width: 0; }
+.draft-stat-details h4 { margin-bottom: .35rem; }
 .round-receipt { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .round-receipt > section { padding: 12px; border: 1px solid var(--line, #d3dbe6); border-radius: 8px; }
 .round-receipt h3 { margin: 0 0 6px; }
@@ -314,6 +332,9 @@ dialog::backdrop { background: #102138a8; }
   .draft-confirm .buttons { width: 100%; }
   .draft-confirm .btn-primary { flex: 1; }
   .round-receipt { grid-template-columns: 1fr; }
+  .draft-candidate-list .draft-candidate { gap: .4rem; padding-inline: .48rem; }
+  .draft-stats-button { padding-inline: .47rem; }
+  .draft-stat-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 3.7rem), 1fr)); }
 }
 
 #league-options[hidden], #league-division-option[hidden] { display: none; }

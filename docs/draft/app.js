@@ -6,6 +6,7 @@ import { arenaCardView } from "./arena-view.js";
 import { automaticLineup, draftRound, leagueLineup, makeSchedule, makeSeed, manualDesignatedHitter, matchText, newSave, pickRound,
   replaySeason, rosterCanBat, validateLineup } from "./draft.js";
 import { availableList, depthTable, draftView, home, lineupView, rosterView, roundReceipt, saveDescription } from "./draft-view.js";
+import { draftPlayerHistory, draftStatYears, draftYearStats } from "./draft-player-view.js";
 import { createLeague, LEAGUE_VERSION, startLeague } from "./expansion.js";
 import { canField, withFielding } from "./fielding.js";
 import { warEnvironment } from "./war.js";
@@ -23,7 +24,7 @@ import { DEFAULT_PLAYER_SORT, analysisView, drawWins, gameProgress, halfEvents, 
   reportView, seasonPlayer, seasonView, updateSchedule } from "./season-view.js";
 import { deleteSave, listArenaResults, listRosters, listSaves, loadAnalysis, loadGame, loadPool, loadRankedResult, loadSave,
   saveAnalysis, saveRankedResult, storeRoster, writeSave } from "./storage.js";
-import { activeTabs, button, comparison, html, labelFor, panel, playerAbility, positionDisplay, scoreParts } from "./view.js";
+import { activeTabs, button, comparison, html, labelFor, panel, positionDisplay } from "./view.js";
 
 const content = document.getElementById("game-content");
 const message = document.getElementById("game-message");
@@ -32,6 +33,7 @@ const dataFile = new URL("../data/draft-stats.json.gz", import.meta.url);
 const forecastFile = new URL("../data/draft-forecast.json.gz", import.meta.url);
 const expansionFile = new URL("../data/draft-expansion.json.gz", import.meta.url);
 const fieldingFile = new URL("../data/draft-fielding.json.gz", import.meta.url);
+const draftPlayerStatsFile = new URL("../data/draft-player-stats.json.gz", import.meta.url);
 const page = {
   view: "home", search: "", position: "", selected: new Set(), round: null, month: "all", analysisSide: 0,
   filters: { team: "all", type: "bat", search: "", sort: DEFAULT_PLAYER_SORT.bat }, leaders: newLeaderFilters(), running: false, pausing: false,
@@ -41,6 +43,7 @@ const page = {
   statClub: 0, rosterId: "", rosterTab: "", rankedResult: null, rankedRun: null,
 };
 let archive, forecastArchive, snapshot, save, pool, schedule, worker, leaguePlan;
+let historicalStats, historicalStatsRequest;
 let saves = [], historyIndex = rosterHistory([], []);
 let rosterCheck, checkedRosterAt = 0, rosterIsLive = false;
 const tasks = new Map();
@@ -186,6 +189,41 @@ function showModal(title, markup, closeLabel = "關閉") {
   dialog.innerHTML = '<div class="dialog-top"><h2 id="game-dialog-title">' + title + '</h2>'
     + '<form method="dialog"><button class="btn btn-small" type="submit" autofocus>' + closeLabel + '</button></form></div>' + markup;
   if (!dialog.open) dialog.showModal();
+}
+
+function draftStatsPlayer(id) {
+  return pool?.players[id] ?? page.round?.team.exemptPlayers?.find(player => player.id === id);
+}
+
+function selectDraftYear(card, year) {
+  const player = draftStatsPlayer(Number(card.dataset.player));
+  card.dataset.year = year;
+  for (const control of card.querySelectorAll('[data-action="draft-history-year"]')) {
+    control.setAttribute("aria-pressed", String(Number(control.dataset.year) === year));
+  }
+  card.querySelector("#draft-season-stats").innerHTML =
+    draftYearStats(player, year, archive, forecastArchive, historicalStats, Boolean(historicalStatsRequest));
+}
+
+function showDraftPlayerStats(id) {
+  const player = draftStatsPlayer(id);
+  if (!player) throw new Error("找不到這位球員的數據");
+  const pick = page.round?.recommendations.find(candidate => candidate.id === id);
+  const year = draftStatYears(archive, forecastArchive)[0];
+  if (!historicalStats && !historicalStatsRequest) {
+    historicalStatsRequest = loadArchive(draftPlayerStatsFile).then(data => {
+      if (data?.version !== 1 || !data.years) throw new Error("逐年球員數據格式不符");
+      historicalStats = data;
+    }).catch(error => console.warn("Could not load draft player season statistics", error))
+      .finally(() => { historicalStatsRequest = null; });
+  }
+  showModal(html(player.name), draftPlayerHistory(player, pick, year, archive, forecastArchive, historicalStats,
+    Boolean(historicalStatsRequest)));
+  dialog.scrollTop = 0;
+  const card = dialog.querySelector(".draft-player-history");
+  if (historicalStatsRequest) void historicalStatsRequest.then(() => {
+    if (dialog.open && card.isConnected) selectDraftYear(card, Number(card.dataset.year));
+  });
 }
 
 function command(type, payload, progress) {
@@ -1024,10 +1062,12 @@ const actions = {
   view: el => el.dataset.view === "forecast" ? openForecast() : moveTo(el.dataset.view),
   "run-forecast": runForecast,
   "forecast-section": el => { page.forecastSection = el.dataset.tab; render(); },
-  ability: el => {
-    const player = pool.players[+el.dataset.player];
-    const pick = page.round?.ai.find(pick => pick.id === player.id) ?? page.round?.recommendations.find(pick => pick.id === player.id);
-    showModal(html(player.name), (pick ? scoreParts(pick) : "") + playerAbility(player));
+  "draft-stats": el => showDraftPlayerStats(Number(el.dataset.player)),
+  "draft-history-year": el => {
+    const card = el.closest(".draft-player-history");
+    if (el.dataset.year === card.dataset.year) return;
+    selectDraftYear(card, Number(el.dataset.year));
+    dialog.scrollTop = 0;
   },
   pick: el => togglePick(+el.dataset.player),
   "draft-depth": () => showModal("我的守位深度", depthTable(save, pool)),
@@ -1175,9 +1215,7 @@ document.addEventListener("submit", event => {
     if (form.id === "add-pitcher-callup") return pitcherCallupChange(order => { order.push(Number(values.get("pitcher"))); });
     if (form.id === "text-pick") return textualPicks(String(values.get("picktext")));
     if (form.id === "draft-detail") {
-      const id = Number(values.get("player"));
-      const pick = page.round.recommendations.find(candidate => candidate.id === id);
-      return showModal(labelFor(pool, id), (pick ? scoreParts(pick) : "") + playerAbility(pool.players[id]));
+      return showDraftPlayerStats(Number(values.get("player")));
     }
     const [left, right] = values.getAll("comparison").map(Number);
     if (left === right) throw new Error("請選兩位不同球員比較");

@@ -117,7 +117,8 @@ function applicantLine(player, selected, blocked, status = "") {
     cls: "draft-candidate", data: 'data-player="' + player.id + '" aria-pressed="' + selected
       + '" aria-label="' + (status ? html(player.name + " · " + status) : (selected ? "取消 " : "選入 ") + html(player.name)) + '"',
     disabled: Boolean(status) || blocked && !selected,
-  }) + '</li>';
+  }) + button("查看數據", "draft-stats", { cls: "btn-small draft-stats-button",
+    data: 'data-player="' + player.id + '" aria-haspopup="dialog" aria-label="查看 ' + html(player.name) + ' 的逐年數據"' }) + '</li>';
 }
 
 export function availableList(round, state) {

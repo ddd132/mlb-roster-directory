@@ -87,12 +87,16 @@ node scripts/test-draft-rosters.mjs
 
 球員預測按最新季 50%、前一季 30%、再前一季 20% 加權。沒出賽的年份不佔權重，樣本很小的年份降低比重。MLB 例行賽與 3A 至 1A 的成績按層級合併後，再做一次聯盟平均回歸。球員數據可核對各季樣本、原始權重和實際比重。
 
+選秀候選名單的「查看數據」可切換各年例行賽成績、fWAR、守備 OAA 與 DRS，並查看該年評分用的進階數據和權重。
+
 電腦每輪以預估單季 WAR 計算 DPS。建隊各角色按缺額與飽和程度調整，BPA 差距達 1.5 WAR 時不能跳過。前 24 輪排除預估 FIP 高於 3.10 的一般後援。勝利組 WAR 使用預定 LI 1.8 的後援角色，預估 FIP 低於 3.00 再乘 1.4。Stuff+ 至少 108 才算高球威，近兩季任一季滿 150 MLB 局與 24 場先發才算耐戰型。依各隊第二名預估價值選出前八隊，用於保留雙選額度。配額與 BPA 或牛棚紅線互斥時，完成 40 人名單並列出差異。
 
 ```bash
 python3 scripts/update-draft-forecast.py
 python3 scripts/update-draft-expansion.py
 python3 scripts/update-draft-fielding.py
+python3 scripts/update-draft-player-stats.py
+node scripts/test-draft-player-stats.mjs
 node scripts/test-draft-forecast.mjs --full
 node scripts/test-draft-expansion.mjs --full
 node scripts/test-draft-gm.mjs

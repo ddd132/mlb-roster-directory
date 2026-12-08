@@ -46,7 +46,7 @@ def num(raw):
         return None
 
 
-def fangraphs(year, role):
+def fangraphs(year, role, *, extra_metrics=()):
     params = dict(pos="all", stats=role, lg="all", qual=0, season=year, season1=year,
                   ind=0, month=0, team=0, rost=0, type=1, pageitems=2000, pagenum=1)
     payload = json.loads(request(FG, **params))
@@ -61,7 +61,7 @@ def fangraphs(year, role):
             continue
         if (out.get(player, {}).get(sample) or 0) >= row[sample]:
             continue
-        out[player] = {key: value for key in METRICS[role] if (value := num(row.get(key))) is not None}
+        out[player] = {key: value for key in (*METRICS[role], *extra_metrics) if (value := num(row.get(key))) is not None}
     return out
 
 

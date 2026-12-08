@@ -22,6 +22,7 @@ FIELDS = (
     "groundOuts", "airOuts", "stolenBases", "caughtStealing", "gamesPlayed",
     "gamesPitched", "gamesStarted", "outs", "obp", "slg", "ops", "saves",
 )
+FIELDING_POSITIONS = ("C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "OF")
 
 
 def request(url, **params):
@@ -42,7 +43,7 @@ def aggregate(rows, fields):
     }
 
 
-def records(job):
+def records(job, *, fields=FIELDS, fielding_positions=FIELDING_POSITIONS):
     season, group, kind = job
     params = dict(stats=kind, group=group, season=season, sportIds=1, playerPool="all", gameType="R", limit=5000)
     if kind == "statSplits":
@@ -57,7 +58,7 @@ def records(job):
             position = row.get("position", {}).get("abbreviation")
             split = row.get("split", {}).get("code")
             if group == "fielding":
-                if position in {"C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "OF"}:
+                if position in fielding_positions:
                     hits.setdefault((player, position), []).append(row)
             elif kind == "statSplits":
                 if split in {"vl", "vr"}:
@@ -73,11 +74,11 @@ def records(job):
     if kind == "statSplits":
         out = {}
         for (player, split), rows in hits.items():
-            out.setdefault(player, {})[split] = aggregate(rows, FIELDS)
+            out.setdefault(player, {})[split] = aggregate(rows, fields)
         return out
     if len(hits) < 300:
         raise ValueError(f"Unexpectedly short {season} {group} leaderboard")
-    return {player: aggregate(rows, FIELDS) for player, rows in hits.items()}
+    return {player: aggregate(rows, fields) for player, rows in hits.items()}
 
 
 def pitch_mixes(season):

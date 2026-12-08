@@ -1,6 +1,6 @@
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = `mlb-directory:${SCOPE.pathname}:`;
-const CORE = PREFIX + "core-v29";
+const CORE = PREFIX + "core-v30";
 const STATS = PREFIX + "stats-v1";
 const STATS_LIMIT = 48;
 const MLB_API = "https://statsapi.mlb.com";
@@ -26,7 +26,8 @@ const ESSENTIALS = [
 const OPTIONAL = [
   "draft-game.html", "draft-game.css", "draft/app.js", "draft/model.js", "draft/draft.js", "draft/lineup.js",
   "draft/game.js", "draft/callups.js", "draft/box-score.js", "draft/analysis.js", "draft/storage.js", "draft/worker.js", "draft/view.js",
-  "draft/draft-view.js", "draft/season-view.js", "draft/season-review.js", "draft/arena.js", "draft/arena-view.js", "data/draft-stats.json.gz",
+  "draft/draft-view.js", "draft/draft-player-view.js", "draft/season-view.js", "draft/season-review.js",
+  "draft/arena.js", "draft/arena-view.js", "data/draft-stats.json.gz", "data/draft-player-stats.json.gz",
   "draft/ranked.js", "draft/ranked-view.js",
   "draft/season-export.js", "draft/zip.js",
   "draft/forecast.js", "draft/forecast-roster.js", "draft/forecast-talent.js", "draft/forecast-view.js", "draft/rating.js",
