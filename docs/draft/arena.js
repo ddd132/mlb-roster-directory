@@ -87,15 +87,9 @@ export function rosterReplaySource(group) {
   return group.records.find(({ save, side }) => side === EXPANSION_TEAM && save.phase === "complete")?.save;
 }
 
-function portableRosterCard(card) {
+export function exportRosterCard(card) {
   const { id, name, year, createdAt, ids, config, opening } = card;
-  return { format: 1, id, name, year, createdAt, ids, config, opening };
-}
-
-export const exportRosterCard = card => JSON.stringify(portableRosterCard(card));
-
-export function exportRosterCards(cards) {
-  return JSON.stringify({ format: 1, type: "mlb-roster-cards", cards: cards.map(portableRosterCard) });
+  return JSON.stringify({ format: 1, id, name, year, createdAt, ids, config, opening });
 }
 
 function readCardJSON(text) {

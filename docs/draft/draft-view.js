@@ -50,8 +50,7 @@ function rosterList(groups, drafts) {
       + html(detail.filter(Boolean).join(" · ")) + '</small></span><span class="save-continue">開啟</span>', "open-roster",
     { cls: "save-open roster-open", data: 'data-id="' + html(card.id) + '"' }) + '</li>';
   });
-  return (groups.length ? '<div class="buttons">' + button("下載所有陣容", "download-all-rosters", { cls: "btn-small" })
-    + '</div><ul class="save-list" aria-label="已存陣容">' + rosterRows.join("") + '</ul>' : "")
+  return (groups.length ? '<ul class="save-list" aria-label="已存陣容">' + rosterRows.join("") + '</ul>' : "")
     + (drafts.length ? '<h3 class="section-heading">未完成選秀</h3><ul class="save-list">'
       + drafts.map(save => savedGameRow(save)).join("") + '</ul>' : "")
     + (!groups.length && !drafts.length ? '<p class="help">這台裝置還沒有存檔。</p>' : "");

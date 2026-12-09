@@ -1,7 +1,7 @@
 import { fetchLiveRoster, fetchPerson, fetchSnapshot, normalizePerson, readLastRoster, rememberRoster } from "../mlb.js";
 import { loadArchive } from "../history-data.js";
 import { advanceSeason } from "./box-score.js";
-import { arenaSave, exportRosterCard, exportRosterCards, importRosterCard, parseRosterCards, rosterCard, rosterHistory, rosterReplaySource } from "./arena.js";
+import { arenaSave, exportRosterCard, importRosterCard, parseRosterCards, rosterCard, rosterHistory, rosterReplaySource } from "./arena.js";
 import { arenaCardView } from "./arena-view.js";
 import { automaticLineup, draftRound, leagueLineup, makeSchedule, makeSeed, manualDesignatedHitter, matchText, newSave, pickRound,
   replaySeason, rosterCanBat, validateLineup } from "./draft.js";
@@ -1045,11 +1045,6 @@ function downloadRosterCard(id) {
   downloadRosterFile(exportRosterCard(card), name + " " + card.year + " 陣容卡.json");
 }
 
-function downloadAllRosters() {
-  const cards = historyIndex.groups.map(group => group.card);
-  if (cards.length) downloadRosterFile(exportRosterCards(cards), "MLB 全部陣容卡（" + cards.length + " 隊）.json");
-}
-
 async function addArenaCards(form) {
   if (!snapshot || !archive) throw new Error("MLB 名單仍在讀取中");
   const values = new FormData(form);
@@ -1162,7 +1157,6 @@ const actions = {
   "download-season": () => downloadResults(),
   "download-ranked": () => downloadResults(true),
   "download-roster-card": el => downloadRosterCard(el.dataset.id),
-  "download-all-rosters": downloadAllRosters,
   "back-roster": async () => { await refreshLocalSaves(); openRoster(page.rosterId, page.rosterTab); },
   "roster-tab": el => {
     page.rosterTab = el.dataset.tab;
