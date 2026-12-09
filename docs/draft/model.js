@@ -200,7 +200,7 @@ function rankProfiles(players, role, weights) {
   }
 }
 
-export function makePool(snapshot, archive, minor = null) {
+export function makePool(snapshot, archive, minor = null, archivedPlayers = []) {
   validateSnapshot(snapshot);
   if (archive?.schema !== 1 || !archive.models?.[archive.season]) throw new Error("無法讀取球季能力資料");
   const years = Object.keys(archive.models).map(Number).sort((a, b) => b - a);
@@ -229,6 +229,12 @@ export function makePool(snapshot, archive, minor = null) {
     entries.push([card.orgId, { ...minor.people[card.id], ...card, position: position || "UT", fieldPositions,
       affiliate: card.affiliate ?? "小聯盟新秀",
       throws: minor.people[card.id]?.throws ?? (positions.includes("LHP") ? "L" : "R") }]);
+    seen.add(card.id);
+  }
+  // Imported rosters can contain former players outside the current draft pool.
+  for (const card of archivedPlayers) {
+    if (seen.has(card.id)) continue;
+    entries.push([card.team, card]);
     seen.add(card.id);
   }
   const players = entries.map(([team, card]) => {

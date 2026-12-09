@@ -37,6 +37,10 @@ export function rosterArenaForm(card, opponents, ready, publicCards = []) {
     : '<p class="meta">再完成一支球隊的選秀，即可從這裡開打 32 隊擂台。</p>') + '</details>';
 }
 
+export function rosterDownloadButton(id) {
+  return button("下載陣容卡", "download-roster-card", { data: id ? 'data-id="' + html(id) + '"' : "" });
+}
+
 export function arenaHome(cards, hasDrafts, results, ready, publicCards = []) {
   const choices = arenaOptions(cards);
   const rivals = arenaRivalOptions(cards, publicCards);
@@ -65,16 +69,19 @@ export function arenaHome(cards, hasDrafts, results, ready, publicCards = []) {
     : '<p class="meta">完成第一個擂台球季後會產生積分。</p>')
     + '<p class="meta">起始 1500。例行賽交手 K＝8、整季比較 K＝24、季後賽交手 K＝32，冠軍加 20。</p></details>';
   const importCard = '<details class="subpanel"><summary>從其他裝置匯入陣容卡</summary><form id="import-arena-card" class="stack">'
-    + '<label>貼上陣容卡<textarea name="card" rows="4" required spellcheck="false"></textarea></label>'
-    + '<button type="submit" class="btn btn-small"' + (ready ? "" : ' disabled') + '>匯入到陣容庫</button></form></details>';
+    + '<label>選擇陣容檔（單隊或全部）<input type="file" name="cardFile" accept=".json,application/json"></label>'
+    + '<details><summary>貼上陣容卡文字</summary><label>貼上陣容卡<textarea name="card" rows="4" spellcheck="false"></textarea></label></details>'
+    + '<div class="buttons"><button type="submit" class="btn btn-small"' + (ready ? "" : ' disabled')
+    + '>匯入到陣容庫</button></div></form></details>';
   return panel("32 隊擂台", '<p class="meta">平行宇宙 · 162 場例行賽 · 自建隊交手 12 場</p>' + start + importCard + board, "pick-panel");
 }
 
-export function arenaCardView(card, pool) {
+export function arenaCardView(card, pool, rosterId) {
   const opening = new Set(card.opening ?? []);
   const groups = card.opening ? [["開季登錄", card.opening], ["深度名單", card.ids.filter(id => !opening.has(id))]]
     : [["40 人名單", card.ids]];
-  return groups.map(([title, ids]) => '<h3 class="section-heading">' + title + '</h3>'
+  return '<div class="buttons">' + rosterDownloadButton(rosterId) + '</div>'
+    + groups.map(([title, ids]) => '<h3 class="section-heading">' + title + '</h3>'
     + table(["球員", "主要守位", "數據"], ids.map(id => [
       labelFor(pool, id), html(pool.players[id]?.positionZh ?? pool.players[id]?.position ?? "—"),
       draftStatsButton(pool.players[id]),

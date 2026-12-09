@@ -110,6 +110,8 @@ select { appearance: none; padding-right: 1.85rem; background:
 .source-box { background: #f2f6fa; border: 1px solid #e1e7ef; padding: .8rem; border-radius: 9px; font-size: .88rem; color: #3a506c; }
 .save-list, .list, .tokens, .score-events, .pitches, .views { list-style: none; margin: 0; padding: 0; }
 .save-list { display: grid; gap: .55rem; }
+#saved-rosters .buttons + .save-list { margin-top: .65rem; }
+.roster-lineup-note { margin-top: .65rem; }
 .save-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .45rem; }
 .save-list .save-open { justify-content: space-between; text-align: left; overflow-wrap: anywhere; }
 .save-continue { flex: none; font-size: .875rem; }
@@ -525,6 +527,7 @@ dialog::backdrop { background: #102138a8; }
 .league-pace { margin: -.35rem 0 1rem; }
 .league-pace .buttons { margin-top: .65rem; }
 #new-arena { margin-top: .75rem; }
+#import-arena-card input[type="file"] { min-width: 0; max-width: 100%; }
 #import-arena-card textarea, #game-dialog textarea {
   width: 100%; padding: .5rem; border: 1px solid var(--line); border-radius: 8px; font: inherit; resize: vertical;
 }

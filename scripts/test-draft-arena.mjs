@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { arenaPlayerId, arenaResult, arenaSave, arenaStandings, exportRosterCard, importRosterCard,
-  rosterCard, rosterHistory, rosterReplaySource } from "../docs/draft/arena.js";
+import { arenaPlayerId, arenaResult, arenaSave, arenaStandings, exportRosterCard, exportRosterCards, importRosterCard,
+  parseRosterCards, rosterCard, rosterHistory, rosterReplaySource } from "../docs/draft/arena.js";
+import { arenaHome, rosterDownloadButton } from "../docs/draft/arena-view.js";
 import { draftRound, newSave, pickRound, replaySeason } from "../docs/draft/draft.js";
 import { advanceLeague, createLeague, startLeague } from "../docs/draft/expansion.js";
 import { withFielding } from "../docs/draft/fielding.js";
@@ -12,6 +13,7 @@ import { clubInPlayoffs } from "../docs/draft/league-progress.js";
 import { ARENA_RIVAL, EXPANSION_TEAM, leagueOptions } from "../docs/draft/league-schedule.js";
 import { leaguePlayerRanks } from "../docs/draft/league-stats.js";
 import { makePool } from "../docs/draft/model.js";
+import { canStart } from "../docs/draft/pitching-roles.js";
 import { withRatings } from "../docs/draft/rating.js";
 
 const data = name => readFileSync(new URL("../docs/data/" + name, import.meta.url));
@@ -37,6 +39,22 @@ const restored = importRosterCard(exportRosterCard(oldCard), pool);
 assert.deepEqual(restored.ids, oldCard.ids);
 assert.deepEqual(restored.config.lineup, oldCard.config.lineup);
 assert.equal(restored.id, oldCard.id);
+assert.match(rosterDownloadButton(oldCard.id), /data-action="download-roster-card"/);
+assert.deepEqual(parseRosterCards(exportRosterCard(oldCard)).map(card => importRosterCard(card, pool)), [restored]);
+assert.match(arenaHome([oldCard], false, [], true), /type="file" name="cardFile" accept="\.json,application\/json"/);
+assert.throws(() => parseRosterCards("不是陣容卡"), /完整陣容卡/);
+const otherCard = { ...oldCard, id: "test-other-card", name: "另一隊" };
+const bundle = exportRosterCards([oldCard, otherCard]);
+assert.deepEqual(parseRosterCards(bundle).map(card => importRosterCard(card, pool)),
+  [restored, importRosterCard(exportRosterCard(otherCard), pool)]);
+assert.throws(() => parseRosterCards(exportRosterCards([oldCard, oldCard])), /重複/);
+const reliever = oldCard.ids.find(id => pool.players[id].roles.includes("pitching") && !canStart(pool.players[id]));
+assert.ok(reliever);
+const oldRotation = { ...oldCard, config: { ...oldCard.config, rotation: [reliever, ...oldCard.config.rotation.slice(1)] } };
+const adjusted = importRosterCard(exportRosterCard(oldRotation), pool, { refreshLineup: true });
+assert.ok(adjusted.lineupAdjusted);
+assert.deepEqual(adjusted.ids, oldCard.ids);
+assert.ok(adjusted.config.rotation.every(id => id == null || canStart(pool.players[id])));
 assert.throws(() => importRosterCard(exportRosterCard({ ...oldCard, ids: Array(40).fill(oldCard.ids[0]) }), pool));
 const replay = replaySeason(priorSave, pool);
 assert.equal(replay.cardId, priorSave.id);

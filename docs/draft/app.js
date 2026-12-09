@@ -1,7 +1,7 @@
-import { fetchLiveRoster, fetchSnapshot, readLastRoster, rememberRoster } from "../mlb.js";
+import { fetchLiveRoster, fetchPerson, fetchSnapshot, normalizePerson, readLastRoster, rememberRoster } from "../mlb.js";
 import { loadArchive } from "../history-data.js";
 import { advanceSeason } from "./box-score.js";
-import { arenaSave, importRosterCard, rosterCard, rosterHistory, rosterReplaySource } from "./arena.js";
+import { arenaSave, exportRosterCard, exportRosterCards, importRosterCard, parseRosterCards, rosterCard, rosterHistory, rosterReplaySource } from "./arena.js";
 import { arenaCardView } from "./arena-view.js";
 import { automaticLineup, draftRound, leagueLineup, makeSchedule, makeSeed, manualDesignatedHitter, matchText, newSave, pickRound,
   replaySeason, rosterCanBat, validateLineup } from "./draft.js";
@@ -23,7 +23,7 @@ import { rankedPair, rankedView } from "./ranked-view.js";
 import { DEFAULT_PLAYER_SORT, analysisView, drawWins, gameProgress, halfEvents, individualGame, playerTable, playersView, reportAnalysis,
   reportView, seasonPlayer, seasonView, updateSchedule } from "./season-view.js";
 import { deleteSave, listArenaResults, listRosters, listSaves, loadAnalysis, loadGame, loadPool, loadRankedResult, loadSave,
-  saveAnalysis, saveRankedResult, storeRoster, writeSave } from "./storage.js";
+  saveAnalysis, saveRankedResult, storeRosters, writeSave } from "./storage.js";
 import { activeTabs, button, comparison, html, labelFor, panel, positionDisplay } from "./view.js";
 
 const content = document.getElementById("game-content");
@@ -35,6 +35,7 @@ const forecastFile = new URL("../data/draft-forecast.json.gz", import.meta.url);
 const expansionFile = new URL("../data/draft-expansion.json.gz", import.meta.url);
 const fieldingFile = new URL("../data/draft-fielding.json.gz", import.meta.url);
 const draftPlayerStatsFile = new URL("../data/draft-player-stats.json.gz", import.meta.url);
+const playerDirectoryFile = new URL("../data/player-search.json.gz", import.meta.url);
 const publicRecordsFile = new URL("../data/public-records/index.json", import.meta.url);
 const page = {
   view: "home", search: "", position: "", selected: new Set(), round: null, month: "all", analysisSide: 0,
@@ -349,9 +350,9 @@ async function refreshSource() {
   }
 }
 
-async function ratedPool(source) {
+async function ratedPool(source, archivedPlayers) {
   const model = await loadForecastData();
-  const original = makePool(source, archive, model.minor);
+  const original = makePool(source, archive, model.minor, archivedPlayers);
   original.key = [VERSION, original.rosterCapturedAt, original.statsCapturedAt, "affiliates"].join("|");
   return withFielding(withRatings(original, model), model.fielding, model);
 }
@@ -429,8 +430,13 @@ async function poolForRosters(source, suffix, entrants, models) {
   const missing = new Set(entrants.flatMap(card => card.ids.filter(id => !source.players[id])));
   if (!missing.size) return source;
   const previous = await Promise.all([...new Set(entrants.map(card => card.poolKey).filter(Boolean))].map(loadPool));
-  if (entrants.some(card => card.published && card.ids.some(id => missing.has(id)))) {
+  const fromFile = entrants.some(card => !card.published && !card.poolKey);
+  if (fromFile || entrants.some(card => card.published && card.ids.some(id => missing.has(id)))) {
     previous.push(await ratedPool(await fetchSnapshot()));
+  }
+  if (fromFile) {
+    const unlisted = [...missing].filter(id => !previous.some(data => data?.players[id]));
+    if (unlisted.length) previous.push(await ratedPool(snapshot, await archivedRosterPlayers(unlisted)));
   }
   const players = { ...source.players };
   for (const id of missing) {
@@ -440,6 +446,24 @@ async function poolForRosters(source, suffix, entrants, models) {
   }
   const combined = { ...source, key: source.key + "|" + suffix, players, ratingVersion: null, fieldingVersion: null };
   return withFielding(withRatings(combined, models), models.fielding, models);
+}
+
+async function archivedRosterPlayers(ids) {
+  const wanted = new Set(ids);
+  const directory = await loadArchive(playerDirectoryFile).catch(() => ({ players: [] }));
+  const known = new Map(directory.players.filter(row => wanted.has(row.id)).map(row => [row.id, row]));
+  const recovered = await Promise.all(ids.map(async id => {
+    const person = await fetchPerson(id).catch(() => null);
+    const former = known.get(id);
+    const name = person?.fullName ?? former?.name;
+    const position = person?.primaryPosition?.abbreviation
+      ?? former?.roster?.position ?? former?.career?.position ?? former?.minor?.position;
+    if (!name || !position) return null;
+    const card = normalizePerson({ ...person, id, fullName: name }, { ...person?.primaryPosition, abbreviation: position },
+      null, { searchAliases: former?.aliases }, snapshot.rosterDate);
+    return { ...card, team: person?.currentTeam?.id ?? null };
+  }));
+  return recovered.filter(Boolean);
 }
 
 async function startNew(form) {
@@ -1003,22 +1027,67 @@ async function runRanked(count) {
   }
 }
 
-async function addArenaCard(form) {
+function downloadRosterFile(text, filename) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+function downloadRosterCard(id) {
+  const card = id ? findRoster(id)?.card : rosterCard(save);
+  if (!card) throw new Error("找不到要下載的陣容卡。");
+  const name = card.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").trim() || "MLB";
+  downloadRosterFile(exportRosterCard(card), name + " " + card.year + " 陣容卡.json");
+}
+
+function downloadAllRosters() {
+  const cards = historyIndex.groups.map(group => group.card);
+  if (cards.length) downloadRosterFile(exportRosterCards(cards), "MLB 全部陣容卡（" + cards.length + " 隊）.json");
+}
+
+async function addArenaCards(form) {
   if (!snapshot || !archive) throw new Error("MLB 名單仍在讀取中");
-  const source = await ratedPool(snapshot);
-  const card = importRosterCard(String(new FormData(form).get("card") ?? ""), source);
-  if (findRoster(card.id)) {
-    announce("這張陣容卡已在陣容庫中。");
+  const values = new FormData(form);
+  const file = values.get("cardFile");
+  const text = (file?.name ? await file.text() : String(values.get("card") ?? "")).trim();
+  if (!text) throw new Error("請選擇陣容卡檔案，或貼上陣容卡文字。");
+  const data = parseRosterCards(text);
+  await refreshLocalSaves();
+  const incoming = data.filter(card => !findRoster(card.id));
+  if (!incoming.length) {
+    announce("檔案中的陣容都已在陣容庫中。");
     return;
   }
-  const importedPool = { ...source, key: source.key + "|card|" + card.id };
-  await storeRoster({ ...card, poolKey: importedPool.key }, importedPool);
+  const currentSnapshot = snapshot;
+  let source = await ratedPool(currentSnapshot);
+  if (incoming.some(card => card.ids.some(id => !source.players[id]))) {
+    await checkRoster();
+    if (snapshot !== currentSnapshot) source = await ratedPool(snapshot);
+  }
+  const suffix = "cards|" + crypto.randomUUID();
+  const combined = await poolForRosters(source, suffix, incoming.map(({ ids }) => ({ ids })), await loadForecastData());
+  const importedPool = { ...combined, key: source.key + "|" + suffix };
+  const cards = incoming.map(card => {
+    try { return importRosterCard(card, importedPool, { refreshLineup: true }); }
+    catch (error) { throw new Error("「" + card.name + "」無法匯入。" + error.message); }
+  });
+  await storeRosters(cards, importedPool);
   await refreshLocalSaves();
   render();
   const select = document.getElementById("arena-rival");
-  select.value = card.id;
+  select.value = cards[0].id;
   updateArenaOptions(select.form);
-  announce("已匯入「" + card.name + "」，可以選它擔任第 31 隊。");
+  const duplicateCount = data.length - cards.length;
+  const adjustedCount = cards.filter(card => card.lineupAdjusted).length;
+  announce((data.length === 1 ? "已匯入「" + cards[0].name + "」。" : "已匯入 " + cards.length + " 隊。")
+    + (duplicateCount ? duplicateCount + " 隊已在陣容庫中。" : "")
+    + (adjustedCount ? adjustedCount + " 隊的舊排陣已依目前守位與投手資格調整。" : "")
+    + "可在「繼續遊戲」開啟，或帶入 32 隊擂台。");
 }
 
 async function openingPage() {
@@ -1092,6 +1161,8 @@ const actions = {
   "run-ranked": el => runRanked(Number(el.dataset.count)),
   "download-season": () => downloadResults(),
   "download-ranked": () => downloadResults(true),
+  "download-roster-card": el => downloadRosterCard(el.dataset.id),
+  "download-all-rosters": downloadAllRosters,
   "back-roster": async () => { await refreshLocalSaves(); openRoster(page.rosterId, page.rosterTab); },
   "roster-tab": el => {
     page.rosterTab = el.dataset.tab;
@@ -1104,7 +1175,7 @@ const actions = {
     const card = id ? findRoster(id)?.card : rosterCard(save);
     const source = id && card ? await loadPool(card.poolKey) : pool;
     if (!card || !source) throw new Error("找不到這張陣容卡的球員資料");
-    showModal(html(card.name), arenaCardView(card, source));
+    showModal(html(card.name), arenaCardView(card, source, id));
     rosterCardPool = source;
   },
   method,
@@ -1256,7 +1327,7 @@ document.addEventListener("submit", event => {
   event.preventDefault();
   void inAction(() => {
     if (starts) return startNew(form);
-    if (form.id === "import-arena-card") return addArenaCard(form);
+    if (form.id === "import-arena-card") return addArenaCards(form);
     if (form.id === "opening-roster-form") return applyOpeningRoster(form);
     const values = new FormData(form);
     if (form.id === "add-pitcher-callup") return pitcherCallupChange(order => { order.push(Number(values.get("pitcher"))); });

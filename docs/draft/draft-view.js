@@ -1,5 +1,5 @@
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
-import { arenaHome, publicArenaView, rosterArenaForm } from "./arena-view.js";
+import { arenaHome, publicArenaView, rosterArenaForm, rosterDownloadButton } from "./arena-view.js";
 import { rosterReplaySource } from "./arena.js";
 import { canField } from "./fielding.js";
 import { canStart } from "./pitching-roles.js";
@@ -50,7 +50,8 @@ function rosterList(groups, drafts) {
       + html(detail.filter(Boolean).join(" · ")) + '</small></span><span class="save-continue">開啟</span>', "open-roster",
     { cls: "save-open roster-open", data: 'data-id="' + html(card.id) + '"' }) + '</li>';
   });
-  return (groups.length ? '<ul class="save-list" aria-label="已存陣容">' + rosterRows.join("") + '</ul>' : "")
+  return (groups.length ? '<div class="buttons">' + button("下載所有陣容", "download-all-rosters", { cls: "btn-small" })
+    + '</div><ul class="save-list" aria-label="已存陣容">' + rosterRows.join("") + '</ul>' : "")
     + (drafts.length ? '<h3 class="section-heading">未完成選秀</h3><ul class="save-list">'
       + drafts.map(save => savedGameRow(save)).join("") + '</ul>' : "")
     + (!groups.length && !drafts.length ? '<p class="help">這台裝置還沒有存檔。</p>' : "");
@@ -71,7 +72,9 @@ export function rosterView(group, cards, selected, ready, publicCards = []) {
   return '<div class="stack"><div class="buttons">' + button("返回繼續遊戲", "home", { cls: "btn-small" })
     + '</div><section class="panel"><div class="panel-head"><h1 id="roster-title" tabindex="-1">' + html(card.name) + '</h1></div>'
     + '<div class="buttons">' + button(rosterReplaySource(group) ? "重跑球季" : "開始球季", "roster-replay", { cls: "btn-primary" })
-    + button("查看 40 人名單", "arena-card", { data: 'data-id="' + html(card.id) + '" aria-haspopup="dialog"' }) + '</div>'
+    + button("查看 40 人名單", "arena-card", { data: 'data-id="' + html(card.id) + '" aria-haspopup="dialog"' })
+    + rosterDownloadButton(card.id) + '</div>'
+    + (card.lineupAdjusted ? '<p class="help roster-lineup-note">匯入時已依目前的守位與投手資格調整舊排陣。</p>' : '')
     + rosterArenaForm(card, opponents, ready, publicCards) + '</section><section class="panel">' + nav
     + (items.length ? '<ul class="save-list" aria-label="' + label + '">' + items.map(({ save, side }) => savedGameRow(save, side)).join("") + '</ul>'
       : '<p class="meta">目前沒有' + label + '。</p>') + '</section></div>';

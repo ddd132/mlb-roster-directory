@@ -55,11 +55,14 @@ export async function saveRankedResult(result) {
   });
 }
 
-export async function storeRoster(card, pool) {
+export const storeRoster = (card, pool) => storeRosters([card], pool);
+
+export async function storeRosters(cards, pool) {
   const db = await open();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(["rosters", "pools"], "readwrite");
-    tx.objectStore("rosters").add(card);
+    const rosters = tx.objectStore("rosters");
+    for (const card of cards) rosters.add(card);
     tx.objectStore("pools").put(pool);
     tx.oncomplete = resolve;
     tx.onabort = () => reject(tx.error ?? new Error("無法匯入陣容卡"));

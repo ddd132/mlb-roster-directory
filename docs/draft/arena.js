@@ -1,6 +1,6 @@
 import { ARENA_RIVAL, EXPANSION_TEAM, leagueOptions } from "./league-schedule.js";
 import { postseasonGames } from "./league-playoffs.js";
-import { validateLineup } from "./draft.js";
+import { leagueLineup, validateLineup } from "./draft.js";
 
 function rosterConfig(save) {
   return save?.rosters?.[0]?.length === 40 ? save.configs?.[0] : null;
@@ -87,21 +87,47 @@ export function rosterReplaySource(group) {
   return group.records.find(({ save, side }) => side === EXPANSION_TEAM && save.phase === "complete")?.save;
 }
 
-export function exportRosterCard(card) {
+function portableRosterCard(card) {
   const { id, name, year, createdAt, ids, config, opening } = card;
-  return JSON.stringify({ format: 1, id, name, year, createdAt, ids, config, opening });
+  return { format: 1, id, name, year, createdAt, ids, config, opening };
 }
 
-export function importRosterCard(text, pool) {
-  let card;
-  try { card = JSON.parse(text); }
-  catch { throw new Error("請貼上遊戲匯出的完整陣容卡。"); }
+export const exportRosterCard = card => JSON.stringify(portableRosterCard(card));
+
+export function exportRosterCards(cards) {
+  return JSON.stringify({ format: 1, type: "mlb-roster-cards", cards: cards.map(portableRosterCard) });
+}
+
+function readCardJSON(text) {
+  try { return JSON.parse(text); }
+  catch { throw new Error("請選擇或貼上由遊戲匯出的完整陣容卡。"); }
+}
+
+function parseRosterCard(card) {
   const name = typeof card?.name === "string" ? card.name.trim() : "";
   if (card?.format !== 1 || typeof card.id !== "string" || !/^[\w-]{1,80}$/.test(card.id) || !name || name.length > 24
       || ![2025, 2026].includes(card.year) || !Array.isArray(card.ids) || card.ids.length !== 40
       || new Set(card.ids).size !== 40 || card.ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
     throw new Error("陣容卡需要有效的隊名、球季與 40 位不同球員。");
   }
+  return { ...card, name };
+}
+
+export function parseRosterCards(text) {
+  const data = readCardJSON(text);
+  if (data?.type !== "mlb-roster-cards") return [parseRosterCard(data)];
+  if (data.format !== 1 || !Array.isArray(data.cards) || !data.cards.length) {
+    throw new Error("找不到可匯入的陣容卡。請選擇完整的陣容檔。");
+  }
+  const cards = data.cards.map(parseRosterCard);
+  if (new Set(cards.map(card => card.id)).size !== cards.length) {
+    throw new Error("這份檔案含有重複的陣容卡。");
+  }
+  return cards;
+}
+
+export function importRosterCard(input, pool, { refreshLineup = false } = {}) {
+  const card = parseRosterCard(typeof input === "string" ? readCardJSON(input) : input);
   const missing = card.ids.filter(id => !pool.players[id]);
   if (missing.length) throw new Error("目前的球員資料缺少 " + missing.length + " 位球員，無法匯入這張卡。");
   const order = rows => {
@@ -109,17 +135,14 @@ export function importRosterCard(text, pool) {
     return rows.map(({ position, id }) => ({ position, id: id ?? null }));
   };
   const raw = card.config ?? {};
-  const config = { lineup: order(raw.lineup), rotation: raw.rotation, bench: raw.bench, closer: raw.closer ?? null };
+  let config = { lineup: order(raw.lineup), rotation: raw.rotation, bench: raw.bench, closer: raw.closer ?? null };
   if (raw.openingRoster != null) config.openingRoster = raw.openingRoster;
   if (raw.pitcherCallups != null) config.pitcherCallups = raw.pitcherCallups;
-  validateLineup(config, card.ids, pool);
   if (raw.platoon) {
     config.platoon = {};
     for (const hand of ["left", "right"]) {
       if (!raw.platoon[hand]) continue;
-      const lineup = order(raw.platoon[hand]);
-      validateLineup({ ...config, lineup }, card.ids, pool);
-      config.platoon[hand] = lineup;
+      config.platoon[hand] = order(raw.platoon[hand]);
       if (typeof raw.manualDH?.[hand] === "boolean") {
         config.manualDH ??= {};
         config.manualDH[hand] = raw.manualDH[hand];
@@ -128,11 +151,25 @@ export function importRosterCard(text, pool) {
   }
   if (card.ids.includes(raw.priority)) config.priority = raw.priority;
   if (["balanced", "leverage", "rest"].includes(raw.strategy)) config.strategy = raw.strategy;
+  const validate = source => {
+    validateLineup(config, card.ids, source);
+    for (const lineup of Object.values(config.platoon ?? {})) validateLineup({ ...config, lineup }, card.ids, source);
+  };
+  let lineupAdjusted = false;
+  try { validate(pool); }
+  catch (error) {
+    if (!refreshLineup) throw error;
+    validate();
+    config = leagueLineup(card.ids.map(id => pool.players[id]), config);
+    validate(pool);
+    lineupAdjusted = true;
+  }
   const opening = Array.isArray(card.opening) && card.opening.length === 26 && new Set(card.opening).size === 26
     && card.opening.every(id => card.ids.includes(id)) ? card.opening : null;
   const createdAt = Date.parse(card.createdAt);
-  return { id: card.id, name, year: card.year, ids: card.ids, config, poolKey: pool.key,
+  return { id: card.id, name: card.name, year: card.year, ids: card.ids, config, poolKey: pool.key,
     createdAt: new Date(Number.isFinite(createdAt) ? createdAt : Date.now()).toISOString(),
+    ...(lineupAdjusted ? { lineupAdjusted } : {}),
     ...(opening ? { opening, reserves: card.ids.filter(id => !opening.includes(id)) } : {}) };
 }
 
