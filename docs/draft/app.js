@@ -5,7 +5,7 @@ import { arenaSave, exportRosterCard, importRosterCard, parseRosterCards, roster
 import { arenaCardView } from "./arena-view.js";
 import { automaticLineup, draftRound, leagueLineup, makeSchedule, makeSeed, manualDesignatedHitter, matchText, newSave, pickRound,
   replaySeason, rosterCanBat, validateLineup } from "./draft.js";
-import { availableList, depthTable, draftView, home, lineupView, rosterView, roundReceipt, saveDescription } from "./draft-view.js";
+import { availableList, depthSheet, draftView, home, lineupView, rosterView, roundReceipt, saveDescription } from "./draft-view.js";
 import { draftPlayerHistory, draftStatYears, draftYearStats } from "./draft-player-view.js";
 import { createLeague, LEAGUE_VERSION, startLeague } from "./expansion.js";
 import { canField, withFielding } from "./fielding.js";
@@ -44,6 +44,7 @@ const page = {
   forecast: null, forecasting: false, forecastSection: "regular", forecastSide: 0, forecastGame: 1,
   hand: "right", weekKey: "", leagueSection: "games", statScope: "regular", leagueStats: null, weekRanks: null,
   statClub: 0, rosterId: "", rosterTab: "", rankedResult: null, rankedRun: null,
+  homeMode: "league", reportTab: "key", reportSide: 0, screenSections: {},
 };
 let archive, forecastArchive, snapshot, save, pool, schedule, worker, leaguePlan;
 let historicalStats, draftStatsRequest, activeDraftStatsPlayer, rosterCardPool;
@@ -105,9 +106,15 @@ async function loadPublicRosters() {
 }
 
 function render() {
+  const previous = document.body.dataset.gameView;
+  document.body.dataset.gameView = page.view;
+  if (page.view !== "report" && dialog.classList.contains("is-report-sheet")) {
+    dialog.classList.remove("is-report-sheet");
+    if (dialog.open) dialog.close();
+  }
   if (page.view === "home") {
     content.innerHTML = home({ snapshot, archive, history: historyIndex, seed: page.seed,
-      ready: Boolean(snapshot && archive), refreshing: page.refreshing, publicCards });
+      ready: Boolean(snapshot && archive), refreshing: page.refreshing, publicCards, mode: page.homeMode });
     updateArenaOptions(document.getElementById("new-arena"));
     return;
   }
@@ -124,7 +131,8 @@ function render() {
   }
   const views = {
     draft: () => draftView(save, pool, page.round, page),
-    lineup: () => leaguePlan ? leagueOpening(save, leaguePlan.pool, leaguePlan, page.hand) : lineupView(save, pool, schedule),
+    lineup: () => leaguePlan ? leagueOpening(save, leaguePlan.pool, leaguePlan, page.hand, page.screenSections.opening)
+      : lineupView(save, pool, schedule, page.screenSections.duel),
     forecast: () => leaguePlan ? leagueForecastView(save, leaguePlan, page) : forecastView(save, pool, page),
     season: () => leaguePlan ? leagueSeasonView() : seasonView(save, pool, schedule, page),
     analysis: () => analysisView(save, pool, page.analysisSide),
@@ -132,7 +140,16 @@ function render() {
     report: () => page.game.league ? leagueReport(page.game, save, leaguePlan.pool, leaguePlan, page) : reportView(page.game, save, pool, page),
   };
   const back = page.rosterId ? '<div class="buttons">' + button("返回陣容紀錄", "back-roster", { cls: "btn-small" }) + '</div>' : "";
-  content.innerHTML = back + activeTabs(save, page.view === "report" ? "season" : page.view) + views[page.view]();
+  if (page.view === "report") {
+    if (!["season", "report"].includes(previous)) {
+      content.innerHTML = back + activeTabs(save, "season") + views.season();
+      drawWins(save.played);
+    }
+    showModal("單場戰報 · " + (page.game.postseason ? "季後賽" : "例行賽"), views.report(), "關閉", false, "report");
+    dialog.scrollTop = 0;
+    return;
+  }
+  content.innerHTML = back + activeTabs(save, page.view) + views[page.view]();
   if (page.view === "season") drawWins(save.played);
 }
 
@@ -202,16 +219,64 @@ function moveTo(view, scroll = true) {
   if (scroll) document.getElementById("game-main").scrollIntoView({ block: "start" });
 }
 
-function showModal(title, markup, closeLabel = "關閉", draftStats = false) {
+function showModal(title, markup, closeLabel = "關閉", draftStats = false, sheet = "") {
   const target = draftStats ? draftStatsDialog : dialog;
   if (!draftStats) rosterCardPool = null;
-  const close = draftStats
-    ? '<button class="draft-modal-close" type="submit" aria-label="關閉球員數據" autofocus><span aria-hidden="true">×</span></button>'
+  if (!draftStats) {
+    target.classList.toggle("daylight-sheet", Boolean(sheet));
+    target.classList.toggle("is-depth-sheet", sheet === "depth");
+    target.classList.toggle("is-report-sheet", sheet === "report");
+  }
+  const close = draftStats || sheet
+    ? '<button class="draft-modal-close" type="submit" aria-label="' + (draftStats ? "關閉球員數據" : "關閉" + title) + '" autofocus><span aria-hidden="true">×</span></button>'
     : '<button class="btn btn-small" type="submit" autofocus>' + closeLabel + '</button>';
   target.innerHTML = '<div class="dialog-top"><h2 id="' + target.getAttribute("aria-labelledby") + '">' + title + '</h2>'
     + '<form method="dialog">' + close + '</form></div>' + markup;
   if (!target.open) target.showModal();
+  else if (sheet === "report") target.querySelector("[autofocus]").focus({ preventScroll: true });
 }
+
+// These controls change presentation only; no save or simulation input is written.
+function selectHomeMode(mode) {
+  if (!["league", "arena", "ranked"].includes(mode)) return;
+  page.homeMode = mode;
+  for (const button of document.querySelectorAll('[data-action="home-mode"]')) {
+    const active = button.dataset.mode === mode;
+    button.setAttribute("aria-selected", String(active));
+    button.tabIndex = active ? 0 : -1;
+    document.getElementById(button.getAttribute("aria-controls")).hidden = !active;
+  }
+}
+
+function selectReportTab(tab) {
+  if (!["key", "lineups", "pitchers"].includes(tab)) return;
+  page.reportTab = tab;
+  for (const button of dialog.querySelectorAll('[data-action="report-tab"]')) {
+    const active = button.dataset.tab === tab;
+    button.setAttribute("aria-selected", String(active));
+    button.tabIndex = active ? 0 : -1;
+    document.getElementById(button.getAttribute("aria-controls")).hidden = !active;
+  }
+}
+
+dialog.addEventListener("close", () => {
+  if (dialog.open || !dialog.classList.contains("is-report-sheet") || page.view !== "report") return;
+  moveTo("season", false);
+  const trigger = content.querySelector('[data-action="report"][data-game="' + page.gameKey + '"]');
+  (trigger ?? document.getElementById("game-main")).focus({ preventScroll: true });
+});
+
+document.addEventListener("keydown", event => {
+  const current = event.target.closest('.segmented [role="tab"]');
+  if (!current || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  const buttons = [...current.parentElement.querySelectorAll('[role="tab"]')];
+  const index = buttons.indexOf(current);
+  const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+    : (index + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
+  event.preventDefault();
+  buttons[next].focus({ preventScroll: true });
+  buttons[next].click();
+});
 
 function draftStatsPlayer(id) {
   return pool?.players[id] ?? page.round?.team.exemptPlayers?.find(player => player.id === id) ?? leaguePlan?.pool.players[id];
@@ -811,8 +876,12 @@ async function simulateLeague(mode) {
 
 async function openReport(number, eventId = null) {
   if (page.running) return;
-  if (dialog.open) dialog.close();
-  page.game = await loadGame(save.id, number);
+  const wasReportOpen = dialog.open && dialog.classList.contains("is-report-sheet");
+  const [game, analysis] = await Promise.all([loadGame(save.id, number), loadAnalysis(save.id, number)]);
+  if (wasReportOpen && !dialog.open) return;
+  if (!game) throw new Error("這台裝置找不到這場戰報。");
+  if (dialog.open && !wasReportOpen) dialog.close();
+  page.game = game;
   page.gameKey = number;
   if (leaguePlan) {
     page.weekKey = leagueWeeks(save, leaguePlan.playerSchedule).find(week =>
@@ -820,11 +889,13 @@ async function openReport(number, eventId = null) {
         : week.games.some(row => row.date === page.game.date))?.key ?? "";
     page.leagueSection = typeof number === "number" ? "games" : "rival";
   }
-  page.why = await loadAnalysis(save.id, number);
+  page.why = analysis;
   page.event = null;
-  const first = page.game.events[0];
+  page.reportTab = "key";
+  page.reportSide = 0;
+  const first = game.events[0];
   page.half = first.before.inning + "-" + first.side;
-  moveTo("report");
+  moveTo("report", false);
   if (eventId) showEvent(eventId);
 }
 
@@ -850,6 +921,9 @@ function showEvent(id) {
   const event = page.game.events.find(event => event.id === id);
   if (!event) return;
   page.event = id;
+  selectReportTab("key");
+  const allEvents = document.getElementById("report-events");
+  if (allEvents?.tagName === "DETAILS") allEvents.open = true;
   page.half = event.before.inning + "-" + event.side;
   document.getElementById("report-half").value = page.half;
   document.getElementById("half-events").innerHTML = reportHalf();
@@ -888,6 +962,7 @@ function updateArenaOptions(form) {
 }
 
 function choosePublicRival(id) {
+  selectHomeMode("arena");
   const form = document.getElementById("new-arena");
   if (!form || !publicCards.some(card => card.id === id)) throw new Error("找不到這套公開陣容。");
   form.elements.rival.value = id;
@@ -1150,6 +1225,32 @@ const actions = {
   "delete-save": el => askDeleteSave(el.dataset.id),
   "confirm-delete-save": el => removeSave(el.dataset.id),
   home: async () => { await refreshLocalSaves(); goHome(); },
+  "home-mode": el => selectHomeMode(el.dataset.mode),
+  "screen-tab": el => {
+    const group = el.closest("[data-screen-group]");
+    page.screenSections[group.dataset.screenGroup] = el.dataset.section;
+    for (const control of group.querySelectorAll('[data-action="screen-tab"]')) {
+      const active = control === el;
+      control.setAttribute("aria-selected", String(active));
+      control.tabIndex = active ? 0 : -1;
+      document.getElementById(control.getAttribute("aria-controls")).hidden = !active;
+    }
+  },
+  "draft-filter": el => {
+    page.position = el.dataset.position;
+    for (const filter of document.querySelectorAll('[data-action="draft-filter"]')) {
+      filter.setAttribute("aria-pressed", String(filter === el));
+    }
+    document.getElementById("draft-candidates").innerHTML = availableList(page.round, page);
+  },
+  "report-tab": el => selectReportTab(el.dataset.tab),
+  "report-team": el => {
+    page.reportSide = Number(el.dataset.side);
+    for (const control of dialog.querySelectorAll('[data-action="report-team"]')) {
+      control.setAttribute("aria-pressed", String(control === el));
+    }
+    for (const section of dialog.querySelectorAll('[data-report-team]')) section.hidden = Number(section.dataset.reportTeam) !== page.reportSide;
+  },
   "open-roster": el => openRoster(el.dataset.id),
   "public-arena-challenge": el => choosePublicRival(el.dataset.id),
   "open-ranked": () => openRanked(),
@@ -1187,7 +1288,7 @@ const actions = {
     draftStatsDialog.scrollTop = 0;
   },
   pick: el => togglePick(+el.dataset.player),
-  "draft-depth": () => showModal("我的守位深度", depthTable(save, pool)),
+  "draft-depth": () => showModal("我的守位深度", depthSheet(save, pool, [...page.selected]), "關閉", false, "depth"),
   "confirm-picks": el => confirmPicks(+el.dataset.round),
   "order-bat": el => configChange(config => swap(config.lineup, +el.dataset.index, +el.dataset.index + +el.dataset.step)),
   "league-order": el => configChange(config => {

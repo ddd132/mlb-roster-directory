@@ -2,6 +2,7 @@ import { loadArchive } from "../history-data.js";
 import { taipeiTime } from "../mlb.js";
 import { OUTCOMES } from "./game.js";
 import { button, html, panel, table } from "./view.js";
+import { reportBoard, reportLineups, reportPanel, reportPitchers, reportTabs } from "./report-ui.js";
 
 const folder = new URL("../data/public-records/", import.meta.url);
 const content = document.getElementById("public-records");
@@ -83,22 +84,42 @@ function recordPage(record) {
 }
 
 function renderGame(game) {
-  const innings = Math.max(...game.lines.map(line => line.length));
-  const score = table(["球隊", ...Array.from({ length: innings }, (_, i) => i + 1), "總分"], game.teams.map((team, side) =>
-    [html(team.name), ...Array.from({ length: innings }, (_, i) => value(game.lines[side][i])), value(game.score[side])]), "逐局比分");
-  const players = game.teams.map(team => '<section class="stack"><h3>' + html(team.name) + '</h3>'
-    + table(["守位", "先發打者"], team.lineup.map(row => row.map(value)), team.name + "先發打序")
-    + table(["打者", "PA", "AB", "H", "HR", "RBI", "BB", "SO", "SB"], team.bat.map(row => row.map(value)), team.name + "打擊成績")
-    + table(["投手", "IP", "H", "R", "ER", "BB", "SO", "球數", "紀錄"], team.pitch.map(row => row.map(value)), team.name + "投球成績")
-    + '</section>').join("");
+  // Public reports use a compact published shape. Adapt it for the shared view only.
+  let next = 1;
+  const players = {}, box = {};
+  const teams = game.teams.map(team => {
+    const known = new Map();
+    const playerId = name => {
+      if (!known.has(name)) { known.set(name, next); players[next] = { name }; box[next++] = { bat: {}, pitch: {}, field: {} }; }
+      return known.get(name);
+    };
+    const hitters = team.bat.map(([name, ...numbers]) => {
+      const id = playerId(name);
+      box[id].bat = Object.fromEntries(["PA", "AB", "H", "HR", "RBI", "BB", "SO", "SB"].map((key, i) => [key, Number(numbers[i]) || 0]));
+      return id;
+    });
+    const pitching = team.pitch.map(([name, ip, H, R, ER, BB, SO, P, record]) => {
+      const id = playerId(name);
+      const [whole, part = "0"] = String(ip).split(".");
+      box[id].pitch = { O: Number(whole) * 3 + Number(part), H, R, ER, BB, SO, P,
+        ...Object.fromEntries(["W", "L", "HLD", "SV", "BS"].map(key => [key, Number(String(record).split(/[／/ ,]+/).includes(key))])) };
+      return { id };
+    });
+    return { name: team.name, starting: team.lineup.map(([position, name]) => ({ id: playerId(name), position })), hitters, pitching, appearances: [] };
+  });
+  const view = { ...game, teams, box, inning: Math.max(...game.lines.map(line => line.length)), fieldStatsAvailable: false };
+  const names = game.teams.map(team => team.name);
   const plays = recordTable({ title: "比賽過程", headers: ["半局", "球員", "事件", "投手", "得分跑者", "當時比分"],
-    rows: game.plays.map(([inning, actor, outcome, ...rest]) => [inning, actor, OUTCOMES[outcome] ?? outcome, ...rest]) });
-  return '<div class="stack">' + score + players + plays + '</div>';
+    rows: game.plays.map(([inning, actor, outcome, ...rest]) => [inning, actor, OUTCOMES[outcome] ?? outcome, ...rest]) }, true);
+  return '<div class="game-report stack">' + reportBoard(view, names) + reportTabs()
+    + reportPanel("key", plays) + reportPanel("lineups", reportLineups(view, { players }, names))
+    + reportPanel("pitchers", reportPitchers(view, { players }, names)) + '</div>';
 }
 
 function showGame(title, body) {
+  dialog.classList.add('daylight-sheet', 'is-report-sheet');
   dialog.innerHTML = '<div class="dialog-top"><h2 id="public-game-title">' + html(title)
-    + '</h2><form method="dialog"><button class="btn btn-small" autofocus>關閉</button></form></div>' + body;
+    + '</h2><form method="dialog"><button class="draft-modal-close" aria-label="關閉戰報" autofocus><span aria-hidden="true">×</span></button></form></div>' + body;
   if (!dialog.open) dialog.showModal();
   else dialog.querySelector("button").focus({ preventScroll: true });
   dialog.scrollTop = 0;
@@ -136,8 +157,21 @@ async function openRecords() {
   }
 }
 
-content.addEventListener("click", async event => {
+document.addEventListener("click", async event => {
   const action = event.target.closest("button[data-action]");
+  if (action?.dataset.action === "report-tab") {
+    for (const control of dialog.querySelectorAll('[data-action="report-tab"]')) {
+      const active = control === action;
+      control.setAttribute("aria-selected", String(active)); control.tabIndex = active ? 0 : -1;
+      document.getElementById(control.getAttribute("aria-controls")).hidden = !active;
+    }
+    return;
+  }
+  if (action?.dataset.action === "report-team") {
+    for (const control of dialog.querySelectorAll('[data-action="report-team"]')) control.setAttribute("aria-pressed", String(control === action));
+    for (const section of dialog.querySelectorAll('[data-report-team]')) section.hidden = section.dataset.reportTeam !== action.dataset.side;
+    return;
+  }
   if (action?.dataset.action === "public-game") return openGame(action.dataset.game);
   if (action?.dataset.action !== "public-copy") return;
   const status = document.getElementById("public-copy-status");
@@ -155,3 +189,12 @@ content.addEventListener("click", async event => {
 });
 
 void openRecords();
+
+dialog.addEventListener("keydown", event => {
+  const current = event.target.closest('[role="tab"]');
+  if (!current || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  const buttons = [...current.parentElement.querySelectorAll('[role="tab"]')];
+  const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+    : (buttons.indexOf(current) + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
+  event.preventDefault(); buttons[next].focus(); buttons[next].click();
+});

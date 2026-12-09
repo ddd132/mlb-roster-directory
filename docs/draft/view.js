@@ -49,6 +49,17 @@ export function panel(title, content, classes = "") {
   return '<section class="panel ' + classes + '"><div class="panel-head"><h2>' + title + "</h2></div>" + content + "</section>";
 }
 
+export function sectionTabs(key, entries, selected = entries[0][0]) {
+  const active = entries.some(([id]) => id === selected) ? selected : entries[0][0];
+  return '<div class="screen-sections" data-screen-group="' + key + '"><div class="segmented screen-tabs" style="--tab-count:'
+    + entries.length + '" role="tablist" aria-label="查看頁面內容">' + entries.map(([id, label]) =>
+      '<button type="button" role="tab" id="' + key + '-tab-' + id + '" data-action="screen-tab" data-section="' + id
+      + '" aria-controls="' + key + '-panel-' + id + '" aria-selected="' + (id === active) + '" tabindex="'
+      + (id === active ? 0 : -1) + '">' + label + '</button>').join("") + '</div>'
+    + entries.map(([id, , content]) => '<section class="stack screen-tabpanel" role="tabpanel" id="' + key + '-panel-' + id
+      + '" aria-labelledby="' + key + '-tab-' + id + '"' + (id === active ? "" : " hidden") + '>' + content + '</section>').join("") + '</div>';
+}
+
 const indicators = [
   ["k", "三振率"], ["bb", "一般保送率"], ["hbp", "觸身率"], ["hr", "公平擊球成為全壘打"],
   ["hit", "非全壘打公平擊球成為安打"],

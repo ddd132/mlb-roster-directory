@@ -7,6 +7,7 @@ import { playerWar, warEnvironment, warText } from "./war.js";
 import { OUTCOMES } from "./game.js";
 import { PITCH_NAMES, PITCH_RESULTS } from "./model.js";
 import { seasonReview } from "./season-review.js";
+import { reportBoard, reportFocus, reportLineups, reportPanel, reportPitchers, reportTabs } from "./report-ui.js";
 import { button, decimal, halfName, html, labelFor, names, panel, pct, playerAbility, positionDisplay,
   positionName, scoreLine, shortDate, sideName, table } from "./view.js";
 
@@ -118,7 +119,7 @@ export function drawWins(games) {
   const y = n => height - 31 - n * (height - 44) / upper;
   ctx.font = "12px Inter, sans-serif";
   ctx.fillStyle = "#52657c";
-  ctx.strokeStyle = "#dce4ed";
+  ctx.strokeStyle = "#e8e3d9";
   for (let line = 0; line <= 4; line++) {
     const value = upper * line / 4;
     ctx.beginPath(); ctx.moveTo(x(0), y(value)); ctx.lineTo(x(162), y(value)); ctx.stroke();
@@ -127,7 +128,7 @@ export function drawWins(games) {
   for (const n of [0, 40, 80, 120, 162]) ctx.fillText(String(n), x(n) - 10, height - 8);
   for (const side of [0, 1]) {
     let count = 0;
-    ctx.strokeStyle = side === 0 ? "#14539e" : "#a33b35";
+    ctx.strokeStyle = side === 0 ? "#3d7a5a" : "#c87a56";
     ctx.lineWidth = 2.5;
     ctx.setLineDash(side === 0 ? [] : [6, 4]);
     ctx.beginPath(); ctx.moveTo(x(0), y(0));
@@ -384,28 +385,6 @@ export function halfEvents(game, save, pool, half, selected) {
     + '</summary><div>' + explainPlay(event, pool, save) + "</div></details>").join("");
 }
 
-function lineScore(game, save) {
-  const header = ["球隊", ...Array.from({ length: game.inning }, (_, i) => String(i + 1)), "R"];
-  const rows = [1 - game.home, game.home].map(side =>
-    [sideName(save, side), ...header.slice(1, -1).map((_, i) => game.lines[side][i] ?? "×"), game.score[side]]);
-  return table(header, rows, "逐局比分");
-}
-
-function gameLineups(game, save, pool) {
-  return [0, 1].map(side => {
-    const field = game.teams[side];
-    const lineup = field.starting.map((row, index) => [index + 1, labelFor(pool, row.id), html(row.position)]);
-    const pitch = field.pitching.map((row, index) => [index + 1, labelFor(pool, row.id), innings(game.box[row.id].pitch.O), row.pitches]);
-    return '<details class="subpanel"><summary>' + sideName(save, side)
-      + ' · 先發、換投與全隊出賽狀態</summary><h3>先發打線</h3>' + table(["打序", "球員", "守位"], lineup, "先發打線")
-      + '<h3>投手使用順序</h3>' + table(["登板順序", "球員", "局數", "用球"], pitch, "投手使用順序")
-      + table(["球員", "出賽安排", "理由"], field.appearances.map(row => [labelFor(pool, row.id), status[row.status], html(row.reason || "—")]), "當場出賽狀態")
-      + '</details><details class="subpanel"><summary>' + sideName(save, side) + ' · 單場投打成績</summary>'
-      + statTable("bat", field.hitters.map(id => [labelFor(pool, id), game.box[id].bat]), "單場打擊成績")
-      + statTable("pitch", field.pitching.map(({ id }) => [labelFor(pool, id), game.box[id].pitch]), "單場投球成績") + "</details>";
-  }).join("");
-}
-
 export function reportAnalysis(game, save, pool, analysis, loading) {
   if (loading) return '<p role="status">正在估算每個事件前後的勝率…</p>';
   if (!analysis) return button("分析這場為什麼贏或輸", "why-game", { cls: "btn-primary" });
@@ -427,18 +406,23 @@ export function reportAnalysis(game, save, pool, analysis, loading) {
 }
 
 export function reportView(game, save, pool, state) {
-  const sides = [0, 1].map(side => (side === game.home ? "主場" : "客場")
-    + (game.score[side] > game.score[1 - side] ? " · 勝" : " · 敗"));
-  return scoreboard(save, "第 " + game.number + " 場戰報", game.score, sides, html(game.date))
-    + '<div class="buttons season-controls">' + button("回球季賽程", "view", { data: "data-view=season" })
+  const names = [save.name, save.aiName];
+  const selected = state.reportTab ?? "key";
+  const conditions = game.teams.map((team, side) => '<details class="subpanel"><summary>' + html(names[side])
+    + ' · 全隊出賽狀態與調度</summary>' + table(["球員", "出賽安排", "理由"], team.appearances.map(row =>
+      [labelFor(pool, row.id), status[row.status], html(row.reason || "—")]), names[side] + "當場出賽狀態") + '</details>').join("");
+  return '<article class="game-report stack"><p class="meta">第 ' + game.number + ' 場 · ' + html(game.date) + '</p>'
+    + reportBoard(game, names) + reportTabs(selected) + reportFocus(game, pool)
+    + reportPanel("key", panel("這場為什麼贏或輸", '<div id="why-result">' + reportAnalysis(game, save, pool, state.why, state.calculating) + '</div>')
+      + panel("每一分怎麼取得", scoreEvents(game, pool))
+      + '<details class="panel" id="report-events"><summary>完整打席與逐球</summary>' + inningSelect(game, state.half)
+      + '<div id="half-events">' + halfEvents(game, save, pool, state.half, state.event) + '</div></details>'
+      + panel("出賽與調度", conditions), selected)
+    + reportPanel("lineups", reportLineups(game, pool, names, state.reportSide ?? 0), selected)
+    + reportPanel("pitchers", '<p class="meta">勝投 ' + labelFor(pool, game.decisions.win) + ' · 敗投 '
+      + labelFor(pool, game.decisions.loss) + ' · 救援 ' + labelFor(pool, game.decisions.save) + '</p>'
+      + reportPitchers(game, pool, names), selected)
+    + '<div class="buttons report-navigation">' + button("回球季賽程", "view", { data: "data-view=season" })
     + button("上一場", "report", { disabled: game.number < 2, data: "data-game=" + (game.number - 1) })
-    + button("下一場", "report", { disabled: game.number >= save.played.length, data: "data-game=" + (game.number + 1) }) + '</div>'
-    + '<div class="stack">' + panel("逐局比分", lineScore(game, save)
-      + '<p class="meta">勝投 ' + labelFor(pool, game.decisions.win) + " · 敗投 " + labelFor(pool, game.decisions.loss)
-      + " · 救援 " + labelFor(pool, game.decisions.save) + "</p>")
-    + panel("這場為什麼贏或輸", '<div id="why-result">' + reportAnalysis(game, save, pool, state.why, state.calculating) + "</div>")
-    + panel("每一分怎麼取得", scoreEvents(game, pool))
-    + '<div id="report-events">' + panel("完整打席與逐球", inningSelect(game, state.half)
-      + '<div id="half-events">' + halfEvents(game, save, pool, state.half, state.event) + "</div>") + "</div>"
-    + panel("打線、調度與單場數據", gameLineups(game, save, pool)) + "</div>";
+    + button("下一場", "report", { disabled: game.number >= save.played.length, data: "data-game=" + (game.number + 1) }) + '</div></article>';
 }

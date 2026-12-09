@@ -10,10 +10,11 @@ import { canField, positionFit } from "./fielding.js";
 import { positionNotes } from "./lineup.js";
 import { playerWar, warEnvironment, warText } from "./war.js";
 import { seasonReview } from "./season-review.js";
+import { reportBoard, reportFocus, reportLineups, reportPanel, reportPitchers, reportTabs } from "./report-ui.js";
 import { eventName, halfEvents, inningSelect, playersView } from "./season-view.js";
 import { canStart } from "./pitching-roles.js";
 import { ARENA_RIVAL } from "./league-schedule.js";
-import { button, decimal, draftStatsButton, halfName, html, labelFor, names, panel, pct, positionName, shortDate, table } from "./view.js";
+import { button, decimal, draftStatsButton, halfName, html, labelFor, names, panel, pct, positionName, sectionTabs, shortDate, table } from "./view.js";
 
 const recordText = record => record.w + " 勝 " + record.l + " 敗";
 const clubName = (plan, id) => html(plan.teams[id]?.shortNameZh ?? "—");
@@ -58,14 +59,13 @@ function manualLineup(save, pool, plan, hand) {
   }).join("");
   const form = '<label>打序對位<select id="league-lineup-hand"><option value="right"' + (hand === "right" ? ' selected' : '')
     + '>對右投</option><option value="left"' + (hand === "left" ? ' selected' : '') + '>對左投</option></select></label>';
-  return '<div class="stack">' + panel("先發打序", form + columns)
-    + panel("輪值與調度", '<div class="form-grid">' + rotation.map((id, index) => '<label>第 ' + (index + 1) + ' 號先發'
+  return { batting: panel("先發打序", form + columns), pitching: panel("輪值與調度", '<div class="form-grid">' + rotation.map((id, index) => '<label>第 ' + (index + 1) + ' 號先發'
       + choose(id, starters, "data-rotation=" + index, "由備用先發補位") + '</label>').join("")
       + '<label>終結者' + choose(closer, bullpen, "data-closer", "由牛棚調度") + '</label>'
       + '<label>牛棚策略<select id="league-bullpen">'
       + [["balanced", "依比賽情境"], ["leverage", "勝利組優先"], ["rest", "分散後援負荷"]].map(([value, label]) =>
         '<option value="' + value + '"' + ((data.strategy ?? "balanced") === value ? " selected" : "") + ">" + label + '</option>').join("")
-      + '</select></label></div>' + pitcherCallupControls(save, pool, plan.teams[0])) + '</div>';
+      + '</select></label></div>' + pitcherCallupControls(save, pool, plan.teams[0])) };
 }
 
 function pitcherCallupControls(save, pool, team) {
@@ -119,7 +119,7 @@ export function openingRosterEditor(save, pool, team) {
     + '</div></form>';
 }
 
-export function leagueOpening(save, pool, plan, hand) {
+export function leagueOpening(save, pool, plan, hand, section) {
   const team = plan.teams[0];
   const opening = save.league?.openingReport ?? { ...team, platoon: team.config.platoon };
   const pitch = new Set(opening.openingPitch);
@@ -139,19 +139,23 @@ export function leagueOpening(save, pool, plan, hand) {
     : button("回到聯賽", "view", { data: 'data-view="season"', cls: "btn-primary" });
   const platoon = opening.platoon.right.map((slot, i) => [i + 1, positionName(slot.position), labelFor(pool, slot.id),
     positionName(opening.platoon.left[i].position), labelFor(pool, opening.platoon.left[i].id)]);
+  const manual = save.phase !== "complete" ? manualLineup(save, pool, plan, hand) : {};
   return '<section class="scoreboard"><h1>' + (save.arena ? "第 32 隊陣容" : save.phase === "lineup" ? "開季陣容" : "球隊陣容")
     + '</h1><p class="meta">' + html(save.name) + ' · 26 名現役 · 40 人名單'
     + (save.arena ? ' · 第 31 隊 ' + html(save.arena.rival.name) : '') + '</p></section>'
     + '<div class="buttons season-controls">' + controls
     + (save.phase === "lineup" ? button("編輯開季 26 人", "edit-opening-roster") : "")
     + button("全聯盟推演", "view", { data: 'data-view="forecast"' }) + '</div>'
-    + '<div class="stack">' + (save.phase !== "complete" ? manualLineup(save, pool, plan, hand) : "")
-    + panel("開季雙套打序", table(["棒次", "守位", "對右投", "守位", "對左投"], platoon, "開季雙套打序"))
-    + panel("開季 26 人", '<p class="meta">' + pitch.size + ' 名投手 · ' + (opening.opening.length - pitch.size) + ' 名野手</p>'
-      + table(["球員", "守位", "角色", "數據"], roster, "開季 26 人", "roster-stats-table"))
-    + panel("開季 3A 深度", table(["球員", "守位", "數據"], reserves, "3A 深度", "roster-stats-table")
-      + '<p class="meta">先發轉牛棚 · ' + (names(pool, converted) || "—") + '</p>')
-    + (save.arena ? "" : panel("擴編後各隊名單", table(["球隊", "選走的球員", "3A 遞補", "模擬登錄限額外"], draftLoss, "擴編名單影響"))) + '</div>';
+    + sectionTabs("opening", [
+      ["batting", "先發打線", (manual.batting ?? "") + panel("開季雙套打序", table(["棒次", "守位", "對右投", "守位", "對左投"], platoon, "開季雙套打序"))],
+      ["pitching", "輪值牛棚", (manual.pitching ?? "") + panel("投手安排", '<p class="meta">先發輪值 · ' + names(pool, opening.starting)
+        + '</p><p class="meta">牛棚 · ' + names(pool, opening.openingPitch.filter(id => !opening.starting.includes(id)))
+        + '</p><p class="meta">先發轉牛棚 · ' + (names(pool, converted) || '—') + '</p>')],
+      ["active", "26 人名單", panel("開季 26 人", '<p class="meta">' + pitch.size + ' 名投手 · ' + (opening.opening.length - pitch.size) + ' 名野手</p>'
+        + table(["球員", "守位", "角色", "數據"], roster, "開季 26 人", "roster-stats-table"))],
+      ["depth", "40 人深度", panel("開季 3A 深度", table(["球員", "守位", "數據"], reserves, "3A 深度", "roster-stats-table"))
+        + (save.arena ? '' : panel("擴編後各隊名單", table(["球隊", "選走的球員", "3A 遞補", "模擬登錄限額外"], draftLoss, "擴編名單影響")))],
+    ], section);
 }
 
 export function leagueForecastView(save, plan, state) {
@@ -327,17 +331,6 @@ function leagueSummary(save, pool, plan, forecast) {
       : '<div class="buttons">' + button("對照 1,000 次推演", "view", { data: 'data-view="forecast"' }) + '</div>'));
 }
 
-function lines(game, plan) {
-  const frames = Array.from({ length: game.inning }, (_, i) => String(i + 1));
-  const rows = [1 - game.home, game.home].map(side => {
-    const team = game.teams[side];
-    const hits = team.hitters.reduce((n, id) => n + game.box[id].bat.H, 0);
-    const errors = team.appearances.reduce((n, { id }) => n
-      + Object.values(game.box[id].field).reduce((count, field) => count + field.E, 0), 0);
-    return [clubName(plan, game.league.ids[side]), ...frames.map((_, i) => game.lines[side][i] ?? "×"), game.score[side], hits, errors];
-  });
-  return table(["球隊", ...frames, "R", "H", "E"], rows, "逐局計分板");
-}
 
 function gameFlow(game, pool) {
   const scoringHalves = new Set(game.events.filter(event => event.scored.length).map(event => event.before.inning + "-" + event.side));
@@ -358,25 +351,6 @@ function gameFlow(game, pool) {
   }).join("");
 }
 
-function gameBox(game, pool, plan) {
-  const val = bat => bat.RBI * 1.7 + bat.HR * 1.6 + bat.H + bat.BB + bat.SB * 0.6;
-  const pitcherValue = row => row.O * 0.26 + row.SO * 0.21 - row.R * 1.38;
-  const mvp = game.teams.flatMap(team => team.hitters.concat(team.pitching.map(row => row.id))).sort((a, b) =>
-    Math.max(val(game.box[b].bat), pitcherValue(game.box[b].pitch)) - Math.max(val(game.box[a].bat), pitcherValue(game.box[a].pitch)))[0];
-  return '<p><b>單場 MVP · ' + labelFor(pool, mvp) + '</b></p>'
-    + game.teams.map((team, side) => {
-      const arms = team.pitching.map(row => {
-        const stat = game.box[row.id].pitch;
-        const decisions = ["W", "L", "HLD", "SV", "BS"].filter(key => stat[key]).join("／") || "—";
-        return [labelFor(pool, row.id), innings(stat.O), stat.H, stat.R, stat.ER, stat.BB, stat.SO, stat.P, decisions];
-      });
-      const hitters = team.hitters.map(id => [id, game.box[id].bat]).sort((a, b) => val(b[1]) - val(a[1]));
-      return '<section class="league-box"><h3>' + (plan.rivalSchedule ? clubName(plan, game.league.ids[side]) : html(team.name)) + '</h3>'
-        + table(["投手", "IP", "H", "R", "ER", "BB", "K", "球數", "紀錄"], arms, team.name + "投手群")
-        + table(["打者", "PA", "AB–H", "HR", "RBI", "BB", "K", "SB"], hitters.map(([id, bat]) => [
-          labelFor(pool, id), bat.PA, bat.AB + "–" + bat.H, bat.HR, bat.RBI, bat.BB, bat.SO, bat.SB]), team.name + "打線") + '</section>';
-    }).join("");
-}
 
 function bullpenReport(rows, pool) {
   if (!rows?.length) return "";
@@ -415,29 +389,26 @@ export function leagueReport(game, save, pool, plan, page) {
   const { ids, before, previews, stage } = game.league;
   const front = game.teams[0];
   const spotlight = save.arena && ids[0] === 0 && ids[1] === ARENA_RIVAL;
-  const lineup = side => table(["棒次", "守位", "球員"], game.teams[side].starting.map((row, index) =>
-    [index + 1, positionName(row.position), labelFor(pool, row.id)]), side === 0 && !spotlight ? "我方先發打序" : plan.teams[ids[side]].shortNameZh);
-  const gameSave = save.arena ? { ...save, name: plan.teams[ids[0]].shortNameZh, aiName: plan.teams[ids[1]].shortNameZh }
-    : { ...save, aiName: plan.teams[ids[1]].name };
-  const title = gameId(game) + " · " + clubName(plan, ids[0]) + " " + game.score.join("–") + " " + clubName(plan, ids[1]);
+  const names = ids.map(id => plan.teams[id].shortNameZh);
+  const gameSave = { ...save, name: names[0], aiName: names[1] };
+  const selected = page.reportTab ?? "key";
   const pre = table(["球隊", "賽前戰績", "L10", "近況", "先發投手", "ERA", "WHIP"], before.map((row, side) =>
     [clubName(plan, ids[side]), recordText(row), recent(row), streak(row), labelFor(pool, game.teams[side].pitching[0].id),
       format(previews[side].ERA), format(previews[side].WHIP)]), "賽前近況與先發對位");
   const catchChange = game.events.find(event => event.outcome === "LINEUP" && event.team === 0 && event.position === "C");
-  return '<article class="league-report stack"><div class="buttons">' + button("返回本週戰報", "view", { data: 'data-view="season"' })
-    + '</div><section class="scoreboard"><h1>' + title + '</h1><p class="meta">'
-    + game.date + ' · ' + (stage ? html(stage) : "例行賽") + (spotlight ? ' · 宿敵對決' : '')
-    + ' · 系列賽第 ' + game.seriesGame + ' 場 · ' + html(game.park.name)
-    + ' · PF ' + game.park.runs + '</p></section>'
-    + panel("賽前近況與對位", pre + '<p>啟用對' + (front.platoon === "L" ? "左" : "右") + '投打序'
-      + (catchChange ? ' · 捕手 ' + labelFor(pool, catchChange.to) + '（' + html(catchChange.reason) + '）' : '') + '</p>'
-      + lineup(0) + (spotlight ? '<h3 class="section-heading">' + clubName(plan, ids[1]) + ' 打序</h3>' + lineup(1) : ""))
-    + panel("逐局計分板", lines(game, plan))
-    + panel("比賽進程與關鍵轉折", gameFlow(game, pool))
-    + panel("投打焦點數據", gameBox(game, pool, plan))
-    + panel(spotlight ? clubName(plan, ids[0]) + " 賽後狀態" : "賽後狀態與名單異動", postgame(game, pool, plan))
-    + (spotlight ? panel(clubName(plan, ids[1]) + " 賽後狀態", postgame(game, pool, plan, 1)) : "")
-    + panel("逐球紀錄", inningSelect(game, page.half) + '<div id="half-events">'
-      + halfEvents(game, gameSave, pool, page.half, page.event) + '</div>')
-    + '</article>';
+  return '<article class="league-report game-report stack"><p class="meta">' + gameId(game) + ' · ' + html(game.date)
+    + ' · ' + (stage ? html(stage) : '例行賽') + (spotlight ? ' · 宿敵對決' : '') + ' · 系列賽第 ' + game.seriesGame
+    + ' 場 · ' + html(game.park.name) + ' · PF ' + game.park.runs + '</p>'
+    + '<div aria-label="逐局計分板">' + reportBoard(game, names) + '</div>' + reportTabs(selected) + reportFocus(game, pool)
+    + reportPanel("key", panel("比賽進程與關鍵轉折", gameFlow(game, pool))
+      + '<details class="panel"><summary>賽前近況與對位</summary>' + pre + '<p>啟用對' + (front.platoon === "L" ? "左" : "右") + '投打序'
+      + (catchChange ? ' · 捕手 ' + labelFor(pool, catchChange.to) + '（' + html(catchChange.reason) + '）' : '') + '</p></details>'
+      + '<details class="panel" id="report-events"><summary>完整打席與逐球</summary>' + inningSelect(game, page.half)
+      + '<div id="half-events">' + halfEvents(game, gameSave, pool, page.half, page.event) + '</div></details>'
+      + '<details class="panel"><summary>' + (spotlight ? html(names[0]) + ' 賽後狀態' : '賽後狀態與名單異動')
+      + '</summary>' + postgame(game, pool, plan) + '</details>'
+      + (spotlight ? '<details class="panel"><summary>' + html(names[1]) + ' 賽後狀態</summary>' + postgame(game, pool, plan, 1) + '</details>' : ''), selected)
+    + reportPanel("lineups", reportLineups(game, pool, names, page.reportSide ?? 0), selected)
+    + reportPanel("pitchers", '<h3 class="section-heading">投打焦點數據</h3>' + reportPitchers(game, pool, names), selected)
+    + '<div class="buttons report-navigation">' + button("返回本週戰報", "view", { data: 'data-view="season"' }) + '</div></article>';
 }
