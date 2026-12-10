@@ -70,7 +70,8 @@ export function rosterView(group, cards, selected, ready, publicCards = []) {
     + (key === tab ? ' aria-current="page"' : '') + '>' + name + ' <span>(' + rows.length + ')</span></button></li>').join("") + '</ul></nav>';
   const opponents = cards.filter(other => other.id !== card.id);
   return '<div class="stack"><div class="buttons">' + button("返回繼續遊戲", "home", { cls: "btn-small" })
-    + '</div><section class="panel"><div class="panel-head"><h1 id="roster-title" tabindex="-1">' + html(card.name) + '</h1></div>'
+    + '</div><section class="panel"><div class="panel-head"><h1 id="roster-title" tabindex="-1">' + html(card.name) + '</h1>'
+    + button("改名", "rename-roster", { cls: "btn-small", data: 'aria-haspopup="dialog"' }) + '</div>'
     + '<div class="buttons">' + button(rosterReplaySource(group) ? "重跑球季" : "開始球季", "roster-replay", { cls: "btn-primary" })
     + button("查看 40 人名單", "arena-card", { data: 'data-id="' + html(card.id) + '" aria-haspopup="dialog"' })
     + rosterDownloadButton(card.id) + '</div>'

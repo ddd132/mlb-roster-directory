@@ -1,4 +1,4 @@
-import { arenaResult } from "./arena.js";
+import { arenaResult, MAX_ROSTER_NAME_LENGTH } from "./arena.js";
 
 const DB_NAME = "mlb-directory-draft-game";
 let database;
@@ -66,6 +66,21 @@ export async function storeRosters(cards, pool) {
     tx.objectStore("pools").put(pool);
     tx.oncomplete = resolve;
     tx.onabort = () => reject(tx.error ?? new Error("無法匯入陣容卡"));
+  });
+}
+
+export async function renameRoster(id, value) {
+  const name = value.trim();
+  if (!name || name.length > MAX_ROSTER_NAME_LENGTH) {
+    throw new Error("請輸入 1–" + MAX_ROSTER_NAME_LENGTH + " 字的陣容名稱。");
+  }
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("rosters", "readwrite");
+    // A season can refresh the archived card while another tab changes its name.
+    tx.objectStore("rosters").put({ id: [id, "name"], name });
+    tx.oncomplete = () => resolve(name);
+    tx.onabort = () => reject(tx.error ?? new Error("無法儲存陣容名稱"));
   });
 }
 

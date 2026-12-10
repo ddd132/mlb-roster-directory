@@ -2,6 +2,8 @@ import { ARENA_RIVAL, EXPANSION_TEAM, leagueOptions } from "./league-schedule.js
 import { postseasonGames } from "./league-playoffs.js";
 import { leagueLineup, validateLineup } from "./draft.js";
 
+export const MAX_ROSTER_NAME_LENGTH = 24;
+
 function rosterConfig(save) {
   return save?.rosters?.[0]?.length === 40 ? save.configs?.[0] : null;
 }
@@ -50,18 +52,36 @@ export function rosterHistory(saves, archived, results = []) {
     }
     return id;
   };
+  const displayNames = new Map();
+  for (const entry of archived) {
+    if (!Array.isArray(entry.id) || entry.id[1] !== "name") continue;
+    const rosterId = entry.id[0];
+    const id = idFor(rosterId);
+    if (rosterId === id || !displayNames.has(id)) displayNames.set(id, entry.name);
+  }
+  const nameFor = (id, fallback) => displayNames.get(idFor(id)) ?? fallback;
+  function namedSave(save) {
+    const name = nameFor(save.cardId ?? save.replayOf ?? save.id, save.name);
+    const named = name === save.name ? save : { ...save, name };
+    const rival = save.arena?.rival;
+    if (!rival || rival.published) return named;
+    const rivalName = nameFor(rival.id, rival.name);
+    return rivalName === rival.name ? named : { ...named, arena: { ...save.arena, rival: { ...rival, name: rivalName } } };
+  }
   const byId = new Map();
   function add(card, prefer = false) {
     const id = idFor(card.id);
-    if (!byId.has(id)) byId.set(id, { card: { ...card, id }, records: [] });
-    else if (prefer) byId.get(id).card = { ...card, id };
+    const named = { ...card, id, name: nameFor(id, card.name) };
+    if (!byId.has(id)) byId.set(id, { card: named, records: [] });
+    else if (prefer) byId.get(id).card = named;
     return byId.get(id);
   }
   for (const card of archived) {
     if (card.ids) add(card, idFor(card.id) === card.id);
   }
   const drafts = [];
-  for (const save of [...saves].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))) {
+  for (const saved of [...saves].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))) {
+    const save = namedSave(saved);
     const card = rosterCard(save);
     if (!card) {
       drafts.push(save);
@@ -78,9 +98,10 @@ export function rosterHistory(saves, archived, results = []) {
     const latest = ({ records, card }) => records[0]?.save.updatedAt ?? card.createdAt;
     return latest(b).localeCompare(latest(a)) || a.card.id.localeCompare(b.card.id);
   });
-  const standings = results.map(row => ({ ...row, cards: row.cards.map(idFor) }))
+  const standings = results.map(row => ({ ...row, cards: row.cards.map(idFor),
+    names: row.cards.map((id, side) => nameFor(id, row.names[side])) }))
     .filter(row => row.cards[0] !== row.cards[1]);
-  return { groups, drafts, results: standings, idFor };
+  return { groups, drafts, results: standings, idFor, nameFor, namedSave };
 }
 
 export function rosterReplaySource(group) {
@@ -99,7 +120,7 @@ function readCardJSON(text) {
 
 function parseRosterCard(card) {
   const name = typeof card?.name === "string" ? card.name.trim() : "";
-  if (card?.format !== 1 || typeof card.id !== "string" || !/^[\w-]{1,80}$/.test(card.id) || !name || name.length > 24
+  if (card?.format !== 1 || typeof card.id !== "string" || !/^[\w-]{1,80}$/.test(card.id) || !name || name.length > MAX_ROSTER_NAME_LENGTH
       || ![2025, 2026].includes(card.year) || !Array.isArray(card.ids) || card.ids.length !== 40
       || new Set(card.ids).size !== 40 || card.ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
     throw new Error("陣容卡需要有效的隊名、球季與 40 位不同球員。");

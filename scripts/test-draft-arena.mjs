@@ -183,6 +183,17 @@ const olderFixture = { ...save, arena: { rival: rosterCard(legacyReplay) } };
 const olderHistory = rosterHistory([olderFixture, legacyReplay, priorSave], [oldCard, challengerCard], [arenaResult(olderFixture)]);
 assert.deepEqual(olderHistory.results[0].cards, [challengerCard.id, priorSave.id]);
 assert.ok(olderHistory.groups.find(group => group.card.id === oldCard.id).records.some(record => record.save === olderFixture));
+const displayName = "重新命名的球隊";
+const renamedHistory = rosterHistory([olderFixture, legacyReplay, priorSave, sameName],
+  [oldCard, challengerCard, { id: [oldCard.id, "name"], name: displayName }], [arenaResult(olderFixture)]);
+const renamed = renamedHistory.groups.find(group => group.card.id === oldCard.id);
+assert.equal(renamed.card.name, displayName);
+assert.equal(renamedHistory.groups.find(group => group.card.id === sameName.id).card.name, sameName.name);
+assert.deepEqual(renamed.card.ids, oldCard.ids);
+assert.equal(renamed.records.find(row => row.save.id === legacyReplay.id).save.name, displayName);
+assert.equal(renamed.records.find(row => row.save.id === olderFixture.id).save.arena.rival.name, displayName);
+assert.deepEqual(renamedHistory.results[0], { ...olderHistory.results[0], names: [challengerCard.name, displayName] });
+assert.equal(JSON.parse(exportRosterCard(renamed.card)).name, displayName);
 const rematchPlan = createLeague(rematch, pool);
 rematch = startLeague(rematch, rematchPlan);
 while (rematch.phase !== "complete") rematch = advanceLeague(rematch, rematchPlan).save;

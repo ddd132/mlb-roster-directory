@@ -1,7 +1,8 @@
 import { fetchLiveRoster, fetchPerson, fetchSnapshot, normalizePerson, readLastRoster, rememberRoster } from "../mlb.js";
 import { loadArchive } from "../history-data.js";
 import { advanceSeason } from "./box-score.js";
-import { arenaSave, exportRosterCard, importRosterCard, parseRosterCards, rosterCard, rosterHistory, rosterReplaySource } from "./arena.js";
+import { arenaSave, exportRosterCard, importRosterCard, MAX_ROSTER_NAME_LENGTH, parseRosterCards,
+  rosterCard, rosterHistory, rosterReplaySource } from "./arena.js";
 import { arenaCardView } from "./arena-view.js";
 import { automaticLineup, draftRound, leagueLineup, makeSchedule, makeSeed, manualDesignatedHitter, matchText, newSave, pickRound,
   replaySeason, rosterCanBat, validateLineup } from "./draft.js";
@@ -22,7 +23,7 @@ import { RANKED_COUNTS, rankedRosterKey } from "./ranked.js";
 import { rankedPair, rankedView } from "./ranked-view.js";
 import { DEFAULT_PLAYER_SORT, analysisView, drawWins, gameProgress, halfEvents, individualGame, playerTable, playersView, reportAnalysis,
   reportView, seasonPlayer, seasonView, updateSchedule } from "./season-view.js";
-import { deleteSave, listArenaResults, listRosters, listSaves, loadAnalysis, loadGame, loadPool, loadRankedResult, loadSave,
+import { deleteSave, listArenaResults, listRosters, listSaves, loadAnalysis, loadGame, loadPool, loadRankedResult, loadSave, renameRoster,
   saveAnalysis, saveRankedResult, storeRosters, writeSave } from "./storage.js";
 import { activeTabs, button, comparison, html, labelFor, panel, positionDisplay } from "./view.js";
 
@@ -469,7 +470,7 @@ async function prepareSave(selected, data) {
     leagueLineup(selected.rosters[side].map(id => savedPool.players[id]), config)) };
   await command("pool", { pool: savedPool });
   pool = savedPool;
-  save = selected;
+  save = historyIndex.namedSave(selected);
   schedule = makeSchedule(save.year, save.seed);
   page.month = "all";
   page.game = null;
@@ -1004,8 +1005,8 @@ async function reportExample(number) {
 
 async function refreshLocalSaves() {
   const [existing, archived, results] = await Promise.all([listSaves(), listRosters(), listArenaResults()]);
-  saves = existing;
-  historyIndex = rosterHistory(saves, archived, results);
+  historyIndex = rosterHistory(existing, archived, results);
+  saves = existing.map(historyIndex.namedSave);
 }
 
 function openRoster(id, tab = "") {
@@ -1017,9 +1018,42 @@ function openRoster(id, tab = "") {
   document.getElementById("roster-title").focus({ preventScroll: true });
 }
 
+function editRosterName() {
+  const card = findRoster(page.rosterId)?.card;
+  if (!card) throw new Error("找不到這套陣容。");
+  showModal("修改陣容名稱", '<form id="rename-roster-form" class="stack"><label>陣容名稱'
+    + '<input name="name" type="text" required maxlength="' + MAX_ROSTER_NAME_LENGTH + '" value="' + html(card.name)
+    + '" autocomplete="off" enterkeyhint="done"></label><p class="game-message" data-kind="error" role="alert" hidden></p>'
+    + '<div class="buttons"><button type="submit" class="btn btn-primary">儲存名稱</button></div></form>', "取消");
+  const input = document.getElementById("rename-roster-form").elements.name;
+  input.focus({ preventScroll: true });
+  input.select();
+}
+
+async function saveRosterName(form) {
+  const card = findRoster(page.rosterId)?.card;
+  if (!card) throw new Error("找不到這套陣容。");
+  let name;
+  try {
+    name = await renameRoster(card.id, form.elements.name.value);
+  } catch (error) {
+    const status = form.querySelector('[role="alert"]');
+    status.textContent = error.message;
+    status.hidden = false;
+    return;
+  }
+  await refreshLocalSaves();
+  dialog.close();
+  render();
+  announce("陣容已改名為「" + name + "」。");
+  content.querySelector('[data-action="rename-roster"]')?.focus({ preventScroll: true });
+}
+
 async function openRanked(refresh = true) {
   if (refresh) await refreshLocalSaves();
-  page.rankedResult = await loadRankedResult() ?? page.rankedResult;
+  const result = await loadRankedResult() ?? page.rankedResult;
+  page.rankedResult = result && { ...result, table: result.table.map(row =>
+    ({ ...row, name: historyIndex.nameFor(row.id, row.name) })) };
   page.rosterId = "";
   page.rosterTab = "";
   moveTo("ranked");
@@ -1252,6 +1286,7 @@ const actions = {
     for (const section of dialog.querySelectorAll('[data-report-team]')) section.hidden = Number(section.dataset.reportTeam) !== page.reportSide;
   },
   "open-roster": el => openRoster(el.dataset.id),
+  "rename-roster": editRosterName,
   "public-arena-challenge": el => choosePublicRival(el.dataset.id),
   "open-ranked": () => openRanked(),
   "run-ranked": el => runRanked(Number(el.dataset.count)),
@@ -1418,10 +1453,11 @@ document.addEventListener("click", event => {
 document.addEventListener("submit", event => {
   const form = event.target;
   const starts = ["new-game", "new-arena", "roster-arena"].includes(form.id);
-  if (!starts && !["import-arena-card", "text-pick", "compare-form", "draft-detail", "opening-roster-form", "add-pitcher-callup"].includes(form.id)) return;
+  if (!starts && !["import-arena-card", "text-pick", "compare-form", "draft-detail", "opening-roster-form", "add-pitcher-callup", "rename-roster-form"].includes(form.id)) return;
   event.preventDefault();
   void inAction(() => {
     if (starts) return startNew(form);
+    if (form.id === "rename-roster-form") return saveRosterName(form);
     if (form.id === "import-arena-card") return addArenaCards(form);
     if (form.id === "opening-roster-form") return applyOpeningRoster(form);
     const values = new FormData(form);

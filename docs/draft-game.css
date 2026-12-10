@@ -95,6 +95,7 @@ p + p { margin-top: .65rem; }
 }
 .panel-head { display: flex; justify-content: space-between; align-items: start; gap: .65rem; flex-wrap: wrap; margin-bottom: .85rem; }
 .panel-head p, .help, .meta { color: var(--muted); font-size: .9rem; }
+#roster-title { min-width: 0; overflow-wrap: anywhere; }
 .panel p + .buttons, .panel form + p { margin-top: .85rem; }
 .empty-panel { color: var(--muted); padding-block: 1.65rem; }
 .section-heading { margin: .9rem 0 .8rem; }
