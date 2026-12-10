@@ -52,6 +52,8 @@ p + p { margin-top: .65rem; }
 .game-wrap { width: min(1130px, calc(100% - 32px)); margin-inline: auto; }
 .game-skip { position: absolute; z-index: 2; top: -90px; padding: .6rem 1rem; background: white; }
 .game-skip:focus { top: .5rem; }
+/* Keep the main landmark focusable for navigation without outlining the entire game. */
+#game-main:focus { outline: none; }
 .game-header { background: var(--navy); color: white; border-bottom: 3px solid #2d5c8c; }
 .game-header-inner { min-height: 66px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .game-brand { display: inline-flex; align-items: center; gap: .6rem; text-decoration: none; color: white; font-weight: 800; white-space: nowrap; }
