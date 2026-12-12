@@ -9,6 +9,7 @@ import { makePool } from "../docs/draft/model.js";
 import { withRatings } from "../docs/draft/rating.js";
 import { RANKED_GAMES, runRankedSeasons } from "../docs/draft/ranked.js";
 import { rankedPair, rankedView } from "../docs/draft/ranked-view.js";
+import { exportRanked } from "../docs/draft/season-export.js";
 
 const read = path => readFileSync(new URL("../docs/data/" + path, import.meta.url));
 const packed = name => JSON.parse(gunzipSync(read("draft-" + name + ".json.gz")));
@@ -48,6 +49,16 @@ assert.throws(() => runRankedSeasons([first, first], source, { count: 1 }), /不
 const fast = runRankedSeasons(entrants, source, { count: 4 });
 assert.deepEqual(runRankedSeasons([...entrants].reverse(), source, { count: 4 }), fast);
 assert.deepEqual(entrants, snapshot);
+const stealTest = { ...source, players: { ...source.players } };
+for (const [card, sbaRate] of [[first, 0], [weak, 0.34]]) {
+  for (const id of card.ids) {
+    const player = source.players[id];
+    stealTest.players[id] = { ...player, baserunning: { ...player.baserunning, sbaRate, sbSuccess: 0.82 } };
+  }
+}
+const running = runRankedSeasons([first, weak], stealTest, { count: 5 });
+assert.equal(running.table.find(row => row.id === first.id).SB, 0);
+assert.ok(running.table.find(row => row.id === weak.id).SB > 100);
 const count = process.argv.includes("--full") ? 2000 : 1000;
 const progress = [];
 const result = runRankedSeasons(entrants, source, { count, progress: (done, total) => progress.push([done, total]) });
@@ -58,7 +69,8 @@ for (const row of result.table) {
   assert.equal(result.matchups[i][i], 0);
   const played = result.matchups[i].reduce((total, wins, j) => total + wins + result.matchups[j][i], 0);
   assert.equal(played, count * RANKED_GAMES);
-  for (const key of ["points", "OPS", "ERA", "FIP", "DRS", "RS", "RA"]) assert.ok(Number.isFinite(row[key]), key);
+  for (const key of ["points", "OPS", "SB", "ERA", "FIP", "DRS", "RS", "RA"]) assert.ok(Number.isFinite(row[key]), key);
+  assert.ok(row.SB > 0 && Math.abs(row.SB * count - Math.round(row.SB * count)) < 1e-6);
   assert.ok(row.ERA > 0 && row.ERA <= row.RA / RANKED_GAMES);
 }
 assert.ok(Math.abs(result.table.reduce((sum, row) => sum + row.RS - row.RA, 0)) < 1e-8);
@@ -71,12 +83,18 @@ const aBeatsB = result.matchups[a.index][b.index] / (result.matchups[a.index][b.
 assert.ok(Math.abs(aBeatsB - 0.5) < 0.02);
 const view = { cards: entrants, ready: true, result: { ...result, date: "2026-12-06T09:00:00Z" }, rosterKey: result.rosterKey };
 const markup = rankedView(view);
-for (const label of ["排位分", "得分", "失分", "OPS", "ERA", "FIP", "DRS"]) assert.ok(markup.includes('scope="col">' + label + '</th>'));
+for (const label of ["排位分", "得分", "失分", "OPS", "盜壘 SB", "ERA", "FIP", "DRS"]) assert.ok(markup.includes('scope="col">' + label + '</th>'));
+assert.ok(markup.includes("<td>" + a.SB.toFixed(1) + "</td><td>" + a.ERA.toFixed(2) + "</td>"));
 assert.ok(markup.includes("<td>" + a.ERA.toFixed(2) + "</td><td>" + a.FIP.toFixed(2) + "</td>"));
-const legacyTable = result.table.map(({ FIP, ...row }) => row);
+const legacyTable = result.table.map(({ FIP, SB, ...row }) => row);
 const legacy = rankedView({ ...view, result: { ...view.result, table: legacyTable } });
+assert.ok(legacy.includes("<td>—</td><td>" + a.ERA.toFixed(2) + "</td>"));
 assert.ok(legacy.includes("<td>" + a.ERA.toFixed(2) + "</td><td>—</td>"));
-assert.match(legacy, /重新模擬即可取得 FIP/);
+assert.match(legacy, /重新模擬即可取得 FIP、盜壘 SB/);
+const zip = exportRanked(view.result, new Date(view.result.date));
+const contents = new TextDecoder().decode(await zip.blob.arrayBuffer());
+assert.match(contents, /"OPS","盜壘 SB","ERA"/);
+assert.match(contents, /scope="col">盜壘 SB<\/th>/);
 assert.match(rankedPair(result, a.id, b.id), /交手勝率/);
 console.log("Ranked schedule, neutral mirrored matchups, 162 games per season, independent results and ranking stats verified.");
-console.table(result.table.map(({ name, points, RS, RA, OPS, ERA, FIP, DRS }) => ({ name, points, RS, RA, OPS, ERA, FIP, DRS })));
+console.table(result.table.map(({ name, points, RS, RA, OPS, SB, ERA, FIP, DRS }) => ({ name, points, RS, RA, OPS, SB, ERA, FIP, DRS })));

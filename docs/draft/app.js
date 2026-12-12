@@ -1119,7 +1119,7 @@ async function runRanked(count) {
   render();
   try {
     const models = await loadForecastData();
-    const source = await poolForRosters(await ratedPool(snapshot), "ranked", cards, models);
+    const source = withBaserunning(await poolForRosters(await ratedPool(snapshot), "ranked", cards, models), archive);
     const result = await command("ranked", { cards, source, count }, ({ done, total }) => {
       page.rankedRun.done = done;
       document.getElementById("ranked-progress").value = done;

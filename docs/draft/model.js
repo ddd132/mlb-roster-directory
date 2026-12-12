@@ -158,6 +158,24 @@ export function withBaserunning(pool, archive) {
   return { ...pool, players };
 }
 
+export function stealScoreFactor(inning, lead) {
+  if (lead <= -3) return 0.20;
+  if (lead >= 5) return 0.30;
+  return inning >= 7 && Math.abs(lead) <= 2 ? 1.15 : 1;
+}
+
+export function stealChances(runner, { pitcherFactor = 1, throwing = 0, base, inning, outs, lead }) {
+  const stealingThird = base === 1;
+  if (stealingThird && (outs >= 2 || runner.sbaRate < 0.14)) return null;
+  // Throwing is measured in runs per defensive out. A five-point success swing changes attempts by 15%.
+  const catcher = clamp(throwing * 30, -0.05, 0.05);
+  const neutral = clamp(runner.sbSuccess, 0.45, 0.94);
+  const success = clamp(runner.sbSuccess - catcher, 0.45, 0.94);
+  const attempt = Math.min(0.55, runner.sbaRate / 0.85) * (stealingThird ? 0.15 : 1)
+    * stealScoreFactor(inning, lead) * (1 - 3 * catcher) * pitcherFactor * (success < 0.68 ? 0.4 : 1);
+  return { attempt, success, neutral };
+}
+
 function leagueRates(season) {
   const totals = {};
   for (const stat of Object.values(season.season.hitting)) {

@@ -207,9 +207,9 @@ export async function exportSeason(save, pool, plan, { forecast = null, progress
 
 export function exportRanked(result, date = new Date()) {
   const zip = makeZip(date);
-  const list = dataTable("排位排行榜", ["名次", "陣容", "陣容 ID", "排位分", "勝率", "得分", "失分", "OPS", "ERA", "FIP", "DRS"],
+  const list = dataTable("排位排行榜", ["名次", "陣容", "陣容 ID", "排位分", "勝率", "得分", "失分", "OPS", "盜壘 SB", "ERA", "FIP", "DRS"],
     result.table.map((row, i) => [i + 1, row.name, row.id, Math.round(row.points), pct(row.winRate, 2),
-      round(row.RS, 1), round(row.RA, 1), round(row.OPS, 3), round(row.ERA, 2), round(row.FIP, 2), round(row.DRS, 1)]));
+      round(row.RS, 1), round(row.RA, 1), round(row.OPS, 3), round(row.SB, 1), round(row.ERA, 2), round(row.FIP, 2), round(row.DRS, 1)]));
   const pairs = dataTable("兩隊交手戰績", ["第一隊", "第一隊 ID", "第二隊", "第二隊 ID", "第一隊勝場", "第二隊勝場", "第一隊勝率"],
     result.table.flatMap((a, index) => result.table.slice(index + 1).map(b => {
       const wins = result.matchups[a.index][b.index], losses = result.matchups[b.index][a.index];

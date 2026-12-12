@@ -1,4 +1,4 @@
-import { baserunningProfile, clamp, countAfterCall, matchup, samplePitch, seeded } from "./model.js";
+import { baserunningProfile, clamp, countAfterCall, matchup, samplePitch, seeded, stealChances } from "./model.js";
 import { battingValue } from "./draft.js";
 import { chooseReliever, defenseSlots, eligibleSlot, fieldTeam, leagueStarter, pitcherFatigue, recentLoad,
   injuryReplacement, restingReliever } from "./lineup.js";
@@ -250,19 +250,6 @@ function checkInjury(context, batting, pitching) {
       replaceInjuredHitter(context, batting, battingSlot, replacement, base >= 0 ? "PR" : "PH", base >= 0 ? base : null);
     }
   }
-}
-
-export function stealChances(runner, { pitcherFactor = 1, throwing = 0, base, inning, outs, lead }) {
-  const stealingThird = base === 1;
-  if (stealingThird && (outs >= 2 || runner.sbaRate < 0.14)) return null;
-  // Throwing is measured in runs per defensive out. A five-point success swing changes attempts by 15%.
-  const catcher = clamp(throwing * 30, -0.05, 0.05);
-  const neutral = clamp(runner.sbSuccess, 0.45, 0.94);
-  const success = clamp(runner.sbSuccess - catcher, 0.45, 0.94);
-  const scoreFactor = lead <= -3 ? 0.20 : lead >= 5 ? 0.30 : inning >= 7 && Math.abs(lead) <= 2 ? 1.15 : 1;
-  const attempt = Math.min(0.55, runner.sbaRate / 0.85) * (stealingThird ? 0.15 : 1)
-    * scoreFactor * (1 - 3 * catcher) * pitcherFactor * (success < 0.68 ? 0.4 : 1);
-  return { attempt, success, neutral };
 }
 
 function runEvent(context, batting, pitching) {

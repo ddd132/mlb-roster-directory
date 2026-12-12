@@ -7,8 +7,8 @@ import { advanceSeason, boxScore } from "../docs/draft/box-score.js";
 import { draftLimits, draftRound, makeSchedule, matchText, newSave, pickRound, validateLineup } from "../docs/draft/draft.js";
 import { canField, fieldingSkill, withFielding } from "../docs/draft/fielding.js";
 import { withRatings } from "../docs/draft/rating.js";
-import { replaceRunner, simulateGame, stealChances, timingRuns } from "../docs/draft/game.js";
-import { baserunningProfile, countAfterCall, makePool, matchup, pitchTransitions, shrink, withBaserunning } from "../docs/draft/model.js";
+import { replaceRunner, simulateGame, timingRuns } from "../docs/draft/game.js";
+import { baserunningProfile, countAfterCall, makePool, matchup, pitchTransitions, shrink, stealChances, withBaserunning } from "../docs/draft/model.js";
 import { seasonReviewData } from "../docs/draft/season-review.js";
 import { seasonView } from "../docs/draft/season-view.js";
 
@@ -256,6 +256,8 @@ for (const record of save.records) assert.equal(record.w + record.l, 162);
 const review = seasonReviewData(save);
 assert.equal(review.reference, "對手");
 assert.equal(review.metrics["R/G"].benchmark, save.records[1].r / 162);
+assert.equal(review.metrics.SB.value, save.rosters[0].reduce((n, id) => n + save.totals[id].bat.SB, 0));
+assert.equal(review.metrics.SB.benchmark, save.rosters[1].reduce((n, id) => n + save.totals[id].bat.SB, 0));
 assert.ok(Object.values(review.metrics).every(row => Number.isFinite(row.value) && Number.isFinite(row.benchmark)));
 assert.match(seasonView(save, pool, schedule, { month: "all" }), /球季總結/);
 

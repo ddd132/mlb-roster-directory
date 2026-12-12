@@ -207,20 +207,24 @@ const twoWayStats = seasonPlayer(roleSave, pool, ohtani);
 assert.ok(twoWayStats.includes('scope="col">野手 WAR') && twoWayStats.includes('scope="col">投手 WAR'));
 
 const reviewPitch = { O: 4320, ER: 680, HR: 171, BB: 515, HBP: 55, SO: 1300 };
-const reviewBat = { AB: 5400, H: 1310, "2B": 251, "3B": 20, HR: 167, BB: 440, HBP: 37, SF: 35 };
+const reviewBat = { AB: 5400, H: 1310, "2B": 251, "3B": 20, HR: 167, BB: 440, HBP: 37, SF: 35, SB: 105 };
 const reviewClub = (er, runs, drs, oaa, bat = reviewBat) => ({
   regular: { w: 81, l: 81, r: runs, ra: er + 32 },
   bat: { 1: bat }, awardPitch: { 1: { ...reviewPitch, ER: er } },
   field: { 1: { SS: { G: 162, Tracked: 162, DRS: drs, OAA: oaa } } },
 });
 const recapFixture = { played: Array(162), league: { statCoverage: "full", records: {
-  0: reviewClub(495, 600, 42, 39, { ...reviewBat, H: 1190, HR: 120 }),
+  0: reviewClub(495, 600, 42, 39, { ...reviewBat, H: 1190, HR: 120, SB: 176 }),
   1: reviewClub(760, 725, -5, -8),
   2: reviewClub(760, 725, 3, 2),
 } } };
 const recap = seasonReviewData(recapFixture);
 assert.ok(recap.metrics.ERA.value < recap.metrics.ERA.benchmark);
 assert.equal(recap.metrics.ERA.rank, 1);
+assert.equal(recap.metrics.SB.value, 176);
+assert.equal(recap.metrics.SB.benchmark, (176 + 2 * 105) / 3);
+assert.equal(recap.metrics.SB.rank, 1);
+assert.match(seasonReview(recapFixture), /盜壘 SB<\/td><td>176<\/td><td>128\.7<\/td><td>1<\/td>/);
 assert.ok(Math.abs(recap.metrics.FIP.value - recap.metrics.FIP.benchmark) < 1e-9);
 assert.match(recap.explanation, /守備可能是壓低 ERA 的重要因素/);
 assert.deepEqual(recap.findings.filter(row => row.level > 0).map(row => row.label), ["守備"]);
@@ -232,10 +236,18 @@ pitchingAndDefense.league.records[0].field[1].SS.DRS = -25;
 assert.match(seasonReviewData(pitchingAndDefense).explanation, /FIP 同樣偏低/);
 const legacyReview = structuredClone(recapFixture);
 legacyReview.league.statCoverage = "original";
-for (const record of Object.values(legacyReview.league.records)) delete record.awardPitch[1].HBP;
+for (const record of Object.values(legacyReview.league.records)) {
+  delete record.awardPitch[1].HBP;
+  delete record.bat[1].SB;
+}
 assert.equal(seasonReviewData(legacyReview).metrics.FIP.value, null);
 assert.equal(seasonReviewData(legacyReview).metrics.DRS.value, null);
 assert.match(seasonReview(legacyReview), /球季總結/);
+assert.equal(seasonReviewData(legacyReview).metrics.SB.value, null);
+legacyReview.rosters = [[1], []];
+legacyReview.totals = { 1: { bat: { SB: 96 } }, 2: { bat: { SB: 3 } }, 3: { bat: { SB: 115 } } };
+legacyReview.played[0] = { statuses: [[[2, "substitute"]], [[3, "starter"]]] };
+assert.match(seasonReview(legacyReview), /盜壘 SB<\/td><td>99<\/td><td>—<\/td><td>—<\/td>/);
 assert.equal(seasonReview({ ...recapFixture, played: Array(161) }), "");
 
 const seed = process.env.DRAFT_TEST_SEED ?? "2026-TEST";
@@ -629,6 +641,8 @@ if (full) {
   }
   const review = seasonReviewData(save);
   assert.ok(Object.values(review.metrics).every(row => Number.isFinite(row.value) && Number.isFinite(row.benchmark)));
+  assert.equal(review.metrics.SB.value, Object.values(save.league.records[0].bat).reduce((n, row) => n + row.SB, 0));
+  assert.ok(Math.abs(review.metrics.SB.benchmark - perTeam) < 1e-9);
   assert.ok(Math.abs(review.metrics.ERA.benchmark - review.metrics.FIP.benchmark) < 1e-9);
   assert.equal(review.metrics["R/G"].value, save.league.records[0].regular.r / 162);
   assert.match(seasonReview(save), /球隊優點.*可以改善.*球季投打守比較/);

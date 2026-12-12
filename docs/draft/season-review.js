@@ -9,6 +9,7 @@ const indicators = [
   ["R/G", "每場得分", 1, 0.25, 2],
   ["RA/G", "每場失分", -1, 0.25, 2],
   ["OPS", "打擊 OPS", 1, 0.020, 3],
+  ["SB", "盜壘 SB", 1, 10, 0],
   ["ERA", "防禦率 ERA", -1, 0.20, 2],
   ["FIP", "投手 FIP", -1, 0.20, 2],
   ["OAA", "守備 OAA", 1, 10, 1],
@@ -29,17 +30,33 @@ function teamFielding(fields) {
   };
 }
 
+function savedSideStats(save, side) {
+  const ids = new Set(save.rosters?.[side]);
+  for (const game of save.played) for (const [id] of game?.statuses?.[side] ?? []) ids.add(id);
+  return [...ids].map(id => save.totals?.[id]).filter(Boolean);
+}
+
+function teamSteals(lines) {
+  if (!lines.length || lines.some(line => !Number.isFinite(line?.SB))) return null;
+  return lines.reduce((sum, line) => sum + line.SB, 0);
+}
+
 function seasonTeams(save) {
   const league = save.league;
-  if (league) return Object.values(league.records).map(club => ({
-    record: club.regular, bat: Object.values(club.bat ?? {}), pitch: Object.values(club.awardPitch ?? {}),
-    field: leagueStatCoverage(league) === "full" ? teamFielding(Object.values(club.field ?? {})) : null,
-  }));
+  if (league) {
+    const full = leagueStatCoverage(league) === "full";
+    return Object.entries(league.records).map(([id, club]) => {
+      const bat = Object.values(club.bat ?? {});
+      // Early leagues kept SB in the user's game totals before tracking it for every club.
+      const steals = teamSteals(bat) ?? (id === "0" ? teamSteals(savedSideStats(save, 0).map(row => row.bat)) : null);
+      return { record: club.regular, bat, steals, pitch: Object.values(club.awardPitch ?? {}),
+        field: full ? teamFielding(Object.values(club.field ?? {})) : null };
+    });
+  }
   return save.records.map((record, side) => {
-    const ids = new Set(save.rosters[side]);
-    for (const game of save.played) for (const [id] of game.statuses?.[side] ?? []) ids.add(id);
-    const stats = [...ids].map(id => save.totals[id]).filter(Boolean);
-    return { record, bat: stats.map(row => row.bat), pitch: stats.map(row => row.pitch),
+    const stats = savedSideStats(save, side);
+    const bat = stats.map(row => row.bat);
+    return { record, bat, steals: teamSteals(bat), pitch: stats.map(row => row.pitch),
       field: teamFielding(stats.map(row => row.field ?? {})) };
   });
 }
@@ -50,9 +67,11 @@ function groupMetrics(teams, fipConstant) {
   const pitch = total(teams.flatMap(team => team.pitch), pitchKeys);
   const games = records.w + records.l;
   const field = teams.every(team => team.field) ? total(teams.map(team => team.field), ["OAA", "DRS"]) : null;
+  const steals = teams.every(team => team.steals != null)
+    ? teams.reduce((sum, team) => sum + team.steals, 0) / teams.length : null;
   return {
     "R/G": games ? records.r / games : null, "RA/G": games ? records.ra / games : null,
-    OPS: rates(bat, "bat").OPS, ERA: pitch.O ? pitch.ER * 27 / pitch.O : null,
+    OPS: rates(bat, "bat").OPS, SB: steals, ERA: pitch.O ? pitch.ER * 27 / pitch.O : null,
     FIP: pitch.O && fipConstant != null ? fipConstant + fipComponent(pitch) * 3 / pitch.O : null,
     OAA: field ? field.OAA / teams.length : null, DRS: field ? field.DRS / teams.length : null,
   };
@@ -110,7 +129,7 @@ export function seasonReviewData(save) {
     const rank = league && value != null && average != null
       ? 1 + results.filter(row => direction * (row[key] - value) > 1e-9).length : null;
     return [key, { key, label, direction, level, value, benchmark: average, rank,
-      text: display(key, value, digits), benchmarkText: display(key, average, digits) }];
+      text: display(key, value, digits), benchmarkText: display(key, average, key === "SB" && league ? 1 : digits) }];
   }));
   const { OPS, FIP, ERA, DRS } = metrics;
   const runs = metrics["R/G"], allowed = metrics["RA/G"];

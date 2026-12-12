@@ -5,7 +5,7 @@ import { fieldingSkill } from "./fielding.js";
 import { BASELINE } from "./forecast-talent.js";
 import { drawStrength, projectedTeam } from "./league-forecast.js";
 import { calibrateLeaguePlayer } from "./league-talent.js";
-import { clamp, seeded, sourceRates } from "./model.js";
+import { baserunningProfile, clamp, seeded, sourceRates, stealChances, stealScoreFactor } from "./model.js";
 import { fipComponent } from "./war.js";
 
 export const RANKED_COUNTS = [1000, 2000];
@@ -30,6 +30,12 @@ function average(rows, keys, reference) {
     : reference[key]]));
 }
 
+function reachFirst(rates) {
+  const contact = Math.max(0, 1 - rates.k - rates.bb - rates.hbp);
+  const singles = contact * (1 - rates.hr) * rates.hit * Math.max(0, 1 - rates.double - rates.triple);
+  return singles + rates.bb + rates.hbp;
+}
+
 function prepareRankedTeam(card, pool, board) {
   if (card.ids.length !== 40 || card.ids.some(id => !pool.players[id])) {
     throw new Error("「" + card.name + "」的 40 人名單有缺漏，無法加入排位賽。");
@@ -43,25 +49,31 @@ function prepareRankedTeam(card, pool, board) {
     const throws = index === 0 ? "R" : "L";
     const rows = lineup.map(({ id }, spot) => {
       const player = pool.players[id];
-      return { weight: 1.10 - spot * 0.025, rates: sourceRates(player.hitting, throws),
+      return { weight: 1.10 - spot * 0.025, rates: sourceRates(player.hitting, throws), running: baserunningProfile(player),
         batsLeft: player.bats === "L" || player.bats === "S" && throws === "R" };
     });
+    const catcher = lineup.find(slot => slot.position === "C");
     return { rates: average(rows, BATTING, pool.league),
-      left: sum(rows, row => row.batsLeft ? row.weight : 0) / sum(rows, row => row.weight) };
+      left: sum(rows, row => row.batsLeft ? row.weight : 0) / sum(rows, row => row.weight),
+      runners: rows.map(row => ({ weight: row.weight * reachFirst(row.rates), running: row.running })),
+      throwing: fieldingSkill(pool.players[catcher.id], "C").throwing };
   });
   const arms = projection.rows.filter(row => row.outs > 0);
   const pitching = ["R", "L"].map(hand => {
     const available = arms.filter(({ player }) => (player.throws === "L" ? "L" : "R") === hand);
     const rates = stance => average(available.map(({ player, outs }) =>
       ({ weight: outs, rates: sourceRates(player.pitching, stance) })), PITCHING, pool.league);
-    return { weight: sum(available, row => row.outs), right: rates("R"), left: rates("L") };
+    const weight = sum(available, row => row.outs);
+    const pitcherFactor = weight ? sum(available, ({ player, outs }) => outs * baserunningProfile(player).pitcherFactor) / weight : 1;
+    return { weight, right: rates("R"), left: rates("L"), pitcherFactor };
   });
   const errors = ([["right", BASELINE.righthand], ["left", 1 - BASELINE.righthand]])
     .reduce((total, [hand, share]) => total + share * sum(ready.config.platoon[hand].filter(slot => slot.position !== "DH"),
       ({ id, position }) => fieldingSkill(pool.players[id], position).errorRate) / 8, 0);
+  const throwing = batting[0].throwing * BASELINE.righthand + batting[1].throwing * (1 - BASELINE.righthand);
   const attack = sum(projection.rows, row => row.offense) / RANKED_GAMES;
   const allow = sum(projection.rows, row => row.against) * BASELINE.runsPerEarned / (27 * RANKED_GAMES) + projection.tax;
-  return { id, name, projection, batting, pitching, errors, attack, allow };
+  return { id, name, projection, batting, pitching, throwing, errors, attack, allow };
 }
 
 function odds(value) {
@@ -82,6 +94,28 @@ function matchupRates(batter, pitcher, reference) {
   return BATTING.map(key => blend(key, PITCHING.includes(key)));
 }
 
+function matchupRunning(batter, pitcher) {
+  const workload = sum(pitcher.pitching, group => group.weight);
+  const runners = pitcher.pitching.flatMap((group, hand) => {
+    const share = workload ? group.weight / workload : Number(hand === 0);
+    return batter.batting[hand].runners.map(row => ({ ...row, weight: row.weight * share, pitcherFactor: group.pitcherFactor }));
+  });
+  const opportunities = sum(runners, runner => runner.weight) || 1;
+  // The fast engine follows bases rather than individual hitters. Weight each runner by his chances of reaching first.
+  return [0, 1].map(base => {
+    let attempt = 0, stolen = 0;
+    for (const runner of runners) {
+      const chance = stealChances(runner.running, { base, inning: 1, outs: 0, lead: 0,
+        throwing: pitcher.throwing, pitcherFactor: runner.pitcherFactor });
+      if (!chance) continue;
+      const tries = runner.weight * chance.attempt;
+      attempt += tries;
+      stolen += tries * chance.success;
+    }
+    return { attempt: attempt / opportunities, stolen: stolen / opportunities };
+  });
+}
+
 function thresholds(base, form, field, errors) {
   const [kRate, bbRate, hbpRate, hr, hit, doubles, triples] = base;
   const bb = fromOdds(odds(bbRate) * form);
@@ -96,11 +130,28 @@ function thresholds(base, form, field, errors) {
     batted + safe * (1 - triples), batted + safe, batted + safe + inPlay * (1 - hitRate) * errors];
 }
 
-function halfInning(random, line, limits, extra) {
+function halfInning(random, line, limits, running, inning, lead) {
   const [walk, hitByPitch, strikeout, homer, single, double, triple, error] = limits;
-  let bases = extra ? 2 : 0, errorRunners = bases;
+  let bases = inning > 9 ? 2 : 0, errorRunners = bases;
   let outs = 0, errors = 0, runs = 0, earned = 0;
   while (outs < 3) {
+    // Bits 1, 2 and 4 stand for first, second and third base.
+    const from = (bases & 3) === 1 ? 1 : (bases & 6) === 2 && outs < 2 ? 2 : 0;
+    if (from) {
+      const odds = running[from - 1];
+      const factor = stealScoreFactor(inning, lead + runs);
+      const roll = random();
+      if (roll < odds.attempt * factor) {
+        const marker = errorRunners & from;
+        bases &= ~from;
+        errorRunners &= ~from;
+        if (roll < odds.stolen * factor) {
+          bases |= from << 1;
+          errorRunners |= marker << 1;
+          line.SB++;
+        } else if (++outs === 3) break;
+      }
+    }
     const roll = random();
     const reachedOnError = roll >= triple && roll < error;
     let scored = 0, unearned = 0;
@@ -170,17 +221,17 @@ function playGame(random, teams, state, totals, lineRates, a, b, day) {
   const form = (bat, arm) => Math.sqrt(clamp((state[bat].attack[day] / teams[bat].attack) *
     ((state[arm].allow[day] + state[arm].field[day]) / teams[arm].allow), 0.55, 1.65));
   const homeField = state[a].field[day], awayField = state[b].field[day];
-  const homeLimits = thresholds(lineRates[a][b], form(a, b), awayField, teams[b].errors);
-  const awayLimits = thresholds(lineRates[b][a], form(b, a), homeField, teams[a].errors);
+  const homeMatch = lineRates[a][b], awayMatch = lineRates[b][a];
+  const homeLimits = thresholds(homeMatch.batting, form(a, b), awayField, teams[b].errors);
+  const awayLimits = thresholds(awayMatch.batting, form(b, a), homeField, teams[a].errors);
   const aRuns = home.bat.R, bRuns = away.bat.R, aEarned = home.bat.earned, bEarned = away.bat.earned;
   const aContact = home.bat.contact, bContact = away.bat.contact;
   const aFipNumerator = fipComponent(home.bat), bFipNumerator = fipComponent(away.bat);
   let innings = 0;
   do {
-    const extra = innings >= 9;
-    halfInning(random, home.bat, homeLimits, extra);
-    halfInning(random, away.bat, awayLimits, extra);
     innings++;
+    halfInning(random, home.bat, homeLimits, homeMatch.running, innings, (home.bat.R - aRuns) - (away.bat.R - bRuns));
+    halfInning(random, away.bat, awayLimits, awayMatch.running, innings, (away.bat.R - bRuns) - (home.bat.R - aRuns));
   } while (innings < 9 || home.bat.R - aRuns === away.bat.R - bRuns);
   home.O += 3 * innings;
   away.O += 3 * innings;
@@ -195,7 +246,7 @@ function playGame(random, teams, state, totals, lineRates, a, b, day) {
   return home.bat.R - aRuns > away.bat.R - bRuns ? a : b;
 }
 
-const emptyTeam = () => ({ bat: { AB: 0, H: 0, "2B": 0, "3B": 0, HR: 0, BB: 0, HBP: 0, SO: 0, SF: 0, R: 0, earned: 0, contact: 0 },
+const emptyTeam = () => ({ bat: { AB: 0, H: 0, "2B": 0, "3B": 0, HR: 0, BB: 0, HBP: 0, SO: 0, SF: 0, R: 0, SB: 0, earned: 0, contact: 0 },
   O: 0, ER: 0, RA: 0, DRS: 0, fipNumerator: 0 });
 
 export function runRankedSeasons(cards, source, { count = RANKED_COUNTS[0], progress = () => {} } = {}) {
@@ -207,7 +258,10 @@ export function runRankedSeasons(cards, source, { count = RANKED_COUNTS[0], prog
     .map(([id, player]) => [id, calibrateLeaguePlayer(player, source.league)])) };
   const board = callupBoard(pool, entrants.map(card => card.ids));
   const teams = entrants.map(card => prepareRankedTeam(card, pool, board));
-  const lineRates = teams.map(batter => teams.map(pitcher => matchupRates(batter, pitcher, pool.league)));
+  const lineRates = teams.map(batter => teams.map(pitcher => ({
+    batting: matchupRates(batter, pitcher, pool.league),
+    running: matchupRunning(batter, pitcher),
+  })));
   const totals = teams.map(emptyTeam);
   const wins = teams.map(() => new Uint32Array(size));
   const seed = "roster-ranking-v1|" + source.statsCapturedAt;
@@ -241,7 +295,7 @@ export function runRankedSeasons(cards, source, { count = RANKED_COUNTS[0], prog
     const points = 1500 + 400 * Math.log10(odds(winRate));
     const { bat, RA, O, ER, DRS, fipNumerator } = totals[i];
     return { id, name, index: i, wins: won, games, winRate, points, RS: bat.R / count, RA: RA / count,
-      OPS: rates(bat, "bat").OPS, ERA: ER * 27 / O, FIP: fipConstant + fipNumerator * 3 / O, DRS: DRS / count };
+      OPS: rates(bat, "bat").OPS, SB: bat.SB / count, ERA: ER * 27 / O, FIP: fipConstant + fipNumerator * 3 / O, DRS: DRS / count };
   }).sort((a, b) => b.points - a.points || (b.RS - b.RA) - (a.RS - a.RA) || a.id.localeCompare(b.id));
   return { count, table, matchups, rosterKey: rankedRosterKey(entrants) };
 }
