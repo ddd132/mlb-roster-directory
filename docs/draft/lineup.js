@@ -222,7 +222,7 @@ function automaticLineupValue(hitters, usage, day, hand) {
     const recentStarts = (usage[player.id]?.starts ?? []).filter(start => day - start < 12).length;
     return [player.id, matchupRuns(player, hand) - Math.max(0, recentStarts - 7) * 3];
   }));
-  return (player, position) => (batting.get(player.id) ?? matchupRuns(player, hand)) + fieldingValue(player, position) * 1.25;
+  return (player, position) => (batting.get(player.id) ?? matchupRuns(player, hand)) + fieldingValue(player, position) * 0.85;
 }
 
 function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, opposingHand) {
@@ -279,7 +279,7 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
   const manualDH = manual ? battingPlan.find(slot => slot.position === "DH")?.id : null;
   const scoring = {
     designatedHitter: player => player.id === manualDH ? Infinity : hitting(player),
-    value: injuredStarter ? fieldingValue : automaticLineupValue(hitters, usage, scheduled.day, hand),
+    value: manual && injuredStarter ? fieldingValue : automaticLineupValue(hitters, usage, scheduled.day, hand),
   };
   let lineup;
   if (manual && injuredStarter) {
@@ -306,7 +306,7 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
     const planned = battingPlan.find(slot => slot.position === position)?.id;
     if (planned != null && planned !== id) reasons[planned] = position === "C" && well(usage, scheduled.day, planned)
       && !canCatch(pool.players[planned]) ? "捕手近期蹲捕負荷"
-      : position === "DH" ? dhReason : manual ? "手動打線傷病補位" : injuredStarter ? defenseInjuryReason : "左右投對位、守位搭配或近期出賽負荷";
+      : position === "DH" ? dhReason : manual ? "手動打線傷病補位" : "左右投對位、守位搭配或近期出賽負荷";
   }
   const active = new Set([...activePitch, ...assigned]);
   const reserves = byAbility(hitters.filter(player => !active.has(player.id)), hitting);
@@ -438,9 +438,9 @@ export function chooseReliever(team, pool, usage, scheduled, situation, forced) 
     if (rotation.has(player.id)) return false;
     const lastStart = usage[player.id]?.lastStart;
     if (lastStart != null && scheduled.day - lastStart < 5) return false;
-    // Keep regular-season spot starters out of both the active and reserve relief pools.
+    // Rotation membership and actual starts determine relief eligibility.
     if (scheduled.postseason || !scheduled.clubs) return true;
-    return !canStart(player) || lastStart == null && (team.manualPitching || pitcherUsage(player).role === "swing");
+    return (usage[player.id]?.seasonStarts ?? 0) < 3;
   };
   const bullpen = natural.filter(eligible);
   // If the designated closer is unavailable, give the next high-leverage arm the save.
@@ -460,7 +460,8 @@ export function chooseReliever(team, pool, usage, scheduled, situation, forced) 
     const appearances = line?.reliefGames ?? 0;
     const frequent = Math.max(0, appearances - 0.43 * games - 3);
     const penalty = scheduled.postseason ? 0 : 2.5 * frequent + 12 * Math.max(0, appearances - 74);
-    return pitchingValue(player) + role - usageCost - pace * 0.8 - penalty;
+    const reserveStarter = scheduled.clubs && !scheduled.postseason && !team.manualPitching && canStart(player);
+    return pitchingValue(player) + role - usageCost - pace * 0.8 - penalty - (reserveStarter ? 14 : 0);
   };
   const candidates = byAbility(bullpen, priority);
   const restedArm = player => !restingReliever(usage[player.id], scheduled.day);
@@ -482,7 +483,7 @@ export function chooseReliever(team, pool, usage, scheduled, situation, forced) 
     }
   }
   if (candidates.length) return candidates[0];
-  return inning > 9 ? natural.find(player => restedArm(player)
+  return inning > 9 && (scheduled.postseason || !scheduled.clubs) ? natural.find(player => restedArm(player)
     && scheduled.day - (usage[player.id]?.lastStart ?? -10) >= 3) ?? null : null;
 }
 

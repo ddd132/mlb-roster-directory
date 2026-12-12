@@ -3,7 +3,7 @@ import { POSITIONS, centeredAdjustment, clamp, shrink } from "./model.js";
 const fieldPositions = POSITIONS.slice(0, -1);
 const outfield = ["LF", "CF", "RF"];
 const infield = ["2B", "3B", "SS"];
-const FIELDING_RULES_VERSION = 5;
+const FIELDING_RULES_VERSION = 6;
 export const isOutfield = position => outfield.includes(position);
 export const rangeRunValue = position => isOutfield(position) ? 0.90 : 0.75;
 const defaultErrorRate = 0.02;
@@ -15,6 +15,8 @@ const flyZones = { L: [0.24, 0.64, 1], R: [0.35, 0.74, 1] };
 const contestedShare = 0.30;
 
 export function fieldingZone(ground, popup, stance, roll) {
+  if (ground && roll >= 0.910) return roll < 0.974 ? "P" : "C";
+  if (ground) roll = roll / 0.910;
   if (popup) return groundPositions[Math.floor(roll * groundPositions.length)];
   const zones = ground ? groundZones : flyZones;
   const index = zones[stance].findIndex(band => roll < band);
@@ -32,14 +34,32 @@ function contactDifficulty(meanHit, roll) {
   return { hit: 0.06 * meanHit, difficulty: "例行守備", contest: false };
 }
 
+// Per ball in play, before the contested-play multiplier. Reference is the
+// opportunity mix of the 30 packaged clubs, excluding the expansion roster.
+const reference = {
+  // [range + positioning, spread, receiving error, outfield arm]
+  "1B": [0.00240, 2.8, 0.0057], "2B": [0.00500, 2.7, 0.0135],
+  "3B": [0.00660, 2.6, 0.0352], SS: [0.00400, 2.7, 0.0256],
+  LF: [0.00310, 2.8, 0.0105, 0.0042], CF: [0.00430, 2.6, 0.0072, 0.0009],
+  RF: [0.00300, 2.8, 0.0124, 0.0036],
+};
+
 export function fieldingPlay(meanHit, popup, skill, roll) {
-  const neutralError = skill.neutralError ?? defaultErrorRate;
+  const [center, width, averageError, averageArm = 0] = reference[skill.zone] ?? [0, 1];
+  const infield = groundPositions.includes(skill.zone);
+  const throwRate = infield && !popup ? 0.024 : 0;
+  const handling = skill.zone === "P" || skill.zone === "C";
+  const receive = handling ? (skill.zone === "P" ? 0.095 : 0.118) : skill.errorRate ?? defaultErrorRate;
+  const neutralReceive = handling ? receive : averageError ?? skill.neutralError ?? defaultErrorRate;
+  const neutralError = neutralReceive + (1 - neutralReceive) * throwRate;
+  const errorRate = receive + (1 - receive) * throwRate;
   const neutral = popup ? { hit: meanHit, difficulty: "內野高飛球", contest: false } : contactDifficulty(meanHit, roll);
-  // A better starting position changes the difficulty before individual range is tested.
-  const position = popup || !skill.positioning ? neutral : contactDifficulty(clamp(meanHit - skill.positioning, 0.06, 0.74), roll);
-  const range = popup ? skill.range * 0.12 : position.contest ? skill.range / contestedShare : 0;
-  return { difficulty: position.difficulty, neutralHit: neutral.hit, neutralError, hit: clamp(position.hit - range, 0.001, 0.999),
-    outExpected: (1 - position.hit) * (1 - neutralError) };
+  const position = popup || !skill.positioning ? neutral : contactDifficulty(clamp(meanHit - skill.positioning * width, 0.06, 0.74), roll);
+  const signal = clamp((skill.range - center) * width, -0.115, 0.115);
+  const range = popup ? signal * 0.12 : position.contest ? signal / contestedShare : 0;
+  return { difficulty: neutral.difficulty, neutralHit: neutral.hit, neutralError, errorRate, receive,
+    arm: (skill.arm ?? 0) - averageArm,
+    hit: clamp(position.hit - range, 0.001, 0.999), outExpected: (1 - position.hit) * (1 - neutralError) };
 }
 
 export function positionFit(player, position) {
@@ -109,7 +129,7 @@ function skillFor(player, pos, years, neutralError) {
   // Keep a partial season at one position from projecting as a full season at the same rate.
   const perChance = 4320 / ((Math.max(rangeSample, regularFieldingOuts) + 700) * seasonChances[pos]);
   return {
-    errorRate, neutralError,
+    zone: pos, errorRate, neutralError,
     range: clamp(range * perChance - (shift[fit] ?? 0), -0.068, 0.068),
     // Use the run metric as a partial signal for context that ranged outs alone leave out.
     positioning: clamp(positioning * perChance, -0.047, 0.047),

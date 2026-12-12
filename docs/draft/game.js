@@ -291,7 +291,7 @@ function runEvent(context, batting, pitching) {
   const catchSkill = fieldingSkill(catcher, "C");
   const neutralPassedBall = 0.0011;
   const passedBall = clamp(neutralPassedBall - catchSkill.blocking * 0.7, 0.00022, 0.003);
-  const options = [["BK", 0.0007], ["WP", 0.0045], ["PB", passedBall]];
+  const options = [["BK", 0.0007], ["PB", passedBall]];
   pitching.blockingRuns[catcher.id] = (pitching.blockingRuns[catcher.id] ?? 0) + (neutralPassedBall - passedBall) * 0.28;
   for (const [outcome, chance] of options) {
     if (!sample(context, event.detail, OUTCOMES[outcome], chance)) continue;
@@ -334,12 +334,50 @@ function runEvent(context, batting, pitching) {
   }
 }
 
-function logAdvance(event, runner, advanced, neutral, neutralArm, value) {
-  (event.advances ??= []).push({ id: runner.id, runs: (Number(advanced) - neutral) * value });
-  if (isOutfield(event.fielder.position)) {
-    const neutralAdvance = event.detail.at(-1).roll < neutralArm;
-    event.armRuns = (event.armRuns ?? 0) + (Number(neutralAdvance) - Number(advanced)) * value;
+function logAdvance(context, event, runner, neutral, speed, arm, value) {
+  const outfield = isOutfield(event.fielder.position);
+  const deterrence = outfield ? 1.9 * arm : 0;
+  const attempt = clamp(neutral + speed - deterrence, 0.05, 0.97);
+  const go = sample(context, event.detail, "跑者多推進一個壘包", attempt);
+  const neutralGo = event.detail.at(-1).roll < clamp(neutral + speed, 0.05, 0.97);
+  const risk = outfield ? clamp(0.070 - speed * 0.2, 0.025, 0.14) : 0;
+  const actual = outfield ? clamp(risk + 3.6 * arm, 0.005, 0.29) : 0;
+  const out = go && outfield && sample(context, event.detail, "外野傳殺", actual);
+  const cost = 0.69 + value;
+  if (out) {
+    context.state.outs++;
+    event.armOut = runner.id;
   }
+  if (outfield) {
+    event.armRuns = (Number(neutralGo) - Number(go)) * value + (event.armRuns ?? 0);
+  }
+  if (go && outfield) {
+    const neutralOut = event.detail.at(-1).roll < risk;
+    event.armRuns = (event.armRuns ?? 0) + (Number(out) - Number(neutralOut)) * cost;
+  }
+  // Credit runners against a typical runner facing the same arm.
+  const expected = clamp(neutral + 0.022 - deterrence, 0.05, 0.97) * (value - cost *
+    (outfield ? clamp(0.066 + 3.6 * arm, 0.005, 0.29) : 0));
+  (event.advances ??= []).push({ id: runner.id, runs: Number(go) * value - Number(out) * cost - expected });
+  return out ? -1 : Number(go);
+}
+
+function groundHome(context, event, zone) {
+  const { state, pool } = context;
+  const runner = state.bases[2];
+  const infieldIn = state.inning >= 7 && Math.abs(state.score[0] - state.score[1]) <= 1;
+  const middle = zone === "SS" || zone === "2B";
+  const speed = baserunningProfile(pool.players[runner.id]).speedFactor;
+  const chance = (middle ? 0.69 : 0.37) + 0.12 * speed + 0.08 * state.outs - (infieldIn ? 0.24 : 0);
+  if (!sample(context, event.detail, "滾地球搶攻本壘", clamp(chance, 0.08, 0.94))) return;
+  state.bases[2] = null;
+  if (sample(context, event.detail, "本壘傳殺", clamp((infieldIn ? 0.32 : 0.105) - speed * 0.05, 0.04, 0.45))) {
+    event.homeOut = runner.id;
+    state.bases[2] = state.bases[1];
+    state.bases[1] = state.bases[0];
+    state.bases[0] = runnerFor(event.batter, event.pitcher);
+    event.outcome = "FC";
+  } else event.scored.push(runner);
 }
 
 function fieldedHit(context, event, batter, bases, arm, measure = true) {
@@ -353,14 +391,20 @@ function fieldedHit(context, event, batter, bases, arm, measure = true) {
     if (target < 3 && !next[target + 1]) {
       const neutral = bases === 2 ? 0.42 : index === 0 ? 0.28 : 0.58;
       const { speedFactor } = baserunningProfile(pool.players[runner.id]);
-      const neutralArm = neutral + speedFactor * (bases === 2 ? 0.18 : 0.16);
-      const chance = clamp(neutralArm - arm, 0.05, 0.92);
-      const advanced = sample(context, event.detail, "跑者多推進一個壘包", chance);
-      if (measure) logAdvance(event, runner, advanced, neutral, neutralArm, target === 2 ? 0.36 : 0.26);
-      if (advanced) target++;
+      const speed = speedFactor * (bases === 2 ? 0.18 : 0.16);
+      const advanced = measure ? logAdvance(context, event, runner, neutral, speed, arm, target === 2 ? 0.36 : 0.26)
+        : Number(sample(context, event.detail, "失誤多進壘", neutral + speed));
+      if (advanced < 0) {
+        if (state.outs === 3) break;
+        continue;
+      }
+      target += advanced;
     }
     while (target < 3 && next[target]) target++;
-    if (target >= 3) event.scored.push(runner);
+    if (target >= 3) {
+      event.scored.push(runner);
+      if (isLate(state) && state.score[state.side] + event.scored.length > state.score[other(state.side)]) break;
+    }
     else next[target] = runner;
   }
   next[bases - 1] = runnerFor(batter.id, event.pitcher);
@@ -389,8 +433,8 @@ function contact(context, event, batter, pitcher, pitch) {
   const ground = sample(context, event.detail, "滾地球", groundChance);
   const popup = !ground && sample(context, event.detail, "內野高飛球", 0.095);
   const zone = fieldingZone(ground, popup, shape.stance, random());
-  const fielder = pool.players[defenseSlots(defense)[zone]];
-  const fielding = fieldingSkill(fielder, zone);
+  const fielder = zone === "P" ? pitcher : pool.players[defenseSlots(defense)[zone]];
+  const fielding = { ...fieldingSkill(fielder, zone), zone };
   const baseline = shape.baseline.hit * ((park?.hits ?? 100) / 100);
   const meanHit = popup ? 0.014 : clamp(ground ? baseline : (baseline - 0.095 * 0.014) / 0.905, 0.10, 0.65);
   const play = fieldingPlay(meanHit, popup, fielding, random());
@@ -404,10 +448,10 @@ function contact(context, event, batter, pitcher, pitch) {
   if (hit) {
     const length = random();
     const triple = clamp(shape.triple * (0.9 + (batter.speed - 27) * 0.08), 0.002, 0.10);
-    const double = clamp(shape.double * (ground ? 0.42 : 1.35), 0.035, 0.57);
+    const double = clamp(shape.double * (ground ? 0.45 : 1.40), 0.035, 0.57);
     const bases = length < triple ? 3 : length < triple + double ? 2 : 1;
     event.contact.length = { roll: length, triple, double };
-    fieldedHit(context, event, batter, bases, fielding.arm);
+    fieldedHit(context, event, batter, bases, play.arm);
     event.outcome = bases + "B";
     if (isLate(state) && state.score[state.side] + event.scored.length > state.score[other(state.side)]) {
       const tiebreak = event.scored[state.score[other(state.side)] - state.score[state.side]];
@@ -424,16 +468,17 @@ function contact(context, event, batter, pitcher, pitch) {
     maybeReview(context, event, defense, true);
     return;
   }
-  event.detail.push({ key: "守備失誤", limit: fielding.errorRate, roll: errorRoll });
-  if (errorRoll < fielding.errorRate) {
+  event.detail.push({ key: "守備失誤", limit: play.errorRate, roll: errorRoll });
+  if (errorRoll < play.errorRate) {
+    event.errorKind = zone === "P" || zone === "C" ? "handling" : errorRoll < play.receive ? "catch" : "throw";
     fieldedHit(context, event, batter, 1, fielding.arm, false);
     event.outcome = "E";
     return;
   }
   const canTurnTwo = ground && state.bases[0] && state.outs < 2;
-  const neutralDoublePlay = 0.38 * (1 - 0.25 * baserunningProfile(batter).speedFactor);
-  const turnedTwo = canTurnTwo && sample(context, event.detail, "雙殺", clamp(neutralDoublePlay + fielding.dp, 0.07, 0.75));
-  if (canTurnTwo) event.dpRuns = (Number(turnedTwo) - Number(event.detail.at(-1).roll < neutralDoublePlay)) * 0.40;
+  const neutralDoublePlay = 0.452 * (1 - 0.25 * baserunningProfile(batter).speedFactor);
+  const turnedTwo = canTurnTwo && sample(context, event.detail, "雙殺", clamp(neutralDoublePlay + 2.8 * fielding.dp, 0.07, 0.75));
+  if (canTurnTwo) event.dpRuns = (Number(turnedTwo) - Number(event.detail.at(-1).roll < neutralDoublePlay)) * 0.62;
   if (turnedTwo) {
     state.outs += 2;
     state.bases[0] = null;
@@ -444,6 +489,12 @@ function contact(context, event, batter, pitcher, pitch) {
     }
     event.forceThird = state.outs === 3;
     event.outcome = "GDP";
+    return;
+  }
+  if (ground && state.outs < 2 && state.bases[2] && !(state.bases[0] && state.bases[1])) {
+    groundHome(context, event, zone);
+    state.outs++;
+    event.outcome ??= "GO";
     return;
   }
   const oldOuts = state.outs;
@@ -459,11 +510,10 @@ function contact(context, event, batter, pitcher, pitch) {
     event.outcome = "FC";
   } else {
     const runner = !ground && !popup && oldOuts < 2 ? state.bases[2] : null;
-    const neutralTag = 0.52;
-    const neutralArm = runner ? clamp(neutralTag + (pool.players[runner.id].speed - 27) * 0.045, 0.28, 0.78) : neutralTag;
-    const tagged = runner && sample(context, event.detail, "三壘跑者高飛犧牲回本壘", clamp(neutralArm - fielding.arm, 0.19, 0.86));
-    if (runner) logAdvance(event, runner, tagged, neutralTag, neutralArm, 0.42);
-    if (tagged) {
+    const tagged = runner && logAdvance(context, event, runner, 0.885,
+      baserunningProfile(pool.players[runner.id]).speedFactor * 0.10, play.arm, 0.42);
+    if (tagged === -1) state.bases[2] = null;
+    if (tagged === 1) {
       event.scored.push(runner);
       state.bases[2] = null;
       event.outcome = "SF";
@@ -494,22 +544,26 @@ function pitchCall(context, batting, pitching, match, pitcher) {
     pitch = samplePitch(pre.balls, pre.strikes, match.target, pitcher.pitchMix, random);
     pitching.pitching.at(-1).pitches++;
     const catcher = context.pool.players[pitching.lineup.find(slot => slot.position === "C").id];
-    const framing = fieldingSkill(catcher, "C").framing ?? 0;
-    if ((framing > 0 && pitch.result === 0 || framing < 0 && pitch.result === 1) && random() < Math.abs(framing) * 4.2) {
-      const result = 1 - pitch.result;
-      pitch = { ...pitch, result,
-        framing: { id: catcher.id, runs: Math.sign(framing) * (0.11 + pre.balls * 0.027 + pre.strikes * 0.019) } };
-    }
-    if (context.year >= 2026 && (pitch.result === 0 || pitch.result === 1) && random() < 0.045) {
-      const wrong = random() < 0.64;
-      const called = wrong ? 1 - pitch.result : pitch.result;
-      const challenger = called === 1 ? batting : pitching;
-      const challenge = challenger.abs > 0 && random() < (wrong ? 0.43 : 0.14);
+    const catchSkill = fieldingSkill(catcher, "C");
+    const framing = (catchSkill.framing ?? 0) - (catchSkill.stealDefense ? 0.00030 : 0);
+    if (pitch.result === 0 || pitch.result === 1) {
+      const trueCall = pitch.result;
+      const miss = context.year >= 2026 ? (trueCall ? 0.045 : 0.017) : 0;
+      const roll = random();
+      const neutral = roll < miss ? 1 - trueCall : trueCall;
+      const threshold = miss + (trueCall ? -1 : 1) * framing * 3;
+      const called = roll < threshold ? 1 - trueCall : trueCall;
+      const wrong = called !== trueCall;
+      const challenger = called ? batting : pitching;
+      const challenge = context.year >= 2026 && challenger.abs > 0 &&
+        random() < (called ? (wrong ? 0.81 : 0.037) : (wrong ? 0.86 : 0.0104));
       if (challenge && !wrong) challenger.abs--;
-      const result = challenge ? pitch.result : called;
-      const framing = result === pitch.result ? pitch.framing : undefined;
-      const review = challenge ? { type: "ABS 挑戰", called, result, overturned: wrong, team: challenger.side, remaining: challenger.abs } : null;
-      pitch = { ...pitch, result, sampled: pitch.result, review, framing };
+      const result = challenge ? trueCall : called;
+      const review = challenge ? { type: "ABS 挑戰", called, result, overturned: wrong,
+        team: challenger.side, remaining: challenger.abs } : null;
+      const credit = called !== neutral && !(challenge && wrong)
+        ? { id: catcher.id, runs: (called - neutral) * (0.11 + pre.balls * 0.027 + pre.strikes * 0.019) } : undefined;
+      pitch = { ...pitch, result, trueCall, called, sampled: trueCall, review, framing: credit };
     }
   }
   // Discard the sampled transition, including a possible strikeout or walk.
@@ -536,12 +590,12 @@ function plateAppearance(context, batting, pitching) {
   const newRunner = runnerFor(batter.id, pitcher.id);
   const margin = Math.abs(state.score[batting.side] - state.score[pitching.side]);
   const first = !state.balls && !state.strikes;
-  if (first && state.inning >= 7 && margin <= 2 && !state.bases[0] && (state.bases[1] || state.bases[2])
-      && batter.hitting.ability >= 80 && sample(context, event.detail, "故意四壞", 0.049)) {
+  if (first && state.inning >= 4 && margin <= 3 && !state.bases[0] && (state.bases[1] || state.bases[2])
+      && batter.hitting.ability >= 75 && sample(context, event.detail, "故意四壞", 0.215)) {
     firstBase(state, newRunner, event.scored);
     event.outcome = "IBB";
   } else if (first && state.inning >= 6 && margin <= 1 && state.outs < 2 && state.bases[0] && !state.bases[2]
-      && sample(context, event.detail, "嘗試觸擊", 0.043)) {
+      && sample(context, event.detail, "嘗試觸擊", 0.15)) {
     event.pitches.push({ type: "FF", result: 4, balls: state.balls, strikes: state.strikes, afterBalls: 0, afterStrikes: 0 });
     current.pitches++;
     state.outs++;
@@ -556,6 +610,16 @@ function plateAppearance(context, batting, pitching) {
       event.pitches.push(pitch);
       state.balls = pitch.afterBalls;
       state.strikes = pitch.afterStrikes;
+      if (!pitch.automatic && pitch.result === 0 && pitch.end == null && state.bases.some(Boolean)
+          && random() < 0.015) {
+        const loose = { type: "run", outcome: "WP", before: event.before, pitcher: pitcher.id,
+          pitches: event.pitches, scored: [], detail: [] };
+        advanceAll(state, loose.scored);
+        append(context, loose);
+        if (loose.final) return loose;
+        event.before = view(state);
+        event.pitches = [];
+      }
     } while (pitch.end == null);
     if (pitch.end === 0) {
       if ((!state.bases[0] || state.outs === 2) && !pitch.automatic && pitch.result === 2
@@ -733,7 +797,10 @@ export function simulateGame(save, pool, schedule) {
         }
       }
       row.outs = (row.outs ?? 0) + pitcher.outs;
-      if (pitcher.id === team.starter) row.lastStart = schedule.day;
+      if (pitcher.id === team.starter) {
+        row.lastStart = schedule.day;
+        if (!schedule.postseason) row.seasonStarts = (row.seasonStarts ?? 0) + 1;
+      }
     }
     if (schedule.clubs) finishLeagueTeam(context, team, sideUsage);
   }

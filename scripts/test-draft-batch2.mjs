@@ -172,7 +172,7 @@ check("B2 #14 rotation excluded + setup/closer + rest",()=>{
   assert.equal(homePick(9,0),8); assert.equal(homePick(10,0),8); assert.notEqual(homePick(9,1),8);
   const spot={...team(),bench:[9]};
   assert.equal(chooseReliever(spot,{players:{...pool.players,9:arm(9,"starter")}},
-    {9:{lastStart:2}},schedule,{inning:7,lead:1,outs:0},false),null);
+    {9:{lastStart:2,seasonStarts:5}},schedule,{inning:7,lead:1,outs:0},false),null);
   assert.equal(pick(7,1),7); assert.equal(pick(8,2),7); assert.equal(pick(9,3),8);
   assert.equal(pick(8,1,{},true),8); assert.notEqual(pick(9,0),8);
   assert.equal(pick(9,1,{8:{pitches:[[9,28]]}}),7);

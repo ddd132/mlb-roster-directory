@@ -164,14 +164,14 @@ export function boxScore(game) {
       line.Plays++;
       if (event.outcome === "E") line.E++;
       if (event.contact?.outExpected != null) {
-        const madeOut = Number(outs > 0);
-        const oaa = madeOut - event.contact.outExpected;
+        const madeOut = Number(outs > 0 && !event.contact.length);
+        const oaa = madeOut - (event.contact.neutralOut ?? event.contact.outExpected);
         line.OAA += oaa;
         line.ARM += event.armRuns ?? 0;
         line.DP += event.dpRuns ?? 0;
         const saveValue = event.contact.popup ? 0.71 : ["LF", "CF", "RF"].includes(event.fielder.position) ? 0.93 : 0.79;
         // New reports compare against an average defender on this exact play. Older reports retain their original calculation.
-        const rangeSaved = madeOut - (event.contact.neutralOut ?? event.contact.outExpected);
+        const rangeSaved = oaa;
         line.DRS += rangeSaved * saveValue + (event.armRuns ?? 0) + (event.dpRuns ?? 0);
       }
     }

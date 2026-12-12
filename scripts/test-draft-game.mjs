@@ -251,7 +251,7 @@ for (const scheduled of schedule) {
       injuryMoves++;
       assert.ok(game.box[event.to].field[event.position].G && game.box[event.to].field[event.fromPosition].G);
     }
-    if (event.fielder) assert.equal(positions[1 - event.side][event.fielder.position], event.fielder.id);
+    if (event.fielder) assert.equal(event.fielder.position === "P" ? event.pitcher : positions[1 - event.side][event.fielder.position], event.fielder.id);
     if (event.forceThird) {
       assert.equal(event.scored.length, 0);
       forced++;
@@ -270,7 +270,7 @@ for (const scheduled of schedule) {
       const dp = event.detail.find(row => row.key === "雙殺");
       if (dp) {
         assert.ok(event.before.bases[0] && event.before.outs < 2);
-        near(dp.limit, 0.38 * (1 - 0.25 * pool.players[event.batter].baserunning.speedFactor) + skill.dp);
+        near(dp.limit, Math.min(0.75, 0.452 * (1 - 0.25 * pool.players[event.batter].baserunning.speedFactor) + 2.8 * skill.dp));
         advancementChecks.add("GDP");
       }
       if (event.contact.length) {
@@ -283,11 +283,11 @@ for (const scheduled of schedule) {
           const from = 1 + event.before.bases.indexOf(id);
           const speed = pool.players[id].baserunning.speedFactor;
           const expected = bases === 2 ? 0.42 + 0.18 * speed : (from === 1 ? 0.28 : 0.58) + 0.16 * speed;
-          near(chance.limit, Math.max(0.05, Math.min(0.92, expected - skill.arm)));
+          near(chance.limit, Math.max(0.05, Math.min(0.97, expected - 1.9 * event.contact.arm)));
           advancementChecks.add(bases + "B from " + from);
         }
       }
-      const out = Number(event.after.outs > event.before.outs);
+      const out = Number(event.after.outs > event.before.outs && !event.contact.length);
       const neutralOut = event.contact.neutralOut;
       assert.ok(neutralOut === 0 || neutralOut === 1);
       if (out !== neutralOut) changedOuts++;
@@ -296,7 +296,7 @@ for (const scheduled of schedule) {
     }
   }
   const boxFieldRuns = Object.values(game.box).flatMap(row => Object.entries(row.field))
-    .filter(([position]) => position !== "C").reduce((sum, [, row]) => sum + row.DRS, 0);
+    .reduce((sum, [, row]) => sum + row.DRS - row.CAT, 0);
   assert.ok(Math.abs(fieldRuns - boxFieldRuns) < 1e-8);
   if (game.injuries.length) {
     for (const injury of game.injuries) assert.ok(usage[injury.side][injury.id].until > scheduled.day);
