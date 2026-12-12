@@ -27,11 +27,16 @@ export function draftStatsButton(player) {
     data: 'data-player="' + player.id + '" aria-haspopup="dialog" aria-label="查看 ' + escape(player.name) + ' 的逐年數據"' });
 }
 
-export function table(headers, rows, label, classes = "") {
+export function tableRows(rows) {
+  return rows.map(row => "<tr>" + row.map(cell => "<td>" + cell + "</td>").join("") + "</tr>").join("");
+}
+
+export function table(headers, rows, label, classes = "",
+  renderHeader = header => '<th scope="col">' + escape(header) + '</th>') {
   return '<div class="table-wrap' + (classes ? ' ' + classes : '') + '" tabindex="0" role="region" aria-label="'
     + escape(label) + '"><table><thead><tr>'
-    + headers.map(header => "<th scope=\"col\">" + escape(header) + "</th>").join("")
-    + "</tr></thead><tbody>" + rows.map(row => "<tr>" + row.map(cell => "<td>" + cell + "</td>").join("") + "</tr>").join("")
+    + headers.map(renderHeader).join("")
+    + "</tr></thead><tbody>" + tableRows(rows)
     + "</tbody></table></div>";
 }
 

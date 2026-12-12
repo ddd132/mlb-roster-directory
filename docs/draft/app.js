@@ -20,7 +20,7 @@ import { leagueDashboard, leagueForecastView, leagueMonthReport, leagueOpening, 
 import { VERSION, makePool, validateSnapshot, withBaserunning } from "./model.js";
 import { RATING_VERSION, withRatings } from "./rating.js";
 import { RANKED_COUNTS, rankedRosterKey } from "./ranked.js";
-import { rankedPair, rankedView } from "./ranked-view.js";
+import { rankedPair, rankedView, updateRankedSort } from "./ranked-view.js";
 import { DEFAULT_PLAYER_SORT, analysisView, drawWins, gameProgress, halfEvents, individualGame, playerTable, playersView, reportAnalysis,
   reportView, seasonPlayer, seasonView, updateSchedule } from "./season-view.js";
 import { deleteSave, listArenaResults, listRosters, listSaves, loadAnalysis, loadGame, loadPool, loadRankedResult, loadSave, renameRoster,
@@ -44,7 +44,7 @@ const page = {
   half: "", event: null, why: null, calculating: false, game: null, busy: false, refreshing: false, seed: makeSeed(),
   forecast: null, forecasting: false, forecastSection: "regular", forecastSide: 0, forecastGame: 1,
   hand: "right", weekKey: "", leagueSection: "games", statScope: "regular", leagueStats: null, weekRanks: null,
-  statClub: 0, rosterId: "", rosterTab: "", rankedResult: null, rankedRun: null,
+  statClub: 0, rosterId: "", rosterTab: "", rankedResult: null, rankedRun: null, rankedSort: "points",
   homeMode: "league", reportTab: "key", reportSide: 0, screenSections: {},
 };
 let archive, forecastArchive, snapshot, save, pool, schedule, worker, leaguePlan;
@@ -127,7 +127,7 @@ function render() {
   if (page.view === "ranked") {
     const cards = historyIndex.groups.map(group => group.card);
     content.innerHTML = rankedView({ cards, ready: Boolean(snapshot && archive), result: page.rankedResult,
-      run: page.rankedRun, rosterKey: rankedRosterKey(cards) });
+      run: page.rankedRun, rosterKey: rankedRosterKey(cards), sort: page.rankedSort });
     return;
   }
   const views = {
@@ -1440,6 +1440,11 @@ document.addEventListener("click", event => {
   const node = event.target.closest("button[data-action]");
   if (!node) return;
   const action = node.dataset.action;
+  if (action === "sort-ranked") {
+    page.rankedSort = node.dataset.sort;
+    updateRankedSort(node, page.rankedResult);
+    return;
+  }
   if (action === "pause") {
     actions.pause();
     return;

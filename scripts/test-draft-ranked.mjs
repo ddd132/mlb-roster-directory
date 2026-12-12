@@ -83,9 +83,30 @@ const aBeatsB = result.matchups[a.index][b.index] / (result.matchups[a.index][b.
 assert.ok(Math.abs(aBeatsB - 0.5) < 0.02);
 const view = { cards: entrants, ready: true, result: { ...result, date: "2026-12-06T09:00:00Z" }, rosterKey: result.rosterKey };
 const markup = rankedView(view);
-for (const label of ["排位分", "得分", "失分", "OPS", "盜壘 SB", "ERA", "FIP", "DRS"]) assert.ok(markup.includes('scope="col">' + label + '</th>'));
+assert.match(markup, /aria-sort="descending"><button[^>]+data-sort="points">排位分<\/button>/);
 assert.ok(markup.includes("<td>" + a.SB.toFixed(1) + "</td><td>" + a.ERA.toFixed(2) + "</td>"));
 assert.ok(markup.includes("<td>" + a.ERA.toFixed(2) + "</td><td>" + a.FIP.toFixed(2) + "</td>"));
+const sortCases = [
+  { key: "points", label: "排位分", values: [1700, 1500, 1300], order: [0, 1, 2] },
+  { key: "winRate", label: "勝率", values: [0.61, 0.54, 0.47], order: [0, 1, 2] },
+  { key: "RS", label: "得分", values: [625, 702, 594], order: [1, 0, 2] },
+  { key: "RA", label: "失分", values: [630, 703, 592], order: [2, 0, 1], ascending: true },
+  { key: "OPS", label: "OPS", values: [0.7197, 0.7197, 0.7201], order: [2, 0, 1] },
+  { key: "SB", label: "盜壘 SB", values: [undefined, 0, 38], order: [2, 1, 0] },
+  { key: "ERA", label: "ERA", values: [3.9, 3.05, 4.1], order: [1, 0, 2], ascending: true },
+  { key: "FIP", label: "FIP", values: [null, 4.1, 3.9], order: [2, 1, 0], ascending: true },
+  { key: "DRS", label: "DRS", values: [-5, 2, -13], order: [1, 0, 2] },
+];
+const sortingTable = result.table.map((row, index) => ({ ...row,
+  ...Object.fromEntries(sortCases.map(({ key, values }) => [key, values[index]])) }));
+for (const { key, label, order, ascending } of sortCases) {
+  const sorted = rankedView({ ...view, result: { ...view.result, table: sortingTable }, sort: key });
+  const direction = ascending ? "ascending" : "descending";
+  assert.match(sorted, new RegExp(`aria-sort="${direction}"><button[^>]+data-sort="${key}">${label}</button>`));
+  const names = [...sorted.matchAll(/<tr><td>\d+<\/td><td><b>([^<]+)<\/b>/g)].map(match => match[1]);
+  assert.deepEqual(names, order.map(index => result.table[index].name), label);
+  assert.deepEqual(sortingTable.map(row => row.id), result.table.map(row => row.id));
+}
 const legacyTable = result.table.map(({ FIP, SB, ...row }) => row);
 const legacy = rankedView({ ...view, result: { ...view.result, table: legacyTable } });
 assert.ok(legacy.includes("<td>—</td><td>" + a.ERA.toFixed(2) + "</td>"));

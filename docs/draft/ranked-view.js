@@ -1,12 +1,44 @@
 import { taipeiTime } from "../mlb.js";
 import { RANKED_COUNTS, RANKED_GAMES } from "./ranked.js";
-import { button, decimal, html, panel, pct, table } from "./view.js";
+import { button, decimal, html, panel, pct, table, tableRows } from "./view.js";
 
 const integer = new Intl.NumberFormat("zh-TW");
 const number = n => integer.format(n);
+const rankedColumns = [
+  { key: "points", label: "排位分", display: value => number(Math.round(value)) },
+  { key: "winRate", label: "勝率", display: value => pct(value, 2) },
+  { key: "RS", label: "得分", display: value => value.toFixed(1) },
+  { key: "RA", label: "失分", display: value => value.toFixed(1), lowerIsBetter: true },
+  { key: "OPS", label: "OPS", display: decimal },
+  { key: "SB", label: "盜壘 SB", display: value => value.toFixed(1) },
+  { key: "ERA", label: "ERA", display: value => value.toFixed(2), lowerIsBetter: true },
+  { key: "FIP", label: "FIP", display: value => value.toFixed(2), lowerIsBetter: true },
+  { key: "DRS", label: "DRS", display: value => (value >= 0.05 ? "+" : "") + value.toFixed(1) },
+];
+
+const sortDirection = column => column.lowerIsBetter ? "ascending" : "descending";
 
 function teamLabel(row, teams) {
   return row.name + (teams.filter(team => team.name === row.name).length > 1 ? " · #" + row.id.slice(0, 6) : "");
+}
+
+function rankedRows(result, { key, lowerIsBetter }) {
+  const sorted = [...result.table].sort((a, b) => {
+    const aHasValue = Number.isFinite(a[key]);
+    const bHasValue = Number.isFinite(b[key]);
+    if (!aHasValue || !bHasValue) return Number(bHasValue) - Number(aHasValue);
+    return lowerIsBetter ? a[key] - b[key] : b[key] - a[key];
+  });
+  return sorted.map((row, index) => [index + 1, '<b>' + html(teamLabel(row, result.table)) + '</b>',
+    ...rankedColumns.map(({ key, display }) => Number.isFinite(row[key]) ? display(row[key]) : "—")]);
+}
+
+export function updateRankedSort(control, result) {
+  const column = rankedColumns.find(({ key }) => key === control.dataset.sort);
+  const leaderboard = control.closest("table");
+  leaderboard.tHead.querySelector("[aria-sort]")?.removeAttribute("aria-sort");
+  control.parentElement.setAttribute("aria-sort", sortDirection(column));
+  leaderboard.tBodies[0].innerHTML = tableRows(rankedRows(result, column));
 }
 
 export function rankedPair(result, first, second) {
@@ -24,32 +56,34 @@ export function rankedPair(result, first, second) {
   ], "兩隊交手結果");
 }
 
-function resultsView(result, rosterKey, run) {
+function resultsView(result, rosterKey, run, sort) {
   const date = taipeiTime(result.date);
   const [a, b] = result.table;
   const options = defaultId => result.table.map(row => '<option value="' + html(row.id) + '"'
     + (row.id === defaultId ? ' selected' : '') + '>' + html(teamLabel(row, result.table)) + '</option>').join("");
   const picker = '<div class="form-grid ranked-pickers"><label>第一隊<select id="ranked-first">' + options(a.id)
     + '</select></label><label>第二隊<select id="ranked-second">' + options(b.id) + '</select></label></div>';
-  const rows = result.table.map((row, i) => [i + 1, '<b>' + html(teamLabel(row, result.table)) + '</b>',
-    number(Math.round(row.points)), pct(row.winRate, 2), row.RS.toFixed(1), row.RA.toFixed(1),
-    decimal(row.OPS), Number.isFinite(row.SB) ? row.SB.toFixed(1) : "—",
-    row.ERA.toFixed(2), Number.isFinite(row.FIP) ? row.FIP.toFixed(2) : "—",
-    (row.DRS >= 0.05 ? "+" : "") + row.DRS.toFixed(1)]);
+  const column = rankedColumns.find(({ key }) => key === sort) ?? rankedColumns[0];
+  const leaderboard = table([{ label: "名次" }, { label: "陣容" }, ...rankedColumns], rankedRows(result, column), "排位排行榜", "", header => {
+    if (!header.key) return '<th scope="col">' + header.label + '</th>';
+    const active = header === column ? ' aria-sort="' + sortDirection(header) + '"' : '';
+    return '<th scope="col" class="ranked-sort-column"' + active + '><button type="button" data-action="sort-ranked" data-sort="'
+      + header.key + '">' + header.label + '</button></th>';
+  });
   const missing = [["FIP", "FIP"], ["SB", "盜壘 SB"]].filter(([key]) => result.table.some(row => !Number.isFinite(row[key])));
   return panel("排位排行榜", '<div class="stack"><p class="meta">' + number(result.count) + ' 個球季 · '
     + result.table.length + ' 支陣容 · ' + html(date.date + " " + date.clock) + '</p>'
     + '<div class="buttons">' + button("下載排位結果", "download-ranked", { disabled: Boolean(run) }) + '</div>'
     + (rosterKey !== result.rosterKey ? '<p class="status-note">已存陣容或排陣有更新。重新模擬可取得本輪排名。</p>' : '')
-    + '<p class="meta ranked-scroll-tip">左右滑動表格可查看得失分、OPS、盜壘、ERA、FIP 和 DRS。</p>'
-    + table(["名次", "陣容", "排位分", "勝率", "得分", "失分", "OPS", "盜壘 SB", "ERA", "FIP", "DRS"], rows, "排位排行榜")
+    + '<p class="meta">點數據欄名可從最佳排到最差。<span class="ranked-scroll-tip">左右滑動可查看其他欄位。</span></p>'
+    + leaderboard
     + (missing.length ? '<p class="meta">重新模擬即可取得 ' + missing.map(([, label]) => label).join("、") + '。</p>' : '')
     + '<p class="meta">得分、失分、成功盜壘與 DRS 為每季平均。OPS 依全批次打擊數據結算，ERA 與 FIP 依全批次投球數據結算。</p></div>')
     + panel("兩隊交手比較", '<div class="stack ranked-comparison">' + picker
       + '<div id="ranked-pair-result">' + rankedPair(result, a.id, b.id) + '</div></div>');
 }
 
-export function rankedView({ cards, ready, result, run, rosterKey }) {
+export function rankedView({ cards, ready, result, run, rosterKey, sort }) {
   const setup = '<div class="buttons">' + RANKED_COUNTS.map((count, index) => button("模擬 " + number(count) + " 個球季", "run-ranked", {
     cls: index === 0 ? "btn-primary" : "", data: 'data-count="' + count + '"', disabled: !ready || cards.length < 2 || Boolean(run),
   })).join("") + '</div>';
@@ -64,5 +98,5 @@ export function rankedView({ cards, ready, result, run, rosterKey }) {
     + panel("開始模擬", '<div class="stack"><p class="meta">已選完的陣容 ' + cards.length + ' 隊'
       + (cards.length < 2 ? ' · 至少需要兩隊' : '') + '</p>' + setup + progress
       + (!ready && cards.length >= 2 ? '<p class="meta">載入球員資料後即可開始模擬。</p>' : '') + '</div>' + notes)
-    + (result ? resultsView(result, rosterKey, run) : '') + '</div>';
+    + (result ? resultsView(result, rosterKey, run, sort) : '') + '</div>';
 }

@@ -203,6 +203,14 @@ td.number, th.number { text-align: right; }
 .ranked-comparison table { table-layout: fixed; }
 .ranked-comparison th, .ranked-comparison td { white-space: normal; overflow-wrap: anywhere; }
 .ranked-comparison th:first-child { width: 25%; }
+.ranked-sort-column { padding: 0; }
+.ranked-sort-column button {
+  width: 100%; min-height: 44px; padding: .49rem .63rem; border: 0; background: transparent;
+  color: inherit; font-weight: inherit; text-align: left;
+}
+.ranked-sort-column button:hover, .ranked-sort-column[aria-sort] button { background: var(--blue-soft); color: var(--grass-dark); }
+.ranked-sort-column[aria-sort] button { box-shadow: inset 0 -2px var(--blue); }
+.ranked-sort-column button:focus-visible { outline-offset: -3px; }
 .ranked-scroll-tip { display: none; }
 .chart { display: block; width: 100%; height: 230px; }
 .legends { display: flex; flex-wrap: wrap; gap: .8rem; font-size: .89rem; }
@@ -269,7 +277,7 @@ dialog::backdrop { background: #102138a8; }
 .roster-choice:has(:checked) { background: var(--blue-soft); border-radius: 6px; }
 .roster-choice input { flex: none; width: 1.1rem; min-height: 0; margin: 0; accent-color: var(--blue); }
 @media (max-width: 760px) {
-  .ranked-scroll-tip { display: block; }
+  .ranked-scroll-tip { display: inline; }
   .game-wrap { width: calc(100% - 22px); }
   .cols { grid-template-columns: minmax(0, 1fr); }
   .hero { min-height: 250px; }
