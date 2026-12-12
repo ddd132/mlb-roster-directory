@@ -213,6 +213,7 @@ function runMatch(save, plan, league, match, clock) {
         const fields = game.box[id].field;
         if (Object.keys(fields).length) addFieldStats(fielders[id] ??= {}, fields);
       }
+      for (const { id } of team.pitching) if (!team.hitters.includes(id) && game.box[id].field.P) addFieldStats(fielders[id] ??= {}, game.box[id].field);
     }
     applyResult(post ? record.post : record.regular, game.score[side], game.score[1 - side]);
   }

@@ -400,7 +400,7 @@ export function matchup(batter, pitcher, league, fatigue, emergency = false) {
   return {
     baseline, target: [k, bb, hbp, 1 - (k + bb + hbp)], fatigue, hand, stance, emergency, emergencyHit,
     hitSplit: Boolean(batter.hitting.splits[hand]), pitchSplit: Boolean(pitcher.pitching.splits[stance]),
-    double: hitting.double, triple: hitting.triple,
+    batterHit: hitting.hit, double: hitting.double, triple: hitting.triple,
   };
 }
 

@@ -650,7 +650,6 @@ function plateAppearance(context, batting, pitching) {
 
 function adjustLeagueMatchup(match, context, batter, pitcher, batting, pitching, current) {
   const { schedule, usage, pool, state } = context;
-  const hitter = batter.draftRating?.hitter;
   const arm = pitcher.draftRating?.pitcher;
   const starter = pitcher.id === pitching.starter;
   let exposure = 0, previous = 0;
@@ -669,18 +668,18 @@ function adjustLeagueMatchup(match, context, batter, pitcher, batting, pitching,
     ? recentLoad(usage[pitching.side][pitcher.id], schedule.day) >= 20
     : club.bullpenOuts > 1800 && club.startingOuts / Math.max(1, club.games) < 15.6);
   const conversion = !starter && canStart(pitcher) ? arm?.conversion ?? 0 : 0;
-  const pitcherFip = (arm?.projection ?? 4.90) - conversion
-    + (forcedRest ? 0.50 : 0) + (overuse ? 0.33 : 0);
-  const offense = hitter && batter.roles.includes("hitting") ? (hitter[match.hand === "L" ? "left" : "right"] - 100) / 100 : -0.45;
-  const overallRA = arm ? arm[match.stance === "L" ? "left" : "right"] : pitcherFip * 1.085;
-  const avgRA = arm && pitcher.roles.includes("pitching") ? (pitcherFip * 1.085 + 0.5 * (overallRA - arm.projection * 1.085)) : 6.75;
+  const reliefDelta = (forcedRest ? 0.50 : 0) + (overuse ? 0.33 : 0) - conversion;
+  const pitcherFip = (arm?.projection ?? 4.90) + reliefDelta;
   const edge = state.home === batting.side ? 0.035 : -0.035;
-  const skill = clamp(offense + avgRA / 4.40 - 1 + exposure + edge, -0.65, 0.72);
-  // Power and home runs allowed are already in the matchup. Overall offense mainly adjusts non-HR contact.
-  match.baseline.hr = 0.78 * match.baseline.hr + pool.league.hr * (0.22 + skill * 0.18);
-  match.baseline.hit = 0.42 * match.baseline.hit + pool.league.hit * (0.58 + skill * 0.65);
-  const k = clamp(match.target[0] * (1 - skill * 0.25), 0.045, 0.57);
-  const bb = clamp(match.target[1] * (1 + skill * 0.34), 0.018, 0.28);
+  // matchup already combines both handedness splits. Only game conditions move all four rates.
+  const situation = exposure + edge + reliefDelta * 1.085 / 4.40;
+  const { league } = pool;
+  // Keep the batter's contact signal, regress half the pitcher's BABIP effect toward neutral.
+  match.baseline.hit = 0.5 * (match.baseline.hit + match.batterHit) + 0.001 + league.hit * 0.65 * situation;
+  match.baseline.hr = 0.94 * match.baseline.hr + league.hr * (0.06 + 0.18 * situation);
+  // League calibration before pitch sampling. Intentional walks are handled separately.
+  const k = clamp(match.target[0] * (0.975 - situation * 0.25), 0.045, 0.57);
+  const bb = clamp(match.target[1] * (0.966 + situation * 0.34), 0.018, 0.28);
   const hbp = match.target[2];
   match.target = [k, bb, hbp, 1 - k - bb - hbp];
   match.context = { thirdTrip: previous >= 2, exposure, pitcherFip, forcedRest, overuse };
