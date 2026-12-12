@@ -617,6 +617,16 @@ if (full) {
   }
   assert.ok(rank.every(row => row.w + row.l === 162));
   assert.equal(rank.reduce((n, row) => n + row.w, 0), 2511);
+  const hitters = Object.values(save.league.records).flatMap(record => Object.values(record.bat));
+  const stolen = hitters.reduce((sum, line) => sum + line.SB, 0);
+  const caught = hitters.reduce((sum, line) => sum + line.CS, 0);
+  const perTeam = stolen / rank.length, success = stolen / (stolen + caught);
+  console.log("Regular season steals per team and success rate", perTeam, success);
+  // Check calibration on the reference season. Exploratory seeds can fall outside the target interval.
+  if (seed === "2026-TEST") {
+    assert.ok(perTeam >= 105 && perTeam <= 125);
+    assert.ok(success >= 0.77 && success <= 0.80);
+  }
   const review = seasonReviewData(save);
   assert.ok(Object.values(review.metrics).every(row => Number.isFinite(row.value) && Number.isFinite(row.benchmark)));
   assert.ok(Math.abs(review.metrics.ERA.benchmark - review.metrics.FIP.benchmark) < 1e-9);

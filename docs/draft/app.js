@@ -17,7 +17,7 @@ import { DEFAULT_LEADER_METRIC, leagueLeaderResults, newLeaderFilters } from "./
 import { clubPlayerStats, clubReportStats, gameId, leagueBatchComplete, leagueBatchGoal, leagueWeeks } from "./league-progress.js";
 import { ARENA_RIVAL, leagueOptions } from "./league-schedule.js";
 import { leagueDashboard, leagueForecastView, leagueMonthReport, leagueOpening, leagueReport, openingRosterEditor } from "./league-view.js";
-import { VERSION, makePool, validateSnapshot } from "./model.js";
+import { VERSION, makePool, validateSnapshot, withBaserunning } from "./model.js";
 import { RATING_VERSION, withRatings } from "./rating.js";
 import { RANKED_COUNTS, rankedRosterKey } from "./ranked.js";
 import { rankedPair, rankedView } from "./ranked-view.js";
@@ -468,6 +468,7 @@ async function prepareSave(selected, data) {
   }
   if (selected.configs.length) selected = { ...selected, configs: selected.configs.map((config, side) =>
     leagueLineup(selected.rosters[side].map(id => savedPool.players[id]), config)) };
+  savedPool = withBaserunning(savedPool, archive);
   await command("pool", { pool: savedPool });
   pool = savedPool;
   save = historyIndex.namedSave(selected);
@@ -986,7 +987,8 @@ function method() {
     + '<li><strong>雙隊對戰的電腦總管</strong>　選人時會綜合預估表現、守位需求、陣容搭配與傷病風險，並考量牛棚角色。</li>'
     + '<li><strong>逐球能力</strong>　優先採近三季中有 100 個以上打席或面對打者的最新球季。左右拆分借用球員整體估計。擴編聯賽的小聯盟事件率會依層級換算，小樣本會往初升大聯盟球員的水準收斂。Statcast 球種比例與跑速有值時採實測，缺樣本採估計。</li>'
     + '<li><strong>逐球</strong>　用打者、投手和聯盟的勝算算對戰，再校準 12 種球數的轉移。每球保存球種、判決與球數。投手三天負荷影響三振、保送與被轟。打者左右打影響擊球方向。每球按難度與守位能力決定出局機會，另計外野傳球、雙殺和捕手表現。角落外野轉守中外野時會折減接殺機率。</li>'
-    + '<li><strong>賽況</strong>　遊戲以中立球場、模擬風勢、傷病與雨延機率運算。跑壘考量跑速、出局數與外野傳球。近年先發場次、每場局數和單季負荷會影響換投。投球計時、守備重播、'
+    + '<li><strong>跑壘</strong>　依近三季的盜壘發動與成功次數估計每名跑者，並依壘況、比分、出局數及投捕對位調整。額外進壘和閃避雙殺則用跑速估計。</li>'
+    + '<li><strong>賽況</strong>　遊戲以中立球場、模擬風勢、傷病與雨延機率運算。近年先發場次、每場局數和單季負荷會影響換投。投球計時、守備重播、'
     + (year >= 2026 ? "ABS 挑戰、" : "")
     + '犧牲打、盜壘、傷退、再見與延長賽會留下紀錄。重播與 ABS 採簡化的臨界判決模型。</li>'
     + '<li><strong>記分</strong>　每一分的責任投手可追溯。兩隊的投打資料由同一份事件紀錄重算。投球失分以 RA9 顯示。</li>'

@@ -1,4 +1,4 @@
-import { clamp, countAfterCall, matchup, samplePitch, seeded } from "./model.js";
+import { baserunningProfile, clamp, countAfterCall, matchup, samplePitch, seeded } from "./model.js";
 import { battingValue } from "./draft.js";
 import { chooseReliever, defenseSlots, eligibleSlot, fieldTeam, leagueStarter, pitcherFatigue, recentLoad,
   injuryReplacement, restingReliever } from "./lineup.js";
@@ -252,8 +252,21 @@ function checkInjury(context, batting, pitching) {
   }
 }
 
+export function stealChances(runner, { pitcherFactor = 1, throwing = 0, base, inning, outs, lead }) {
+  const stealingThird = base === 1;
+  if (stealingThird && (outs >= 2 || runner.sbaRate < 0.14)) return null;
+  // Throwing is measured in runs per defensive out. A five-point success swing changes attempts by 15%.
+  const catcher = clamp(throwing * 30, -0.05, 0.05);
+  const neutral = clamp(runner.sbSuccess, 0.45, 0.94);
+  const success = clamp(runner.sbSuccess - catcher, 0.45, 0.94);
+  const scoreFactor = lead <= -3 ? 0.20 : lead >= 5 ? 0.30 : inning >= 7 && Math.abs(lead) <= 2 ? 1.15 : 1;
+  const attempt = Math.min(0.55, runner.sbaRate / 0.85) * (stealingThird ? 0.15 : 1)
+    * scoreFactor * (1 - 3 * catcher) * pitcherFactor * (success < 0.68 ? 0.4 : 1);
+  return { attempt, success, neutral };
+}
+
 function runEvent(context, batting, pitching) {
-  const { state, pool, random } = context;
+  const { state, pool } = context;
   if (!state.bases.some(Boolean)) return;
   const event = { type: "run", before: view(state), pitcher: pitching.pitcher, scored: [], detail: [] };
   const catcher = pool.players[pitching.lineup.find(slot => slot.position === "C").id];
@@ -277,7 +290,6 @@ function runEvent(context, batting, pitching) {
   const base = state.bases[1] && !state.bases[2] ? 1 : state.bases[0] && !state.bases[1] ? 0 : -1;
   if (base < 0) return;
   const runner = state.bases[base];
-  const speed = pool.players[runner.id].speed;
   event.runner = runner.id;
   if (sample(context, event.detail, "牽制出局", 0.0012)) {
     state.outs++;
@@ -285,14 +297,15 @@ function runEvent(context, batting, pitching) {
     append(context, { ...event, outcome: "PK" });
     return;
   }
-  const margin = Math.abs(state.score[batting.side] - state.score[pitching.side]);
-  const attempt = clamp((0.028 + (speed - 27) * 0.012) * (base === 0 ? 1 : 0.44) * (margin < 4 ? 1 : 0.30), 0, 0.11);
-  if (!sample(context, event.detail, "嘗試盜壘", attempt)) return;
-  const neutral = clamp(0.75 + (speed - 27) * 0.045 - (base === 1 ? 0.10 : 0), 0.47, 0.94);
-  const success = clamp(neutral - catchSkill.throwing * 36, 0.43, 0.96);
+  const profile = baserunningProfile(pool.players[runner.id]);
+  const pitcher = baserunningProfile(pool.players[pitching.pitcher]);
+  const lead = state.score[batting.side] - state.score[pitching.side];
+  const chances = stealChances(profile, { base, inning: state.inning, outs: state.outs, lead,
+    pitcherFactor: pitcher.pitcherFactor, throwing: catchSkill.throwing });
+  if (!chances || !sample(context, event.detail, "嘗試盜壘", chances.attempt)) return;
   state.bases[base] = null;
-  const stole = sample(context, event.detail, "盜壘成功", success);
-  const neutralStole = event.detail.at(-1).roll < neutral;
+  const stole = sample(context, event.detail, "盜壘成功", chances.success);
+  const neutralStole = event.detail.at(-1).roll < chances.neutral;
   event.catchRuns = { id: catcher.id, runs: (Number(neutralStole) - Number(stole)) * 0.62 };
   if (stole) {
     state.bases[base + 1] = runner;
@@ -319,11 +332,11 @@ function fieldedHit(context, event, batter, bases, arm, measure = true) {
     const runner = runners[index];
     if (!runner) continue;
     let target = index + bases;
-    const speed = pool.players[runner.id].speed;
-    const neutral = clamp(0.54 + (state.outs === 2 ? 0.16 : 0), 0.16, 0.90);
-    const neutralArm = clamp(neutral + (speed - 27) * 0.058, 0.16, 0.90);
-    const chance = clamp(neutralArm - arm, 0.16, 0.90);
-    if (target < 3 && !next[target + 1] && (target === 2 || !runners[index + 1])) {
+    if (target < 3 && !next[target + 1]) {
+      const neutral = bases === 2 ? 0.42 : index === 0 ? 0.28 : 0.58;
+      const { speedFactor } = baserunningProfile(pool.players[runner.id]);
+      const neutralArm = neutral + speedFactor * (bases === 2 ? 0.18 : 0.16);
+      const chance = clamp(neutralArm - arm, 0.05, 0.92);
       const advanced = sample(context, event.detail, "跑者多推進一個壘包", chance);
       if (measure) logAdvance(event, runner, advanced, neutral, neutralArm, target === 2 ? 0.36 : 0.26);
       if (advanced) target++;
@@ -400,7 +413,7 @@ function contact(context, event, batter, pitcher, pitch) {
     return;
   }
   const canTurnTwo = ground && state.bases[0] && state.outs < 2;
-  const neutralDoublePlay = clamp(0.38 - (batter.speed - 27) * 0.041, 0.11, 0.68);
+  const neutralDoublePlay = 0.38 * (1 - 0.25 * baserunningProfile(batter).speedFactor);
   const turnedTwo = canTurnTwo && sample(context, event.detail, "雙殺", clamp(neutralDoublePlay + fielding.dp, 0.07, 0.75));
   if (canTurnTwo) event.dpRuns = (Number(turnedTwo) - Number(event.detail.at(-1).roll < neutralDoublePlay)) * 0.40;
   if (turnedTwo) {

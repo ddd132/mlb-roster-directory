@@ -5,10 +5,10 @@ import { gunzipSync } from "node:zlib";
 import { keyPlays, seasonAnalysis } from "../docs/draft/analysis.js";
 import { advanceSeason, boxScore } from "../docs/draft/box-score.js";
 import { draftLimits, draftRound, makeSchedule, matchText, newSave, pickRound, validateLineup } from "../docs/draft/draft.js";
-import { canField, withFielding } from "../docs/draft/fielding.js";
+import { canField, fieldingSkill, withFielding } from "../docs/draft/fielding.js";
 import { withRatings } from "../docs/draft/rating.js";
-import { replaceRunner, simulateGame, timingRuns } from "../docs/draft/game.js";
-import { countAfterCall, makePool, matchup, pitchTransitions, shrink } from "../docs/draft/model.js";
+import { replaceRunner, simulateGame, stealChances, timingRuns } from "../docs/draft/game.js";
+import { baserunningProfile, countAfterCall, makePool, matchup, pitchTransitions, shrink, withBaserunning } from "../docs/draft/model.js";
 import { seasonReviewData } from "../docs/draft/season-review.js";
 import { seasonView } from "../docs/draft/season-view.js";
 
@@ -29,6 +29,53 @@ assert.equal(matchText("我選 Shohei OHTANI。", [pool.players[660271]])[0].mat
 const modeled = matchup(pool.players[660271], pool.players[660271], pool.league, 0.2);
 assert.deepEqual(pool.players[660271].roles, ["hitting", "pitching"]);
 assert.ok(Math.abs(modeled.target.reduce((a, b) => a + b) - 1) < 1e-9);
+
+// Compare runners of identical speed and verify that an old pool can be upgraded without rewriting it.
+const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-12, actual + " vs " + expected);
+const stealLine = (stolenBases, caughtStealing, hits = 100) => ({ hits, doubles: 16, triples: 4,
+  homeRuns: 10, baseOnBalls: 28, hitByPitch: 2, stolenBases, caughtStealing });
+const runningArchive = { models: Object.fromEntries([2024, 2025, 2026].map((year, i) => [year, { season: {
+  hitting: { 1: stealLine(10 * (i + 1), 4, 80 + i * 10), 2: stealLine(0, 0) },
+  pitching: { 1: stealLine(20, 5), 2: stealLine(0, 0) },
+} }])) };
+const legacy = { players: { 1: { id: 1, speed: 27 }, 2: { id: 2, speed: 27 }, 3: { id: 3, originalId: 1, speed: 27 } } };
+const upgraded = withBaserunning(legacy, runningArchive);
+const runner = upgraded.players[1].baserunning;
+near(runner.sbaRate, (23 + 4 + 18 * 0.085) / (93 + 18));
+near(runner.sbSuccess, (23 + 18 * 0.79) / (23 + 4 + 18));
+assert.ok(runner.sbaRate > 10 * upgraded.players[2].baserunning.sbaRate);
+assert.ok(runner.pitcherFactor > 1 && upgraded.players[2].baserunning.pitcherFactor < 1);
+assert.deepEqual(runner, upgraded.players[3].baserunning);
+assert.equal(legacy.players[1].baserunning, undefined);
+assert.equal(withBaserunning(upgraded, runningArchive), upgraded);
+const rookie = baserunningProfile({ hitting: { source: "MiLB", stat: stealLine(50, 1) } });
+near(rookie.sbaRate, 0.085);
+near(rookie.sbSuccess, 0.79);
+assert.equal(rookie.pitcherFactor, 1);
+assert.equal(baserunningProfile({ speed: 31 }).speedFactor, 1);
+assert.equal(baserunningProfile({ speed: 23 }).speedFactor, -1);
+assert.equal(baserunningProfile({ speed: 23, speedObserved: false, hitting: { stat: stealLine(40, 5) } }).speedFactor, 1);
+
+const chances = (state = {}, profile = {}) => stealChances({ sbaRate: 0.34, sbSuccess: 0.8, ...profile },
+  { base: 0, inning: 1, lead: 0, outs: 0, ...state });
+near(chances({ outs: 2 }).attempt, 0.4);
+near(chances({ lead: -3 }).attempt, 0.4 * 0.2);
+near(chances({ lead: 5 }).attempt, 0.4 * 0.3);
+near(chances({ inning: 7, lead: -2 }).attempt, 0.4 * 1.15);
+near(chances({ pitcherFactor: 0.92 }).attempt, 0.4 * 0.92);
+near(chances({ base: 1 }).attempt, 0.4 * 0.15);
+assert.equal(chances({ base: 1, outs: 2 }), null);
+assert.equal(chances({ base: 1 }, { sbaRate: 0.139 }), null);
+near(chances({ base: 1 }, { sbaRate: 0.14 }).attempt, 0.14 / 0.85 * 0.15);
+near(chances({}, { sbaRate: 0.9 }).attempt, 0.55);
+near(chances({ throwing: 0.004 }).attempt, 0.4 * 0.85);
+near(chances({ throwing: -0.004 }).attempt, 0.4 * 1.15);
+near(chances({ throwing: 0.004 }).success, 0.75);
+near(chances({ throwing: -0.004 }).success, 0.85);
+near(chances({ throwing: 0.004 }, { sbSuccess: 0.72 }).attempt, 0.4 * 0.85 * 0.4);
+near(chances({}, { sbSuccess: 0.68 }).attempt, 0.4);
+near(chances({}, { sbSuccess: 0.3 }).success, 0.45);
+near(chances({}, { sbSuccess: 0.99 }).success, 0.94);
 
 // Reconstruct the absorption probabilities of the weighted ball/strike model.
 const targets = [0.26, 0.10, 0.016, 0.624];
@@ -82,6 +129,8 @@ assert.deepEqual(timingRuns([1, 2], { walkOff: 1 }), [1]);
 assert.deepEqual(replaceRunner({ id: 11, pitcher: 17 }, 12), { id: 12, pitcher: 17 });
 
 let persisted, example, homers = 0, automatic = 0, forced = 0, injuries = 0, changedOuts = 0, injuryMoves = 0;
+let stealsOfThird = 0, caughtEndingHalf = 0;
+const advancementChecks = new Set();
 const digests = new Map();
 const digest = game => createHash("sha256").update(JSON.stringify(game)).digest("hex");
 for (const scheduled of schedule) {
@@ -101,6 +150,7 @@ for (const scheduled of schedule) {
     assert.equal(game.score[side], events.reduce((sum, event) => sum + event.scored.length, 0));
     assert.equal(bat("R"), pitch("R"));
     assert.equal(bat("R"), game.score[side]);
+    for (const key of ["SB", "CS"]) assert.equal(bat(key), events.filter(event => event.outcome === key).length);
     for (const key of ["H", "HR", "BB", "SO", "HBP"]) assert.equal(bat(key), pitch(key));
     assert.equal(pitch("BF"), bat("PA"));
     assert.equal(pitch("O"), events.reduce((sum, event) => sum + event.after.outs - event.before.outs, 0));
@@ -109,7 +159,33 @@ for (const scheduled of schedule) {
   }
   let fieldRuns = 0;
   const positions = game.teams.map(team => Object.fromEntries(team.starting.map(row => [row.position, row.id])));
+  const battingOrders = game.teams.map(team => team.starting.map(row => row.id));
+  const nextSlot = [0, 0];
   for (const event of game.events) {
+    if (["PH", "PR", "DEF"].includes(event.outcome)) {
+      const order = battingOrders[event.team];
+      order[order.indexOf(event.from)] = event.to;
+    }
+    if (event.type === "pa") {
+      // Even a third out on the bases must leave the next hitter due to lead off the next inning.
+      assert.equal(event.batter, battingOrders[event.side][nextSlot[event.side]++ % 9]);
+    }
+    if (["SB", "CS"].includes(event.outcome)) {
+      const { before, after, runner, outcome } = event;
+      const from = before.bases.indexOf(runner);
+      assert.ok(from === 0 || from === 1);
+      assert.equal(before.bases[from + 1], null);
+      if (from === 1) {
+        assert.ok(before.outs < 2 && pool.players[runner].baserunning.sbaRate >= 0.14);
+        stealsOfThird++;
+      }
+      const bases = [...before.bases];
+      bases[from] = null;
+      if (outcome === "SB") bases[from + 1] = runner;
+      assert.deepEqual(after.bases, bases);
+      assert.equal(after.outs, before.outs + Number(outcome === "CS"));
+      if (after.outs === 3) caughtEndingHalf++;
+    }
     if (event.position && ["PH", "PR", "DEF", "MOVE"].includes(event.outcome)) positions[event.team][event.position] = event.to;
     if (event.outcome === "MOVE") {
       injuryMoves++;
@@ -130,6 +206,27 @@ for (const scheduled of schedule) {
       homers++;
     }
     if (event.contact?.outExpected != null) {
+      const skill = fieldingSkill(pool.players[event.fielder.id], event.fielder.position);
+      const dp = event.detail.find(row => row.key === "雙殺");
+      if (dp) {
+        assert.ok(event.before.bases[0] && event.before.outs < 2);
+        near(dp.limit, 0.38 * (1 - 0.25 * pool.players[event.batter].baserunning.speedFactor) + skill.dp);
+        advancementChecks.add("GDP");
+      }
+      if (event.contact.length) {
+        const { roll, triple, double } = event.contact.length;
+        const bases = roll < triple ? 3 : roll < triple + double ? 2 : 1;
+        const chances = event.detail.filter(row => row.key === "跑者多推進一個壘包");
+        assert.equal(chances.length, event.advances?.length ?? 0);
+        for (const [i, chance] of chances.entries()) {
+          const id = event.advances[i].id;
+          const from = 1 + event.before.bases.indexOf(id);
+          const speed = pool.players[id].baserunning.speedFactor;
+          const expected = bases === 2 ? 0.42 + 0.18 * speed : (from === 1 ? 0.28 : 0.58) + 0.16 * speed;
+          near(chance.limit, Math.max(0.05, Math.min(0.92, expected - skill.arm)));
+          advancementChecks.add(bases + "B from " + from);
+        }
+      }
       const out = Number(event.after.outs > event.before.outs);
       const neutralOut = event.contact.neutralOut;
       assert.ok(neutralOut === 0 || neutralOut === 1);
@@ -151,6 +248,8 @@ for (const scheduled of schedule) {
   if (scheduled.number > 81) digests.set(scheduled.number, digest(game));
 }
 assert.equal(save.phase, "complete");
+assert.ok(stealsOfThird > 0 && caughtEndingHalf > 0);
+assert.deepEqual(advancementChecks, new Set(["1B from 1", "1B from 2", "2B from 1", "GDP"]));
 assert.ok(save.rosters.flat().every(id => save.totals[id]));
 assert.ok(automatic > 0 && forced > 0 && injuries > 0 && homers > 0 && changedOuts > 0 && injuryMoves > 0);
 for (const record of save.records) assert.equal(record.w + record.l, 162);

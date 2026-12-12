@@ -14,6 +14,7 @@ export const SETTINGS = {
   requirements: { C: 3, "1B": 3, "2B": 3, "3B": 3, SS: 3, LF: 3, CF: 3, RF: 3, DH: 3, SP: 5, RP: 8 },
   secondPick: 75,
 };
+export const SEASON_WEIGHTS = [0.50, 0.30, 0.20];
 export const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
 const value = (obj, key) => Number.isFinite(obj?.[key]) ? obj[key] : null;
 const odds = p => clamp(p, 0.0001, 0.9999) / (1 - clamp(p, 0.0001, 0.9999));
@@ -96,6 +97,65 @@ export function eventCounts(stat, role) {
 
 function validPair([n, d]) {
   return Number.isFinite(n) && Number.isFinite(d) && d > 0 && n >= 0 && n <= d;
+}
+
+function stealCounts(stat) {
+  if (!stat) return null;
+  const counts = ["hits", "doubles", "triples", "homeRuns", "baseOnBalls", "stolenBases", "caughtStealing"]
+    .map(key => value(stat, key));
+  const hitByPitch = value(stat, "hitBatsmen") ?? value(stat, "hitByPitch");
+  if (![...counts, hitByPitch].every(count => count != null && count >= 0)) return null;
+  const [h, doubles, triples, hr, bb, sb, cs] = counts;
+  const singles = h - doubles - triples - hr;
+  const opportunities = singles + bb + hitByPitch;
+  return singles >= 0 && (opportunities || sb || cs) ? { opportunities, sb, cs } : null;
+}
+
+function stealHistory(player, role, archive, years) {
+  const id = player.originalId ?? player.id;
+  let weight = 0, opportunities = 0, sb = 0, cs = 0;
+  for (const [index, year] of years.entries()) {
+    const counts = stealCounts(archive.models[year]?.season?.[role]?.[id]);
+    if (!counts) continue;
+    const share = SEASON_WEIGHTS[index];
+    weight += share;
+    opportunities += share * counts.opportunities;
+    sb += share * counts.sb;
+    cs += share * counts.cs;
+  }
+  if (weight) return { opportunities: opportunities / weight, sb: sb / weight, cs: cs / weight };
+  const profile = player[role];
+  return (profile?.source !== "MiLB" && stealCounts(profile?.stat)) || { opportunities: 0, sb: 0, cs: 0 };
+}
+
+function runningYears(archive) {
+  return Object.keys(archive?.models ?? {}).sort((a, b) => b - a).slice(0, SEASON_WEIGHTS.length);
+}
+
+export function baserunningProfile(player, archive, years) {
+  if (player.baserunning) return player.baserunning;
+  years ??= runningYears(archive);
+  const { opportunities, sb, cs } = stealHistory(player, "hitting", archive, years);
+  const sbaRate = (sb + cs + 18 * 0.085) / (opportunities + 18);
+  const speed = player.speedObserved !== false && Number.isFinite(player.speed) ? player.speed - 27 : null;
+  // Sprint speed informs the prior only. Experienced runners already show its effect in their SB/CS.
+  const priorSuccess = 0.79 + clamp((speed ?? 0) * 0.015, -0.03, 0.03);
+  const sbSuccess = (sb + 18 * priorSuccess) / (sb + cs + 18);
+  const speedFactor = clamp(speed == null ? (sbaRate - 0.085) / 0.20 : speed / 3, -1, 1);
+  const allowed = stealHistory(player, "pitching", archive, years);
+  // Attempt rates against a pitcher also reflect his catchers and opponents. Keep this adjustment small.
+  const allowedRate = (allowed.sb + allowed.cs + 120 * 0.10) / (allowed.opportunities + 120);
+  const pitcherFactor = clamp(1 + (allowedRate - 0.10) * 1.2, 0.92, 1.08);
+  return { sbaRate, sbSuccess, speedFactor, pitcherFactor };
+}
+
+export function withBaserunning(pool, archive) {
+  const entries = Object.entries(pool.players);
+  if (entries.every(([, player]) => player.baserunning)) return pool;
+  const years = runningYears(archive);
+  const players = Object.fromEntries(entries.map(([id, player]) => [id, player.baserunning ? player
+    : { ...player, baserunning: baserunningProfile(player, archive, years) }]));
+  return { ...pool, players };
 }
 
 function leagueRates(season) {
@@ -256,12 +316,12 @@ export function makePool(snapshot, archive, minor = null, archivedPlayers = []) 
   });
   rankProfiles(players.filter(player => !player.affiliate), "hitting", [0.55, 0.45]);
   rankProfiles(players.filter(player => !player.affiliate), "pitching", [0.70, 0.30]);
-  return { teams, players: Object.fromEntries(players.map(player => [player.id, player])),
+  return withBaserunning({ teams, players: Object.fromEntries(players.map(player => [player.id, player])),
     rosterDate: snapshot.rosterDate, rosterCapturedAt: snapshot.capturedAt, sourceSeason: archive.season,
     rosterSource: snapshot.rosterSource,
     statsCapturedAt: archive.capturedAt, league: refs[archive.season],
     ...(minor ? { affiliates, parks: minor.parks, aaaDate: minor.aaaDate,
-      ...(minor.callups ? { callupRankings } : {}) } : {}) };
+      ...(minor.callups ? { callupRankings } : {}) } : {}) }, archive);
 }
 
 export function sourceRates(profile, side) {

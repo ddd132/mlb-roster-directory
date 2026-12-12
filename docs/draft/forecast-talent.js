@@ -1,4 +1,4 @@
-import { POSITIONS, clamp } from "./model.js";
+import { POSITIONS, SEASON_WEIGHTS, clamp } from "./model.js";
 import { minorEvidence, wobaCounts } from "./minor-talent.js";
 import { canField, fieldingValue } from "./fielding.js";
 import { pitcherUsageProfile, starterWorkload } from "./pitching-roles.js";
@@ -10,7 +10,6 @@ export const BASELINE = {
   fip: 4.40 / 1.085, hittingPrior: 180, pitchingPrior: 150,
 };
 const runPerPA = BASELINE.games * BASELINE.runs / BASELINE.pa;
-const yearWeights = [0.50, 0.30, 0.20];
 const injuryAbsence = [[0.05, 0.10, 0.05], [0.12, 0.20, 0.16], [0.25, 0.40, 0.49]];
 const fieldPositions = POSITIONS.slice(0, -1);
 const lf = ["LF", "CF", "RF"];
@@ -69,7 +68,7 @@ function makeYears(data) {
     const pitches = Object.values(info.pit);
     const contact = Object.entries(info.contact).map(([id, contact]) => ({ ...contact, PA: info.bat[id]?.PA ?? 0 }));
     return {
-      year: Number(year), weight: yearWeights[index], info, minor: data.minor?.years?.[year],
+      year: Number(year), weight: SEASON_WEIGHTS[index], info, minor: data.minor?.years?.[year],
       context: {
         woba: weightedMean(bats, "wOBA", "PA", BASELINE.woba),
         xwoba: weightedMean(contact, "xwoba", "PA", BASELINE.woba),
