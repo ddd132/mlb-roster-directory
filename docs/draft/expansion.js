@@ -4,7 +4,7 @@ import { battingValue, leagueLineup, pitchingValue, validateLineup } from "./dra
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { simulateGame } from "./game.js";
 import { catcherLimits, fieldTeam, leagueStarter, recentLoad, restingReliever } from "./lineup.js";
-import { beginPlayoffs, nextPlayoffRound, playoffMatch, playoffSeeds, ROUNDS } from "./league-playoffs.js";
+import { beginPlayoffs, nextPlayoffRound, playoffMatch, playoffSeeds, rankClubs, recordMeeting, ROUNDS } from "./league-playoffs.js";
 import { ARENA_RIVAL, EXPANSION_TEAM, gameDate, makeArenaSchedule, makeLeagueSchedule } from "./league-schedule.js";
 import { leagueStatKeys, prepareLeagueStats } from "./league-stats.js";
 import { calibrateLeaguePlayer } from "./league-talent.js";
@@ -15,7 +15,7 @@ const BASEBALL_SEASON = 162;
 const blankRecord = () => ({ w: 0, l: 0, r: 0, ra: 0, recent: [], streak: 0 });
 const blankClub = () => ({ regular: blankRecord(), post: blankRecord(), usage: {}, pitching: {}, bat: {}, awardPitch: {}, field: {},
   opening: [], active: [], startingOuts: 0, bullpenOuts: 0, games: 0 });
-const gamesPlayed = record => record.w + record.l;
+const meetingsOf = records => Object.fromEntries(Object.entries(records).map(([id, row]) => [id, row.meetings]));
 const isPlayer = match => match.home === EXPANSION_TEAM || match.away === EXPANSION_TEAM;
 const preference = player => player.roles.includes("pitching") ? pitchingValue(player) : battingValue(player);
 
@@ -42,7 +42,7 @@ function fillClub(official, affiliates, pool) {
 
 export function prepareClubLineup(roster, pool, requested, calendar, site, board, claims) {
   const config = leagueLineup(roster.map(id => pool.players[id]), requested ?? undefined);
-  const manualHands = Object.keys(config.platoon ?? {});
+  const manualHands = requested?.lineup ? ["right", "left"] : Object.keys(config.platoon ?? {});
   const plan = { ...config, manualHands, platoon: { right: config.lineup, left: config.lineup, ...config.platoon } };
   const opener = { ...calendar, clubs: [{ opening: [], roster, name: site.name, games: 0 }],
     callUp: callupSelector(pool, board, claims, [site.id]) };
@@ -141,9 +141,7 @@ export function startLeague(save, plan) {
 }
 
 export function standings(records) {
-  return Object.entries(records).map(([id, row]) => ({ id: +id, ...row.regular }))
-    .sort((a, b) => b.w / Math.max(1, gamesPlayed(b)) - a.w / Math.max(1, gamesPlayed(a))
-      || (b.r - b.ra) - (a.r - a.ra) || b.w - a.w || a.id - b.id);
+  return rankClubs(Object.entries(records).map(([id, row]) => ({ id: +id, ...row.regular })), meetingsOf(records));
 }
 
 function applyResult(record, score, other) {
@@ -208,6 +206,7 @@ function runMatch(save, plan, league, match, clock) {
       if (!post) addStats(record.awardPitch ??= {}, pitcher.id, stat, statKeys.pitch);
     }
     if (!post) {
+      recordMeeting(record.meetings ??= {}, ids[1 - side], game.score[side] > game.score[1 - side]);
       const fielders = record.field ??= {};
       for (const id of team.hitters) {
         addStats(record.bat ??= {}, id, game.box[id].bat, statKeys.bat);
@@ -299,7 +298,7 @@ function completeRegular(save, plan, league, game, former, rivalGame) {
         [id, counter.usage[id].caught, counter.usage[id].catcherOuts, catcherLimits(plan.pool.players[id]).games]) });
   }
   if (updated.played.length === BASEBALL_SEASON) {
-    const seeds = playoffSeeds(ranks, plan.teams, save.expansion);
+    const seeds = playoffSeeds(ranks, plan.teams, save.expansion, meetingsOf(league.records));
     league.post = beginPlayoffs(seeds, former.day + 4);
     league.qualified = seeds.some(group => group.includes(0));
     updated.phase = "postseason";
@@ -337,7 +336,7 @@ function finalizePost(save, plan, league) {
           starters: play.teams.map(team => team.pitching[0].id), injuries: play.injuries }));
       }
     }
-    nextPlayoffRound(post, day);
+    nextPlayoffRound(post, day, league.records);
     if (play || rivalGame) {
       const upcoming = play && post.series.find(series => series.winner == null && series.clubs.includes(0));
       if (upcoming) {

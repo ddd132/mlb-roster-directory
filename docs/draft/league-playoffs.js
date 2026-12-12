@@ -3,13 +3,45 @@ const WINS = [2, 3, 4, 4];
 const VISITS = [[0, 0, 0], [0, 0, 1, 1, 0], [0, 0, 1, 1, 1, 0, 0], [0, 0, 1, 1, 1, 0, 0]];
 const OFFSETS = [[0, 1, 2], [0, 1, 3, 4, 6], [0, 1, 3, 4, 5, 7, 8], [0, 1, 3, 4, 5, 7, 8]];
 
-export function playoffSeeds(ranked, teams, options) {
+export function recordMeeting(meetings, opponent, won) {
+  const line = meetings[opponent] ??= { w: 0, l: 0 };
+  line[won ? "w" : "l"]++;
+}
+
+// Compare tied clubs as a group to avoid a circular A > B > C > A comparator.
+export function rankClubs(rows, meetings) {
+  const groups = new Map();
+  for (const row of rows) {
+    const pct = row.w / Math.max(1, row.w + row.l);
+    if (!groups.has(pct)) groups.set(pct, []);
+    groups.get(pct).push(row);
+  }
+  return [...groups.keys()].sort((a, b) => b - a).flatMap(pct => {
+    const tied = groups.get(pct);
+    if (tied.length === 1) return tied;
+    const rates = new Map();
+    for (const row of tied) {
+      let wins = 0, games = 0;
+      for (const other of tied) {
+        const line = meetings?.[row.id]?.[other.id];
+        if (line) { wins += line.w; games += line.w + line.l; }
+      }
+      rates.set(row.id, games ? wins / games : 0.5);
+    }
+    return tied.sort((a, b) => rates.get(b.id) - rates.get(a.id)
+      || (b.r - b.ra) - (a.r - a.ra) || b.w - a.w || a.id - b.id);
+  });
+}
+
+export function playoffSeeds(ranked, teams, options, meetings) {
   if (options.schedule !== "division") return [ranked.slice(0, 12).map(row => row.id)];
   return ["AL", "NL"].map(league => {
     const eligible = ranked.filter(row => teams[row.id].league === league);
-    const champions = [...new Map(eligible.toReversed().map(row => [teams[row.id].division, row.id])).values()];
-    const division = eligible.filter(row => champions.includes(row.id)).map(row => row.id);
-    const wild = eligible.filter(row => !champions.includes(row.id)).slice(0, 3).map(row => row.id);
+    const order = rows => meetings ? rankClubs(rows, meetings) : rows;
+    const divisions = Map.groupBy(eligible, row => teams[row.id].division);
+    const champions = [...divisions.values()].map(rows => order(rows)[0]);
+    const division = order(champions).map(row => row.id);
+    const wild = order(eligible.filter(row => !champions.includes(row))).slice(0, 3).map(row => row.id);
     return division.concat(wild);
   });
 }
@@ -37,7 +69,7 @@ export function playoffMatch(series) {
     round: series.round };
 }
 
-export function nextPlayoffRound(state, day) {
+export function nextPlayoffRound(state, day, records) {
   if (state.series.some(series => series.winner == null)) return;
   const rounds = state.groups.map((_, group) => state.series.filter(series => series.group === group).map(series => series.winner));
   const current = state.round;
@@ -60,7 +92,13 @@ export function nextPlayoffRound(state, day) {
     pairs = [[rounds.flat()]];
   }
   const next = current + 1;
-  const seeds = current === 2 ? [state.groups.flat()] : state.groups;
+  let seeds = state.groups;
+  if (next === 3) {
+    const finalists = pairs[0][0];
+    const rows = finalists.map(id => ({ id, ...records[id].regular }));
+    const meetings = Object.fromEntries(finalists.map(id => [id, records[id].meetings]));
+    seeds = [rankClubs(rows, meetings).map(row => row.id)];
+  }
   state.series = seriesRows(seeds, pairs, next, day + 3);
   state.round = next;
 }

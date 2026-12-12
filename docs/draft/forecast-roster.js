@@ -1,3 +1,4 @@
+import { catcherLimits, catcherRest } from "./lineup.js";
 import { POSITIONS, clamp } from "./model.js";
 import { BASELINE, POSTSEASON_INJURY_FACTOR, replacement } from "./forecast-talent.js";
 
@@ -139,8 +140,7 @@ export function trialRoster(blueprint, random, regularEnd, playoffDates = []) {
     const isHigh = blueprint.highLeverage.has(model.id);
     const reliefLimit = !isHigh ? 270 : (field === 1 ? 72 : field === 2 ? 70 : 65) * 3;
     const seasonLimit = model.pitch.starter ? model.pitch.seasonLimit : Math.min(cap ?? 270, reliefLimit);
-    const catcherLimit = (field === 1 ? 1000 : field === 2 ? 975 : 950) * 3;
-    const catcherGames = field === 1 ? 115 : field === 2 ? 110 : 105;
+    const { games: catcherGames, outs: catcherLimit } = catcherLimits(model);
     const state = {
       ...model,
       bat: { ...model.bat, vs: model.bat.vs.map(x => clamp(x + batDelta, 0.21, 0.48)) },
@@ -203,31 +203,26 @@ export function activeRoster(team, day, postseason = false) {
 export function chooseStarter(team, active, day, number, postseason = false) {
   const slots = postseason ? 4 : rotationCount;
   const rotation = team.rotation.slice(0, slots);
-  const offset = (number - 1) % slots;
+  const offset = postseason ? 0 : (number - 1) % slots;
   const preferred = rotation[offset];
   const available = new Set(active.arms.map(card => card.id));
-  const allowed = card => available.has(card.id) && day - card.lastStart >= 4
-    && day - card.recentPitch >= (postseason ? 2 : 2)
+  const allowed = card => available.has(card.id) && day - card.lastStart >= (postseason ? 5 : 4)
+    && day - card.recentPitch >= 2
     && (postseason || card.seasonLimit - card.pitched >= 9);
   const starters = distinct(rotation.slice(offset).concat(rotation.slice(0, offset), team.starting));
   const card = starters.find(allowed)
-    ?? active.arms.find(card => card.pitch.starter && day - card.lastStart >= 3 && day - card.recentPitch >= 1
+    ?? active.arms.find(card => card.pitch.starter && day - card.lastStart >= (postseason ? 5 : 3) && day - card.recentPitch >= 1
       && (postseason || card.seasonLimit - card.pitched >= 6))
     ?? replacement(-1, "pitching", "SP");
   return { card, preferred, changed: card.id !== preferred?.id };
 }
 
 export function planHitting(team, active, hand, pa, fieldOuts, day, close, postseason = false) {
-  const valid = (card, position) => {
-    if (!active.active.has(card.id)) return false;
-    if (position === "C" && (!postseason && (card.caughtGames >= card.catcherGames || card.catching + fieldOuts > card.catcherLimit))) return false;
-    return true;
-  };
-  const rawLine = chooseFielders(team.lists[hand], hand, team.blueprint.config.lineup, (card, position) => {
-    if (!valid(card, position)) return false;
-    const catchRest = position === "C" && day - card.lastBat === 1 && card.startsInRow >= 5;
-    return !catchRest || postseason || !team.lists[hand].C.some(other => other !== card && positionReady(other, "C") && valid(other, "C"));
-  });
+  const rested = card => !catcherRest(card, { catchDays: card.catchDays, caught: card.caughtGames,
+    catcherOuts: card.catching }, day, postseason);
+  const haveBackup = team.lists[hand].C.some(card => active.active.has(card.id) && positionReady(card, "C") && rested(card));
+  const rawLine = chooseFielders(team.lists[hand], hand, team.blueprint.config.lineup, (card, position) =>
+    active.active.has(card.id) && (position !== "C" || !haveBackup || rested(card)));
   const occupied = new Set(rawLine.map(slot => slot.card.id));
   const other = team.bench.filter(card => active.active.has(card.id) && !occupied.has(card.id));
   let wraa = 0, bs = 0, defense = 0, defenseLoss = 0, pinch = 0, replacementPA = 0;
@@ -251,6 +246,7 @@ export function planHitting(team, active, hand, pa, fieldOuts, day, close, posts
       card.startsInRow = day - card.lastBat === 1 ? card.startsInRow + 1 : 1;
       card.lastBat = day;
       if (position === "C") {
+        card.catchDays = (card.catchDays ?? []).filter(date => day - date < 14).concat(day);
         card.caughtGames++;
         card.catching += fieldOuts;
       }

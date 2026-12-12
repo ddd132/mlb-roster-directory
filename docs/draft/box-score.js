@@ -58,10 +58,10 @@ function fieldLine(stat, position) {
 function decisions(game, box) {
   const winner = game.score[0] > game.score[1] ? 0 : 1;
   const loser = 1 - winner;
-  const lead = game.events.find(event => event.scored?.length && event.side === winner
-    && event.before.score[winner] <= game.score[loser] && event.after.score[winner] > game.score[loser]);
-  const loss = lead?.scored[game.score[loser] - lead.before.score[winner]]?.pitcher;
-  if (loss) box[loss].pitch.L++;
+  const lead = game.events.findLast(event => event.side === winner && event.scored?.length
+    && event.before.score[winner] <= event.before.score[loser] && event.after.score[winner] > event.after.score[loser]);
+  const loss = lead?.scored[lead.before.score[loser] - lead.before.score[winner]]?.pitcher;
+  if (loss != null) box[loss].pitch.L++;
   const list = game.teams[winner].pitching;
   const active = list.filter(row => row.entry == null || row.entry.event < lead?.id).at(-1);
   let win = active?.id ?? list[0].id;
@@ -181,7 +181,8 @@ export function boxScore(game) {
     const { outcome } = event;
     batter.PA++;
     batter.RBI += event.rbi ?? 0;
-    pitcher.BF++;
+    const charged = outcome === "BB" && event.walkPitcher != null ? box[event.walkPitcher].pitch : pitcher;
+    charged.BF++;
     if (!["BB", "IBB", "HBP", "SF", "SH"].includes(outcome)) batter.AB++;
     if (["1B", "2B", "3B", "HR"].includes(outcome)) {
       batter.H++;
@@ -193,7 +194,7 @@ export function boxScore(game) {
     if (event.contact?.popup && outcome === "FO") pitcher.IFFB++;
     if (["BB", "IBB"].includes(outcome)) {
       batter.BB++;
-      pitcher.BB++;
+      charged.BB++;
     }
     if (["SO", "D3K"].includes(outcome)) {
       batter.SO++;

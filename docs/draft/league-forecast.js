@@ -1,7 +1,7 @@
 import { FORECAST_TRIALS, drawScore, log5, pythagenpat, quantile } from "./forecast.js";
 import { BASELINE, leagueInjuryRisk } from "./forecast-talent.js";
 import { clamp, seeded } from "./model.js";
-import { playoffSeeds } from "./league-playoffs.js";
+import { playoffSeeds, rankClubs, recordMeeting } from "./league-playoffs.js";
 import { canField, fieldingValue } from "./fielding.js";
 import { canStart, reliefOutLimit, starterWorkload } from "./pitching-roles.js";
 
@@ -132,6 +132,8 @@ export function runLeagueForecast(save, plan, { count = FORECAST_TRIALS, progres
   for (let trial = 0; trial < count; trial++) {
     const random = seeded(save.seed + "|" + solid.length + "-team-forecast|" + trial);
     const state = inputs.map(input => drawStrength(input, random, end));
+    const meetings = Object.fromEntries(solid.map(team => [team.id, {}]));
+    const games = new Uint16Array(solid.length);
     const wins = new Uint16Array(solid.length), runs = new Uint16Array(solid.length), allowed = new Uint16Array(solid.length);
     for (const [day, host, visitor, park] of schedule) {
       const a = state[host], b = state[visitor];
@@ -145,15 +147,19 @@ export function runLeagueForecast(save, plan, { count = FORECAST_TRIALS, progres
         rs = drawScore(random, mean);
         ra = drawScore(random, opponent);
       } while (rs === ra || (rs > ra) !== homeWins);
+      games[host]++;
+      games[visitor]++;
+      recordMeeting(meetings[solid[host].id], solid[visitor].id, homeWins);
+      recordMeeting(meetings[solid[visitor].id], solid[host].id, !homeWins);
       wins[homeWins ? host : visitor]++;
       runs[host] += rs;
       runs[visitor] += ra;
       allowed[host] += ra;
       allowed[visitor] += rs;
     }
-    const ranked = solid.map((team, i) => ({ id: team.id, w: wins[i], rd: runs[i] - allowed[i] }))
-      .sort((a, b) => b.w - a.w || b.rd - a.rd || a.id - b.id);
-    for (const group of playoffSeeds(ranked, teams, save.expansion)) {
+    const ranked = rankClubs(solid.map((team, i) => ({ id: team.id, w: wins[i], l: games[i] - wins[i],
+      r: runs[i], ra: allowed[i] })), meetings);
+    for (const group of playoffSeeds(ranked, teams, save.expansion, meetings)) {
       group.forEach((id, seed) => {
         result[index.get(id)].postseason++;
         if (seed < (group.length === 12 ? 4 : 2)) result[index.get(id)].bye++;

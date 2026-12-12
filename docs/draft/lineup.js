@@ -37,14 +37,24 @@ export function restingReliever(row, day) {
 }
 
 export function catcherLimits(player) {
-  const tier = player.draftRating?.risk ?? 2;
-  return { games: [0, 115, 110, 105][tier], outs: [0, 3000, 2925, 2850][tier], inRow: tier === 1 ? 4 : 3 };
+  const tier = player.draftRating?.risk ?? player.durability?.tier ?? 2;
+  const games = [0, 125, 115, 105][tier];
+  return { games, outs: games * 27, inRow: tier === 1 ? 4 : 3 };
+}
+
+export function catcherRest(player, row, day, postseason) {
+  const limits = catcherLimits(player);
+  const days = (row?.catchDays ?? []).filter(date => day - date <= 14);
+  const heavy = !postseason && ((row?.caught ?? 0) >= limits.games || (row?.catcherOuts ?? 0) >= limits.outs);
+  const consecutive = limits.inRow - Number(heavy);
+  return days.length >= 11 || days.filter(date => day - date <= 7).length >= 6
+    || (days.length >= consecutive && days.at(-consecutive) === day - consecutive);
 }
 
 export function leagueStarter(ids, config, pool, usage, scheduled, side) {
   const club = scheduled.clubs[side];
   const rotation = config.rotation.slice(0, scheduled.postseason ? 4 : 5);
-  const offset = club.games % rotation.length;
+  const offset = scheduled.postseason ? 0 : club.games % rotation.length;
   const rotated = rotation.slice(offset).concat(rotation.slice(0, offset));
   const arms = orderPitchers(starterDepth(ids.filter(id => !config.openingRoster?.hitters.includes(id)).map(id => pool.players[id])),
     pitchingPreference(config, club));
@@ -250,11 +260,9 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
   const hitters = healthy.filter(p => p.roles.includes("hitting")
     && (!activePitch.has(p.id) || p.position === "TWP" || p.id === starter && p.roles.length === 2));
   const canBatAt = (player, position) => canField(player, position) && (position === "DH" || !activePitch.has(player.id));
-  const canCatch = player => {
-    const row = usage[player.id], limits = catcherLimits(player);
-    return (row?.caught ?? 0) < limits.games && (row?.catcherOuts ?? 0) < limits.outs - 27
-      && (row?.lastCaught !== club.games - 1 || (row?.caughtInRow ?? 0) < limits.inRow);
-  };
+  const restedCatcher = player => !catcherRest(player, usage[player.id], scheduled.day, scheduled.postseason);
+  const haveBackup = hitters.some(player => canBatAt(player, "C") && restedCatcher(player));
+  const canCatch = player => !haveBackup || restedCatcher(player);
   const eligible = (player, position) => canBatAt(player, position) && (position !== "C" || canCatch(player));
   const manual = config.manualHands?.includes(hand);
   const preferred = manual ? battingPlan : club.platoon?.[hand] ?? battingPlan;
@@ -274,7 +282,17 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
     value: injuredStarter ? fieldingValue : automaticLineupValue(hitters, usage, scheduled.day, hand),
   };
   let lineup;
-  if (manual && !injuredStarter) {
+  if (manual && injuredStarter) {
+    // Lock both the player and the slot, including DH. Solve only the empty positions.
+    const locked = new Set(battingPlan.filter(slot => hitters.some(player =>
+      player.id === slot.id && eligible(player, slot.position))).map(slot => slot.id));
+    const gaps = battingPlan.filter(slot => !locked.has(slot.id));
+    const choices = hitters.filter(player => !locked.has(player.id));
+    const replacements = gaps.length ? lineupWithCallups(choices, gaps, pool, scheduled, side,
+      (player, position) => !locked.has(player.id) && eligible(player, position), reasons, scoring) : [];
+    lineup = battingPlan.map(slot => locked.has(slot.id) ? { ...slot }
+      : replacements.find(row => row.position === slot.position));
+  } else if (manual) {
     const order = candidates => manualLeagueLineup(candidates, battingPlan, eligible, club.opening, hand);
     const chosen = order(available);
     lineup = completeLineup(available !== hitters && chosen.some(row => row.id == null) ? order(hitters) : chosen,
@@ -287,8 +305,8 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
     assigned.add(id);
     const planned = battingPlan.find(slot => slot.position === position)?.id;
     if (planned != null && planned !== id) reasons[planned] = position === "C" && well(usage, scheduled.day, planned)
-      && !canCatch(pool.players[planned]) ? "捕手連蹲或整季局數限制"
-      : position === "DH" ? dhReason : injuredStarter ? defenseInjuryReason : "左右投對位、守位搭配或近期出賽負荷";
+      && !canCatch(pool.players[planned]) ? "捕手近期蹲捕負荷"
+      : position === "DH" ? dhReason : manual ? "手動打線傷病補位" : injuredStarter ? defenseInjuryReason : "左右投對位、守位搭配或近期出賽負荷";
   }
   const active = new Set([...activePitch, ...assigned]);
   const reserves = byAbility(hitters.filter(player => !active.has(player.id)), hitting);
@@ -302,8 +320,7 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
   fillRoster(pool, scheduled, side, active, activePitch, 26, pitchingLimit, usage, reasons);
   const powerOrder = byAbility(lineup.map(row => pool.players[row.id]), hitting);
   const same = lineup.every(row => battingPlan.find(slot => slot.position === row.position)?.id === row.id);
-  const order = manual && injuredStarter ? keepBattingOrder(lineup, battingPlan)
-    : same || manual ? battingPlan.map(row => lineup.find(slot => slot.position === row.position))
+  const order = same || manual ? battingPlan.map(row => lineup.find(slot => slot.position === row.position))
       : [1, 0, 3, 2, 4, 5, 6, 7, 8].map(i => lineup.find(row => row.id === powerOrder[i].id));
   const used = new Set([starter, ...assigned]);
   const appearances = [...new Set([...ids, ...active])].map(id => ({ id,
@@ -397,9 +414,13 @@ export function availableBench(team, pool) {
     .map(id => pool.players[id]);
 }
 
+export function canRemovePitcher(arm, inning) {
+  return arm.bf >= 3 || inning > (arm.entry?.inning ?? 1);
+}
+
 export function chooseReliever(team, pool, usage, scheduled, situation, forced) {
   const last = team.pitching.at(-1);
-  if (!forced && last.bf < 3 && situation.outs > 0) return null;
+  if (!situation.injury && !canRemovePitcher(last, situation.inning)) return null;
   const rested = player => recentLoad(usage[player.id], scheduled.day);
   const bench = availableBench(team, pool);
   const room = player => pitchingRoom(player, usage[player.id], {

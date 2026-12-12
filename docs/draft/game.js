@@ -1,6 +1,6 @@
 import { baserunningProfile, clamp, countAfterCall, matchup, samplePitch, seeded, stealChances } from "./model.js";
 import { battingValue } from "./draft.js";
-import { chooseReliever, defenseSlots, eligibleSlot, fieldTeam, leagueStarter, pitcherFatigue, recentLoad,
+import { canRemovePitcher, chooseReliever, defenseSlots, eligibleSlot, fieldTeam, leagueStarter, pitcherFatigue, recentLoad,
   injuryReplacement, restingReliever } from "./lineup.js";
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { boxScore } from "./box-score.js";
@@ -107,12 +107,18 @@ function entryLeverage(state) {
     * (1 + 0.25 * runners) / Math.sqrt(remaining + 1), 0.05, 4.5);
 }
 
+function inheritedWalk(balls, strikes) {
+  return balls === 3 || (balls === 2 && strikes < 2);
+}
+
 function switchPitcher(context, team, player, reason) {
   const previous = team.pitcher;
+  const { inning, balls, strikes } = context.state;
+  const walkPitcher = inheritedWalk(balls, strikes) ? team.pitching.at(-1).entry?.walkPitcher ?? previous : null;
   team.pitcher = player.id;
   team.used.add(player.id);
   team.pitching.push({ id: player.id, pitches: 0, outs: 0, bf: 0, entry: {
-    event: context.events.length + 1, score: [...context.state.score], onBase: onBase(context.state.bases),
+    inning, walkPitcher, event: context.events.length + 1, score: [...context.state.score], onBase: onBase(context.state.bases),
     leverage: entryLeverage(context.state),
   } });
   append(context, { type: "change", outcome: "PITCH", before: view(context.state), team: team.side,
@@ -122,13 +128,14 @@ function switchPitcher(context, team, player, reason) {
 function considerPitcher(context, team, opening = false, forced = "") {
   const { state, usage, schedule, pool } = context;
   const current = team.pitching.at(-1);
+  if (!canRemovePitcher(current, state.inning)) return;
   const isStarter = current.id === team.starter;
   const workload = recentLoad(usage[team.side][current.id], schedule.day);
   const lead = state.score[team.side] - state.score[other(team.side)];
   const pitcher = pool.players[current.id];
   const workloadPlan = isStarter ? starterWorkload(pitcher) : null;
   const thirdTrip = isStarter && current.bf >= 18;
-  const limit = isStarter ? workloadPlan.pitches + (Math.abs(lead) > 2 ? 3 : 0) : schedule.clubs ? 29 : 34;
+  const limit = isStarter ? Math.min(workloadPlan.maxPitches, workloadPlan.pitches + (Math.abs(lead) > 2 ? 3 : 0)) : schedule.clubs ? 29 : 34;
   const room = pitchingRoom(pitcher, usage[team.side][current.id], {
     starter: isStarter, high: team.high?.has(current.id), postseason: schedule.postseason,
   });
@@ -229,7 +236,7 @@ function checkInjury(context, batting, pitching) {
   if (current.pitches > 12 && !pool.players[current.id].replacement && !pitching.injured.has(current.id)
       && random() < (current.pitches > 85 ? 0.0018 : 0.00026)) {
     const choice = chooseReliever(pitching, pool, context.usage[pitching.side], context.schedule,
-      { inning: state.inning, lead: state.score[pitching.side] - state.score[batting.side], outs: state.outs }, true);
+      { injury: true, inning: state.inning, lead: state.score[pitching.side] - state.score[batting.side], outs: state.outs }, true);
     const slot = pitching.lineup.find(slot => slot.id === current.id);
     const replacement = slot && choice ? injuryReplacement(pitching, pool, slot, context.usage[pitching.side], context.schedule,
       { enteringPitcher: choice.id, opposingHand: pool.players[batting.pitcher].throws }) : null;
@@ -458,7 +465,7 @@ function pitchCall(context, batting, pitching, match, pitcher) {
   let pitch;
   if (clock) {
     const result = random() < 0.74 ? 0 : 1;
-    pitch = { result, automatic: true, special: "投球計時違規", ...countAfterCall(pre.balls, pre.strikes, result) };
+    pitch = { result, automatic: true, special: "投球計時違規" };
   } else {
     pitch = samplePitch(pre.balls, pre.strikes, match.target, pitcher.pitchMix, random);
     pitching.pitching.at(-1).pitches++;
@@ -466,7 +473,7 @@ function pitchCall(context, batting, pitching, match, pitcher) {
     const framing = fieldingSkill(catcher, "C").framing ?? 0;
     if ((framing > 0 && pitch.result === 0 || framing < 0 && pitch.result === 1) && random() < Math.abs(framing) * 4.2) {
       const result = 1 - pitch.result;
-      pitch = { ...pitch, ...countAfterCall(pre.balls, pre.strikes, result), result,
+      pitch = { ...pitch, result,
         framing: { id: catcher.id, runs: Math.sign(framing) * (0.11 + pre.balls * 0.027 + pre.strikes * 0.019) } };
     }
     if (context.year >= 2026 && (pitch.result === 0 || pitch.result === 1) && random() < 0.045) {
@@ -478,12 +485,14 @@ function pitchCall(context, batting, pitching, match, pitcher) {
       const result = challenge ? pitch.result : called;
       const framing = result === pitch.result ? pitch.framing : undefined;
       const review = challenge ? { type: "ABS 挑戰", called, result, overturned: wrong, team: challenger.side, remaining: challenger.abs } : null;
-      const step = countAfterCall(pre.balls, pre.strikes, result);
-      pitch = { ...pitch, result, sampled: pitch.result, end: step.end, balls: step.balls, strikes: step.strikes, review, framing };
+      pitch = { ...pitch, result, sampled: pitch.result, review, framing };
     }
   }
-  pitch.afterBalls = pitch.balls ?? (pitch.end === 1 ? 4 : pre.balls);
-  pitch.afterStrikes = pitch.strikes ?? (pitch.end === 0 ? 3 : pre.strikes);
+  // Discard the sampled transition, including a possible strikeout or walk.
+  const step = countAfterCall(pre.balls, pre.strikes, pitch.result);
+  pitch.end = step.end;
+  pitch.afterBalls = step.balls ?? (step.end === 1 ? 4 : pre.balls);
+  pitch.afterStrikes = step.strikes ?? (step.end === 0 ? 3 : pre.strikes);
   pitch.balls = pre.balls;
   pitch.strikes = pre.strikes;
   return pitch;
@@ -523,17 +532,6 @@ function plateAppearance(context, batting, pitching) {
       event.pitches.push(pitch);
       state.balls = pitch.afterBalls;
       state.strikes = pitch.afterStrikes;
-      if (pitcher.id === pitching.starter && pitch.end == null
-          && current.pitches >= starterWorkload(pitcher).maxPitches) {
-        const lead = state.score[pitching.side] - state.score[batting.side];
-        const replacement = chooseReliever(pitching, pool, usage[pitching.side], schedule,
-          { inning: state.inning, lead, outs: state.outs }, true);
-        if (replacement) {
-          append(context, { ...event, type: "pitches", outcome: "PARTIAL" });
-          switchPitcher(context, pitching, replacement, "先發達單場用球上限，後援接續原球數");
-          return plateAppearance(context, batting, pitching);
-        }
-      }
     } while (pitch.end == null);
     if (pitch.end === 0) {
       if ((!state.bases[0] || state.outs === 2) && !pitch.automatic && pitch.result === 2
@@ -545,6 +543,9 @@ function plateAppearance(context, batting, pitching) {
         event.outcome = "SO";
       }
     } else if (pitch.end === 1 || pitch.end === 2) {
+      if (pitch.end === 1 && !first && current.entry?.walkPitcher != null) {
+        event.walkPitcher = newRunner.pitcher = current.entry.walkPitcher;
+      }
       firstBase(state, newRunner, event.scored);
       event.outcome = pitch.end === 1 ? "BB" : "HBP";
     } else contact(context, event, batter, pitcher, pitch.type);
@@ -567,7 +568,9 @@ function adjustLeagueMatchup(match, context, batter, pitcher, batting, pitching,
   const thirdTrip = starter && current.bf >= 18;
   const forcedRest = !starter && restingReliever(usage[pitching.side][pitcher.id], schedule.day);
   const club = schedule.clubs[pitching.side];
-  const overuse = !starter && club.bullpenOuts > 1800 && club.startingOuts / Math.max(1, club.games) < 15.6;
+  const overuse = !starter && (schedule.postseason
+    ? recentLoad(usage[pitching.side][pitcher.id], schedule.day) >= 20
+    : club.bullpenOuts > 1800 && club.startingOuts / Math.max(1, club.games) < 15.6);
   const conversion = !starter && canStart(pitcher) ? arm?.conversion ?? 0 : 0;
   const pitcherFip = (arm?.projection ?? 4.90) - conversion
     + (forcedRest ? 0.50 : 0) + (overuse ? 0.33 : 0);
@@ -726,6 +729,7 @@ function finishLeagueTeam(context, team, sideUsage) {
   for (const [id, outs] of Object.entries(team.caughtOuts)) {
     if (!outs) continue;
     const row = sideUsage[id] ??= {};
+    row.catchDays = (row.catchDays ?? []).filter(day => schedule.day - day < 14).concat(schedule.day);
     row.caught = (row.caught ?? 0) + 1;
     row.catcherOuts = (row.catcherOuts ?? 0) + outs;
     row.caughtInRow = row.lastCaught === gameIndex - 1 ? row.caughtInRow + 1 : 1;
