@@ -44,7 +44,7 @@ export const canStart = player => player?.roles.includes("pitching") && pitcherU
 
 export function reliefOutLimit(player, highLeverage = false) {
   const role = pitcherUsage(player);
-  const limit = highLeverage ? [0, 216, 210, 195][player.draftRating?.risk ?? 2]
+  const limit = highLeverage ? [0, 237, 231, 225][player.draftRating?.risk ?? 2]
     : role.longRelief ? 300 : 255;
   return limit;
 }
@@ -78,8 +78,8 @@ export function starterWorkload(player) {
   const result = {
     outs: Math.min(season, pitch?.inningsCap ?? Infinity), workhorse,
     target: Math.round(clamp(perStart ? 0.68 * perStart + 0.32 * 15.6 : 14.8, 12.5, workhorse ? 19.1 : 17.1)),
-    pitches: pitch?.inningsCap != null ? 81 : workhorse ? 99 : role === "swing" ? 86 : 92,
-    maxPitches: pitch?.inningsCap != null ? 85 : workhorse ? 104 : role === "swing" ? 91 : 97,
+    pitches: pitch?.inningsCap != null ? 77 : workhorse ? 85 : role === "swing" ? 77 : 80,
+    maxPitches: pitch?.inningsCap != null ? 85 : workhorse ? 108 : role === "swing" ? 92 : 99,
   };
   workloads.set(player, result);
   return result;

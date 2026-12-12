@@ -405,7 +405,8 @@ export function matchup(batter, pitcher, league, fatigue, emergency = false) {
 }
 
 export const PITCH_RESULTS = ["壞球", "看好球", "揮空", "界外", "公平擊球", "觸身球"];
-const pitchBase = [0.35, 0.174, 0.109, 0.177, 0.187, 0.003];
+// The absorption table and pitchTransitions must use the same foul/repeat prior.
+const pitchBase = [0.370, 0.143, 0.093, 0.286, 0.105, 0.003];
 
 function nextCount(balls, strikes, index) {
   if (index === 0) return balls === 3 ? { end: 1 } : { balls: balls + 1, strikes };

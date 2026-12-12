@@ -24,8 +24,17 @@ export function leagueInjuryRisk(tier, pitcher, draw = 0.5) {
   const [low, high, long] = injuryAbsence[tier - 1] ?? injuryAbsence[1];
   const unavailable = low + (high - low) * draw;
   const short = pitcher ? 15 : 10;
+  // Keep the baseline incident rate per active day. Longer recovery already
+  // removes exposure days, so do not reduce the hazard a second time.
   const averageDays = (1 - long) * (short + 2) + long * 62;
-  return { short, long, hazard: unavailable / ((1 - unavailable) * averageDays) };
+  return { short, long, unavailable, hazard: unavailable / ((1 - unavailable) * averageDays) };
+}
+
+export function injuryRecovery({ short, long }, random) {
+  const draw = random();
+  const [min, max] = draw < long ? [60, 90] : draw < long + 0.38 ? [20, 59] : [short, 19];
+  const days = min + Math.floor(random() * (max - min + 1));
+  return { days, il: days >= 60 ? 60 : short };
 }
 
 export function gameInjuryChance(hazard, days, played, postseason) {

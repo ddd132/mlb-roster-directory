@@ -2,7 +2,7 @@ import { callupInfo } from "./callups.js";
 import { POSITIONS, clamp } from "./model.js";
 import { battingValue, eligibleLineup, pitchingValue, positionValue, starterDepth } from "./draft.js";
 import { canField, fieldingValue, positionFit } from "./fielding.js";
-import { canStart, pitchingRoom } from "./pitching-roles.js";
+import { canStart, pitcherUsage, pitchingRoom } from "./pitching-roles.js";
 import { RATING_POINTS } from "./rating.js";
 
 export function recentLoad(usage, day) {
@@ -428,20 +428,34 @@ export function chooseReliever(team, pool, usage, scheduled, situation, forced) 
   }) >= Math.min(2, 3 - situation.outs);
   const natural = bench.filter(player => player.roles.includes("pitching")
     && (!team.manualPitching || team.activePitch.has(player.id)) && room(player));
-  const protect = scheduled.clubs ? situation.inning >= 7 && situation.lead >= 0 && situation.lead <= 3
-    : situation.inning >= 8 && situation.lead > 0 && situation.lead <= 3;
-  const long = situation.inning < 6;
-  const priority = player => pitchingValue(player) - rested(player) * (team.strategy === "rest" ? 1.5 : protect ? 0.8 : 1)
-    + (protect && player.id === team.closer ? 24 : 0)
-    + (scheduled.clubs && team.high.has(player.id) ? (protect ? team.strategy === "leverage" ? 25 : 14 : Math.abs(situation.lead) > 4 ? -18 : 0) : 0)
-    + (long && (player.pitching.stat?.outs ?? 0) > 180 ? 11 : 0)
-    - (team.rotation.includes(player.id) ? 19 : 0);
-  const bullpen = team.manualPitching ? natural.filter(player => !team.rotation.includes(player.id)) : natural;
+  const { inning, lead, runners = 0 } = situation;
+  const save = inning >= 9 && lead > 0 && (lead <= 3 || lead <= runners + 2);
+  const finish = save || inning === 8 && situation.crisis;
+  const setup = inning >= 7 && lead >= 0 && lead <= 3;
+  const rotation = new Set(team.rotation.slice(0, 5));
+  const eligible = player => !rotation.has(player.id)
+    && (usage[player.id]?.lastStart == null || scheduled.day - usage[player.id].lastStart >= 5);
+  const bullpen = natural.filter(eligible);
+  // If the designated closer is unavailable, give the next high-leverage arm the save.
+  const closer = bullpen.find(p => p.id === team.closer && !restingReliever(usage[p.id], scheduled.day)) ??
+    bullpen.find(p => team.high?.has(p.id) && !restingReliever(usage[p.id], scheduled.day));
+  const priority = player => {
+    const high = team.high?.has(player.id);
+    const recent = rested(player);
+    const usageCost = recent * (team.strategy === "rest" ? 1.5 : setup ? 0.8 : 1);
+    const role = player.id === closer?.id ? (finish ? 1000 : -1000)
+      : high ? (setup ? (team.strategy === "leverage" ? 32 : 24) : -14)
+      : inning < 6 && pitcherUsage(player).longRelief ? 18 : 0;
+    // Spread routine work across the pen before anyone reaches the annual cap.
+    const games = scheduled.clubs?.[team.side]?.games ?? 0;
+    const pace = Math.max(0, (usage[player.id]?.reliefOuts ?? 0) - 1.30 * games);
+    return pitchingValue(player) + role - usageCost - pace * 0.65;
+  };
   const candidates = byAbility(bullpen, priority);
   const restedArm = player => !restingReliever(usage[player.id], scheduled.day);
   const fresh = scheduled.clubs ? candidates.find(restedArm) : candidates[0];
   if (fresh || !forced) return fresh ?? null;
-  const unused = player => !team.active.has(player.id) && !team.used.has(player.id) && !team.injured.has(player.id)
+  const unused = player => eligible(player) && !team.active.has(player.id) && !team.used.has(player.id) && !team.injured.has(player.id)
     && well(usage, scheduled.day, player.id);
   const open = availableBench(team, pool).find(player => team.activePitch.has(player.id))?.id
     ?? (team.activePitch.size < team.pitchingLimit ? bench[0]?.id : undefined);
@@ -456,7 +470,9 @@ export function chooseReliever(team, pool, usage, scheduled, situation, forced) 
       return replacement;
     }
   }
-  return candidates[0] ?? (team.manualPitching ? byAbility(natural, priority)[0] ?? null : null);
+  if (candidates.length) return candidates[0];
+  return inning > 9 ? natural.find(player => restedArm(player)
+    && scheduled.day - (usage[player.id]?.lastStart ?? -10) >= 3) ?? null : null;
 }
 
 function activateReplacement(team, player, open, reason) {

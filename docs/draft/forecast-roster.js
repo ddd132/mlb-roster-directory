@@ -1,13 +1,12 @@
 import { catcherLimits, catcherRest } from "./lineup.js";
 import { POSITIONS, clamp } from "./model.js";
-import { BASELINE, POSTSEASON_INJURY_FACTOR, replacement } from "./forecast-talent.js";
+import { BASELINE, gameInjuryChance, injuryRecovery, leagueInjuryRisk, replacement } from "./forecast-talent.js";
 
 const FIELD_ORDER = ["C", "SS", "CF", "2B", "3B", "RF", "LF", "1B", "DH"];
 const BAT_ORDER = [1, 0, 3, 2, 4, 5, 6, 7, 8];
 const PLAYER_TEAM = 13;
 const PITCH_TEAM = 13;
 const rotationCount = 5;
-const longTerm = [[0.05, 0.10, 0.05], [0.12, 0.20, 0.16], [0.25, 0.40, 0.48]];
 const pickRank = (ranked, limit) => ranked.slice(0, limit);
 const distinct = (values) => [...new Set(values)];
 const positionReady = (card, position) => card.defense[position]?.penalty <= 3;
@@ -104,20 +103,16 @@ function normal(random) {
 }
 
 function injuryCalendar(card, random, regularEnd, pitcher, playoffDates) {
-  const [min, max, long] = longTerm[card.durability.tier - 1];
-  const share = min + (max - min) * random();
-  const short = pitcher ? 15 : 10;
-  const average = (1 - long) * (short + 3) + long * 66;
-  const hazard = share / (1 - share) / average;
+  const risk = leagueInjuryRisk(card.durability.tier, pitcher, random());
+  const share = risk.unavailable;
   const end = playoffDates.at(-1) ?? regularEnd;
   const calendar = new Uint8Array(end + 1);
   const stints = [];
   for (let day = 0; day <= end; day++) {
     if (day > regularEnd && !playoffDates.includes(day)) continue;
-    const chance = day > regularEnd ? hazard * POSTSEASON_INJURY_FACTOR : hazard;
+    const chance = gameInjuryChance(risk.hazard, 1, true, day > regularEnd);
     if (random() >= chance && (day !== 0 || random() >= share)) continue;
-    const minimum = random() < long ? 60 : short;
-    const length = minimum + Math.floor(random() * (minimum === 60 ? 13 : 7));
+    const { days: length, il: minimum } = injuryRecovery(risk, random);
     const until = day + length;
     calendar.fill(1, day, Math.min(calendar.length, until));
     stints.push({ id: card.id, from: day, to: until, il: minimum });

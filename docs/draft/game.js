@@ -5,8 +5,8 @@ import { canRemovePitcher, chooseReliever, defenseSlots, eligibleSlot, fieldTeam
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { boxScore } from "./box-score.js";
 import { fieldingPlay, fieldingSkill, fieldingValue, fieldingZone, isOutfield, positionFit } from "./fielding.js";
-import { gameInjuryChance, leagueInjuryRisk } from "./forecast-talent.js";
-import { canStart, pitchingRoom, starterWorkload } from "./pitching-roles.js";
+import { gameInjuryChance, injuryRecovery, leagueInjuryRisk } from "./forecast-talent.js";
+import { canStart, pitchingRoom, pitcherUsage, starterWorkload } from "./pitching-roles.js";
 
 export const OUTCOMES = {
   "1B": "一壘安打", "2B": "二壘安打", "3B": "三壘安打", HR: "全壘打",
@@ -134,27 +134,44 @@ function considerPitcher(context, team, opening = false, forced = "") {
   const lead = state.score[team.side] - state.score[other(team.side)];
   const pitcher = pool.players[current.id];
   const workloadPlan = isStarter ? starterWorkload(pitcher) : null;
-  const thirdTrip = isStarter && current.bf >= 18;
-  const limit = isStarter ? Math.min(workloadPlan.maxPitches, workloadPlan.pitches + (Math.abs(lead) > 2 ? 3 : 0)) : schedule.clubs ? 29 : 34;
+  const runners = onBase(state.bases);
+  const runs = state.score[other(team.side)];
+  const traffic = current.bf - current.outs;
+  const dominant = isStarter && current.outs >= 14 && runs <= 2 && traffic <= 5 && runners < 2;
+  const bulk = !isStarter && !team.high?.has(current.id) && current.id !== team.closer
+    && (current.entry.inning <= 5 || current.entry.inning <= 7 && Math.abs(lead) >= 4 && pitcherUsage(pitcher).longRelief);
+  // A clean outing earns extra runway. Use pitches, not a fixed inning boundary.
+  const limit = isStarter ? Math.min(workloadPlan.maxPitches, dominant ? workloadPlan.maxPitches :
+    workloadPlan.pitches + clamp((15 - current.outs) * 2, 0, 7) + (workloadPlan.target - 16))
+    : bulk ? 42 : schedule.postseason ? 32 : 27;
   const room = pitchingRoom(pitcher, usage[team.side][current.id], {
     starter: isStarter, high: team.high?.has(current.id), postseason: schedule.postseason,
   });
   const seasonalLimitReached = current.outs + Math.min(2, 3 - state.outs) > room;
   if (seasonalLimitReached) forced ||= "已到單季投球局數上限";
   if (current.pitches >= limit) forced ||= isStarter ? "先發已到用球上限" : "後援已到單場用球警戒";
-  if (thirdTrip && current.outs >= workloadPlan.target
-      && (current.outs >= workloadPlan.target + 2 || opening && (Math.abs(lead) <= 3 || current.pitches >= 80)
-        || onBase(state.bases) >= 2 && Math.abs(lead) <= 3)) {
-    forced ||= "第三輪面對打線，依歷史先發負荷換投";
+  if (isStarter && (runs >= 5 || context.lines[other(team.side)][state.inning - 1] >= 4
+      || runs >= 4 && traffic >= 8)) forced ||= "先發大量失分或持續被上壘";
+  const crisis = state.inning === 8 && lead > 0 && lead <= 2 && runners >= 2 && entryLeverage(state) >= 1.6;
+  if (!isStarter) {
+    const extend = schedule.postseason && Math.abs(lead) <= 2 && current.pitches < 18;
+    const bridge = current.outs < 3 && current.pitches < 14
+      && (state.inning <= 6 || lead < 0 || lead > 3);
+    if (current.outs >= (bulk ? 8 : extend ? 5 : 4)
+        || opening && !bulk && !extend && !bridge && current.id !== team.closer
+        || opening && bulk && (current.outs >= 6 || state.inning >= 7 && Math.abs(lead) <= 3)) {
+      forced ||= "後援完成分工，交棒下一任投手";
+    }
   }
-  const preserve = opening && state.inning >= 9 && lead > 0 && lead <= 3
-    && current.id !== team.closer && team.active.has(team.closer) && !team.used.has(team.closer) && current.bf >= 3;
+  const preserve = (crisis || opening && state.inning >= 9 && lead > 0 && lead <= 3)
+    && !(dominant && runs === 0 && current.pitches < limit - 8)
+    && current.id !== team.closer && team.active.has(team.closer) && !team.used.has(team.closer);
   if (!forced && !preserve && current.pitches + workload * 0.30 < limit) return;
   const choice = chooseReliever(team, pool, usage[team.side], schedule,
-    { inning: state.inning, lead, outs: opening ? 0 : state.outs }, Boolean(forced));
+    { inning: state.inning, lead, outs: state.outs, runners, crisis }, Boolean(forced));
   if (!choice && seasonalLimitReached) throw new Error("投球局數上限已到，球隊可用投手與遞補皆已耗盡");
   if (!choice) return;
-  const reason = forced || (preserve ? "九局小幅領先，安排終結者" :
+  const reason = forced || (preserve ? "高張力領先，安排終結者" :
     isStarter ? "先發接近用球上限" : "後援用球與近期負荷偏高");
   const taxed = schedule.clubs && restingReliever(usage[team.side][choice.id], schedule.day);
   switchPitcher(context, team, choice, taxed ? reason + "，休兵後援緊急登板（FIP +0.50）" : reason);
@@ -565,7 +582,16 @@ function adjustLeagueMatchup(match, context, batter, pitcher, batting, pitching,
   const hitter = batter.draftRating?.hitter;
   const arm = pitcher.draftRating?.pitcher;
   const starter = pitcher.id === pitching.starter;
-  const thirdTrip = starter && current.bf >= 18;
+  let exposure = 0, previous = 0;
+  if (starter) {
+    const matchups = (context.matchups ??= new Map());
+    if (!matchups.has(pitcher.id)) matchups.set(pitcher.id, new Map());
+    const seen = matchups.get(pitcher.id);
+    previous = seen.get(batter.id) ?? 0;
+    seen.set(batter.id, previous + 1);
+    const load = clamp(current.pitches / 100, 0, 1.1);
+    exposure = 0.025 * load ** 2 + Math.min(previous, 3) * (0.009 + 0.018 * load);
+  }
   const forcedRest = !starter && restingReliever(usage[pitching.side][pitcher.id], schedule.day);
   const club = schedule.clubs[pitching.side];
   const overuse = !starter && (schedule.postseason
@@ -578,7 +604,7 @@ function adjustLeagueMatchup(match, context, batter, pitcher, batting, pitching,
   const overallRA = arm ? arm[match.stance === "L" ? "left" : "right"] : pitcherFip * 1.085;
   const avgRA = arm && pitcher.roles.includes("pitching") ? (pitcherFip * 1.085 + 0.5 * (overallRA - arm.projection * 1.085)) : 6.75;
   const edge = state.home === batting.side ? 0.035 : -0.035;
-  const skill = clamp(offense + avgRA / 4.40 - 1 + (thirdTrip ? 0.07 : 0) + edge, -0.65, 0.72);
+  const skill = clamp(offense + avgRA / 4.40 - 1 + exposure + edge, -0.65, 0.72);
   // Power and home runs allowed are already in the matchup. Overall offense mainly adjusts non-HR contact.
   match.baseline.hr = 0.78 * match.baseline.hr + pool.league.hr * (0.22 + skill * 0.18);
   match.baseline.hit = 0.42 * match.baseline.hit + pool.league.hit * (0.58 + skill * 0.65);
@@ -586,7 +612,7 @@ function adjustLeagueMatchup(match, context, batter, pitcher, batting, pitching,
   const bb = clamp(match.target[1] * (1 + skill * 0.34), 0.018, 0.28);
   const hbp = match.target[2];
   match.target = [k, bb, hbp, 1 - k - bb - hbp];
-  match.context = { thirdTrip, pitcherFip, forcedRest, overuse };
+  match.context = { thirdTrip: previous >= 2, exposure, pitcherFip, forcedRest, overuse };
 }
 
 function beginHalf(context) {
@@ -738,13 +764,13 @@ function finishLeagueTeam(context, team, sideUsage) {
   for (const id of team.active) {
     const player = pool.players[id];
     if (player.replacement) continue;
-    const { short, long, hazard } = leagueInjuryRisk(player.draftRating?.risk, player.roles.includes("pitching"));
-    const chance = gameInjuryChance(hazard, days, team.used.has(id), schedule.postseason);
+    const risk = leagueInjuryRisk(player.draftRating?.risk, player.roles.includes("pitching"));
+    const chance = gameInjuryChance(risk.hazard, days, team.used.has(id), schedule.postseason);
     if (random() >= chance) continue;
-    const il = random() < long ? 60 : short;
+    const recovery = injuryRecovery(risk, random);
     const row = sideUsage[id] ??= {};
-    row.until = schedule.day + 1 + il + Math.floor(random() * 5);
-    injuries.push({ id, side: team.side, days: row.until - schedule.day - 1, until: row.until, il,
+    row.until = schedule.day + 1 + recovery.days;
+    injuries.push({ id, side: team.side, ...recovery, until: row.until,
       reason: "模擬傷兵名單" });
   }
 }
