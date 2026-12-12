@@ -141,8 +141,10 @@ function considerPitcher(context, team, opening = false, forced = "") {
   const bulk = !isStarter && !team.high?.has(current.id) && current.id !== team.closer
     && (current.entry.inning <= 5 || current.entry.inning <= 7 && Math.abs(lead) >= 4 && pitcherUsage(pitcher).longRelief);
   // A clean outing earns extra runway. Use pitches, not a fixed inning boundary.
-  const limit = isStarter ? Math.min(workloadPlan.maxPitches, dominant ? workloadPlan.maxPitches :
-    workloadPlan.pitches + clamp((15 - current.outs) * 2, 0, 7) + (workloadPlan.target - 16))
+  // Substitutions happen between hitters. Reserve one average PA below the ceiling.
+  const startLimit = isStarter ? workloadPlan.maxPitches - 4 : 0;
+  const limit = isStarter ? Math.min(startLimit, dominant ? startLimit :
+    workloadPlan.pitches + clamp(15 - current.outs, 0, 2) + clamp(workloadPlan.target - 16, -2, 1))
     : bulk ? 42 : schedule.postseason ? 32 : 27;
   const room = pitchingRoom(pitcher, usage[team.side][current.id], {
     starter: isStarter, high: team.high?.has(current.id), postseason: schedule.postseason,
@@ -150,28 +152,33 @@ function considerPitcher(context, team, opening = false, forced = "") {
   const seasonalLimitReached = current.outs + Math.min(2, 3 - state.outs) > room;
   if (seasonalLimitReached) forced ||= "已到單季投球局數上限";
   if (current.pitches >= limit) forced ||= isStarter ? "先發已到用球上限" : "後援已到單場用球警戒";
-  if (isStarter && (runs >= 5 || context.lines[other(team.side)][state.inning - 1] >= 4
-      || runs >= 4 && traffic >= 8)) forced ||= "先發大量失分或持續被上壘";
+  if (isStarter && (runs >= 6 || context.lines[other(team.side)][state.inning - 1] >= 5
+      || state.inning <= 5 && runs >= 5 && traffic >= 9)) forced ||= "先發大量失分或持續被上壘";
   const crisis = state.inning === 8 && lead > 0 && lead <= 2 && runners >= 2 && entryLeverage(state) >= 1.6;
   if (!isStarter) {
     const extend = schedule.postseason && Math.abs(lead) <= 2 && current.pitches < 18;
-    const bridge = current.outs < 3 && current.pitches < 14
-      && (state.inning <= 6 || lead < 0 || lead > 3);
-    if (current.outs >= (bulk ? 8 : extend ? 5 : 4)
+    const lowPressure = state.inning <= 6 || lead < 0 || Math.abs(lead) >= 4;
+    const bridge = current.outs <= 2 && current.pitches < 16
+      || lowPressure && current.outs <= 3 && current.pitches <= 14;
+    // Let an efficient reliever finish the next inning, but not start a third.
+    const crossed = state.inning > current.entry.inning;
+    const outLimit = bulk ? 8 : crossed ? (lowPressure ? 6 : 5) : 4;
+    if (current.outs >= outLimit || opening && !bulk && state.inning > current.entry.inning + 1
         || opening && !bulk && !extend && !bridge && current.id !== team.closer
         || opening && bulk && (current.outs >= 6 || state.inning >= 7 && Math.abs(lead) <= 3)) {
       forced ||= "後援完成分工，交棒下一任投手";
     }
   }
-  const preserve = (crisis || opening && state.inning >= 9 && lead > 0 && lead <= 3)
+  const homeTie = state.home === team.side && lead === 0;
+  const preserve = (crisis || opening && state.inning >= 9 && (homeTie || lead > 0 && lead <= 3))
     && !(dominant && runs === 0 && current.pitches < limit - 8)
     && current.id !== team.closer && team.active.has(team.closer) && !team.used.has(team.closer);
   if (!forced && !preserve && current.pitches + workload * 0.30 < limit) return;
   const choice = chooseReliever(team, pool, usage[team.side], schedule,
-    { inning: state.inning, lead, outs: state.outs, runners, crisis }, Boolean(forced));
+    { inning: state.inning, lead, outs: state.outs, runners, crisis, homeTie }, Boolean(forced));
   if (!choice && seasonalLimitReached) throw new Error("投球局數上限已到，球隊可用投手與遞補皆已耗盡");
   if (!choice) return;
-  const reason = forced || (preserve ? "高張力領先，安排終結者" :
+  const reason = forced || (preserve ? "高張力局面，安排終結者" :
     isStarter ? "先發接近用球上限" : "後援用球與近期負荷偏高");
   const taxed = schedule.clubs && restingReliever(usage[team.side][choice.id], schedule.day);
   switchPitcher(context, team, choice, taxed ? reason + "，休兵後援緊急登板（FIP +0.50）" : reason);
@@ -721,6 +728,7 @@ export function simulateGame(save, pool, schedule) {
       row.pitches = (row.pitches ?? []).filter(([day]) => schedule.day - day < 4).concat([[schedule.day, pitcher.pitches]]);
       if (!schedule.postseason) {
         if (pitcher.id !== team.starter) {
+          row.reliefGames = (row.reliefGames ?? 0) + 1;
           row.reliefOuts = (row.reliefOuts ?? (row.lastStart == null ? row.outs ?? 0 : 0)) + pitcher.outs;
         }
       }

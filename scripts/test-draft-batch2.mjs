@@ -157,22 +157,52 @@ const team=()=>({side:0,starter:1,pitcher:1,rotation,closer:8,high:new Set([7,8]
   used:new Set([1]),active:new Set(Object.keys(pool.players).map(Number)),injured:new Set(),
   pitching:[{id:1,bf:23,outs:18,pitches:82,entry:null}]});
 check("B2 #13 efficient start + early hook",()=>{
-  for(const runs of [0,5]){
+  for(const [runs,inningRuns,traffic,hook] of [[0,0,5,false],[4,4,8,false],[5,4,8,false],[5,5,8,true],[5,4,9,true],[6,4,8,true]]){
     const t=team();
-    if(runs) Object.assign(t.pitching[0],{outs:8,bf:16,pitches:61});
+    if(runs) Object.assign(t.pitching[0],{outs:8,bf:8+traffic,pitches:61});
     const state={inning:runs?3:7,outs:runs?2:0,bases:[null,null,null],score:[2,runs],balls:0,strikes:0,side:1};
-    considerPitcher({pool,schedule,usage:[{}],state,lines:[[],[0,1,4]],events:[]},t);
-    assert.equal(t.pitcher===1,!runs);
+    considerPitcher({pool,schedule,usage:[{}],state,lines:[[],[0,runs-inningRuns,inningRuns]],events:[]},t);
+    assert.equal(t.pitcher!==1,hook);
   }
 });
 check("B2 #14 rotation excluded + setup/closer + rest",()=>{
   const pick=(inning,lead,usage={},crisis=false,t=team())=>
     chooseReliever(t,pool,usage,schedule,{inning,lead,outs:0,crisis,runners:crisis?3:0},false)?.id;
+  const homePick=(inning,home)=>chooseReliever(team(),pool,{},schedule,{inning,lead:0,outs:0,homeTie:home===0},false)?.id;
+  assert.equal(homePick(9,0),8); assert.equal(homePick(10,0),8); assert.notEqual(homePick(9,1),8);
+  const spot={...team(),bench:[9]};
+  assert.equal(chooseReliever(spot,{players:{...pool.players,9:arm(9,"starter")}},
+    {9:{lastStart:2}},schedule,{inning:7,lead:1,outs:0},false),null);
   assert.equal(pick(7,1),7); assert.equal(pick(8,2),7); assert.equal(pick(9,3),8);
   assert.equal(pick(8,1,{},true),8); assert.notEqual(pick(9,0),8);
   assert.equal(pick(9,1,{8:{pitches:[[9,28]]}}),7);
   assert.equal(pick(7,1,{},false,{...team(),bench:[2,3,4,5]}),undefined);
   assert.ok(pitchingRoom(pool.players[7],{outs:210},{starter:false,high:true})>=15);
+});
+check("B2.1 #14 bridge, low pressure, ninth-inning handoff",()=>{
+  for(const [inning,lead,outs,pitches,keep] of [
+    [8,1,2,15,true], [8,1,2,16,false], [8,1,3,14,false], [8,3,3,14,false], [8,4,3,14,true],
+    [8,-1,3,14,true], [8,-1,3,15,false], [9,1,2,12,false], [9,0,2,12,false]
+  ]){
+    const t=team();
+    t.pitcher=7;
+    t.used.add(7);
+    t.pitching.push({id:7,bf:3,outs,pitches,entry:{inning:inning-1}});
+    const state={inning,home:0,side:1,outs:0,bases:[null,null,null],score:[4+lead,4],balls:0,strikes:0};
+    considerPitcher({pool,schedule,usage:[{}],state,events:[]},t,true);
+    assert.equal(t.pitcher===7,keep);
+    if(inning===9) assert.equal(t.pitcher,8);
+  }
+});
+check("B2 #14 considerPitcher uses live home side for ninth-inning ties",()=>{
+  assert.ok(!("home" in schedule));
+  for(const home of [0,1]){
+    const t=team();
+    const state={inning:9,home,side:1,outs:0,bases:[null,null,null],score:[3,3],balls:0,strikes:0};
+    Object.assign(t.pitching[0],{outs:24,bf:31,pitches:102});
+    considerPitcher({pool,schedule,usage:[{}],state,lines:[[],Array(9).fill(0)],events:[]},t,true);
+    assert.equal(t.pitcher,home===0?8:7);
+  }
 });
 check("B2 #15 recovery distribution + IL + postseason",()=>{
   for(const pitcher of [true,false]) for(const tier of [1,2,3]){

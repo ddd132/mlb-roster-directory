@@ -431,10 +431,17 @@ export function chooseReliever(team, pool, usage, scheduled, situation, forced) 
   const { inning, lead, runners = 0 } = situation;
   const save = inning >= 9 && lead > 0 && (lead <= 3 || lead <= runners + 2);
   const finish = save || inning === 8 && situation.crisis;
+  const homeTie = inning >= 9 && lead === 0 && situation.homeTie === true;
   const setup = inning >= 7 && lead >= 0 && lead <= 3;
   const rotation = new Set(team.rotation.slice(0, 5));
-  const eligible = player => !rotation.has(player.id)
-    && (usage[player.id]?.lastStart == null || scheduled.day - usage[player.id].lastStart >= 5);
+  const eligible = player => {
+    if (rotation.has(player.id)) return false;
+    const lastStart = usage[player.id]?.lastStart;
+    if (lastStart != null && scheduled.day - lastStart < 5) return false;
+    // Keep regular-season spot starters out of both the active and reserve relief pools.
+    if (scheduled.postseason || !scheduled.clubs) return true;
+    return !canStart(player) || lastStart == null && (team.manualPitching || pitcherUsage(player).role === "swing");
+  };
   const bullpen = natural.filter(eligible);
   // If the designated closer is unavailable, give the next high-leverage arm the save.
   const closer = bullpen.find(p => p.id === team.closer && !restingReliever(usage[p.id], scheduled.day)) ??
@@ -443,13 +450,17 @@ export function chooseReliever(team, pool, usage, scheduled, situation, forced) 
     const high = team.high?.has(player.id);
     const recent = rested(player);
     const usageCost = recent * (team.strategy === "rest" ? 1.5 : setup ? 0.8 : 1);
-    const role = player.id === closer?.id ? (finish ? 1000 : -1000)
+    const role = player.id === closer?.id ? (finish ? 100 : homeTie ? 55 : -65)
       : high ? (setup ? (team.strategy === "leverage" ? 32 : 24) : -14)
       : inning < 6 && pitcherUsage(player).longRelief ? 18 : 0;
     // Spread routine work across the pen before anyone reaches the annual cap.
     const games = scheduled.clubs?.[team.side]?.games ?? 0;
-    const pace = Math.max(0, (usage[player.id]?.reliefOuts ?? 0) - 1.30 * games);
-    return pitchingValue(player) + role - usageCost - pace * 0.65;
+    const line = usage[player.id];
+    const pace = Math.max(0, (line?.reliefOuts ?? 0) - 1.30 * games);
+    const appearances = line?.reliefGames ?? 0;
+    const frequent = Math.max(0, appearances - 0.43 * games - 3);
+    const penalty = scheduled.postseason ? 0 : 2.5 * frequent + 12 * Math.max(0, appearances - 74);
+    return pitchingValue(player) + role - usageCost - pace * 0.8 - penalty;
   };
   const candidates = byAbility(bullpen, priority);
   const restedArm = player => !restingReliever(usage[player.id], scheduled.day);

@@ -78,8 +78,8 @@ export function starterWorkload(player) {
   const result = {
     outs: Math.min(season, pitch?.inningsCap ?? Infinity), workhorse,
     target: Math.round(clamp(perStart ? 0.68 * perStart + 0.32 * 15.6 : 14.8, 12.5, workhorse ? 19.1 : 17.1)),
-    pitches: pitch?.inningsCap != null ? 77 : workhorse ? 85 : role === "swing" ? 77 : 80,
-    maxPitches: pitch?.inningsCap != null ? 85 : workhorse ? 108 : role === "swing" ? 92 : 99,
+    pitches: pitch?.inningsCap != null ? 81 : workhorse ? 94 : role === "swing" ? 82 : 87,
+    maxPitches: pitch?.inningsCap != null ? 88 : workhorse ? 110 : role === "swing" ? 95 : 104,
   };
   workloads.set(player, result);
   return result;

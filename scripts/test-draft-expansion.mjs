@@ -121,11 +121,11 @@ const defenseOf = lineup => Object.fromEntries(lineup.map(row => [row.position, 
 const firstBench = [shortReserve.id, cornerReserve.id];
 assert.ok(fieldingValue(swing, "SS") > fieldingValue(shortReserve, "SS"));
 const bestWithShallowBench = teamLineup(firstBench, damaged);
-assert.deepEqual(defenseOf(bestWithShallowBench), { ...defenseOf(plannedDefense), SS: shortReserve.id, CF: left, LF: cornerReserve.id });
+assert.deepEqual(defenseOf(bestWithShallowBench), { ...defenseOf(plannedDefense), SS: shortReserve.id, CF: cornerReserve.id });
 const fullBench = [...firstBench, secondReserve.id];
 const bestWithDepth = teamLineup(fullBench, damaged);
-assert.deepEqual(defenseOf(bestWithDepth), { ...defenseOf(bestWithShallowBench), SS: second, "2B": secondReserve.id });
-assert.deepEqual(bestWithDepth[1], { id: second, position: "SS" });
+assert.deepEqual(bestWithDepth, bestWithShallowBench);
+assert.deepEqual(bestWithDepth[1], plannedDefense[1]);
 const injuredWithManualRoster = fieldTeam([...opening, starter, ...fullBench],
   { lineup: plannedDefense, rotation: [starter], bench: fullBench, manualHands: ["right"],
     openingRoster: { pitchers: [starter], hitters: [...opening, ...firstBench] } },
@@ -138,7 +138,9 @@ const nextGame = { ...scheduled, day: 12 };
 assert.equal(defenseOf(teamLineup([freshRightFielder.id], {}, nextGame, [])).RF, right);
 assert.equal(defenseOf(teamLineup([freshRightFielder.id], heavyUsage, nextGame, [])).RF, freshRightFielder.id);
 assert.equal(defenseOf(teamLineup([freshRightFielder.id], heavyUsage, nextGame)).RF, right);
-assert.deepEqual(teamLineup(fullBench, damaged, { ...scheduled, clubs: undefined }), bestWithDepth);
+// Non-league games retain the existing full defensive reassignment.
+assert.deepEqual(defenseOf(teamLineup(fullBench, damaged, { ...scheduled, clubs: undefined })),
+  { ...defenseOf(plannedDefense), SS: second, "2B": secondReserve.id, CF: left, LF: cornerReserve.id });
 const [startingFirst, startingCatcher] = ["1B", "C"].map(position => plannedDefense.find(row => row.position === position).id);
 const withProspect = teamLineup([catchOrFirst.id], { [startingFirst]: { until: 9 }, [startingCatcher]: { until: 9 } },
   { ...scheduled, callUp: (side, role, eligible) => role === "1B" && eligible(firstProspect) ? firstProspect : null });
@@ -504,7 +506,14 @@ while (save.phase !== "complete" && number < goal) {
   for (const team of game.teams) {
     const starter = team.pitching[0];
     assert.ok(canStart(plan.pool.players[starter.id]), plan.pool.players[starter.id].name + " in a starting role");
-    assert.ok(starter.pitches <= starterWorkload(plan.pool.players[starter.id]).maxPitches);
+    // The starter can finish a long PA, but cannot start another at the limit.
+    const { maxPitches } = starterWorkload(plan.pool.players[starter.id]);
+    const faced = game.events.filter(event => event.type === "pa" && event.pitcher === starter.id);
+    assert.ok(faced.length > 0, "Missing starter plate appearances");
+    for (const event of faced) {
+      assert.ok(event.load.pitches < maxPitches,
+        `${plan.pool.players[starter.id].name} started a PA at ${event.load.pitches} pitches (limit ${maxPitches})`);
+    }
     assert.ok(team.fielded.every(({ id, position }) => canField(plan.pool.players[id], position)));
     for (const { id, position } of team.fielded) {
       const row = game.box[id].field[position];
