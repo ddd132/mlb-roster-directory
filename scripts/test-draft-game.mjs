@@ -5,7 +5,7 @@ import { gunzipSync } from "node:zlib";
 import { keyPlays, seasonAnalysis } from "../docs/draft/analysis.js";
 import { advanceSeason, boxScore } from "../docs/draft/box-score.js";
 import { draftLimits, draftRound, makeSchedule, matchText, newSave, pickRound, validateLineup } from "../docs/draft/draft.js";
-import { canField, fieldingSkill, withFielding } from "../docs/draft/fielding.js";
+import { FIELDING_YEAR_FACTORS, canField, fieldingSkill, withFielding } from "../docs/draft/fielding.js";
 import { withRatings } from "../docs/draft/rating.js";
 import { replaceRunner, simulateGame, timingRuns } from "../docs/draft/game.js";
 import { baserunningProfile, countAfterCall, makePool, matchup, pitchTransitions, shrink, stealChances, withBaserunning } from "../docs/draft/model.js";
@@ -17,7 +17,8 @@ const snapshot = JSON.parse(read("../docs/data/rosters.json"));
 const archive = JSON.parse(gunzipSync(read("../docs/data/draft-stats.json.gz")));
 const compressed = name => JSON.parse(gunzipSync(read("../docs/data/" + name + ".json.gz")));
 const forecast = { ...compressed("draft-forecast"), minor: compressed("draft-expansion") };
-const pool = withFielding(withRatings(makePool(snapshot, archive, forecast.minor), forecast), compressed("draft-fielding"), forecast);
+const fielding = compressed("draft-fielding");
+const pool = withFielding(withRatings(makePool(snapshot, archive, forecast.minor), forecast), fielding, forecast);
 const seed = "2026-TEST";
 const draftPool = makePool(snapshot, archive);
 let save = newSave(draftPool, "測試隊", seed, 2026);
@@ -55,6 +56,17 @@ assert.equal(rookie.pitcherFactor, 1);
 assert.equal(baserunningProfile({ speed: 31 }).speedFactor, 1);
 assert.equal(baserunningProfile({ speed: 23 }).speedFactor, -1);
 assert.equal(baserunningProfile({ speed: 23, speedObserved: false, hitting: { stat: stealLine(40, 5) } }).speedFactor, 1);
+near(baserunningProfile({ speed: 28.9 }).sbSuccess, 0.79);
+near(baserunningProfile({ speed: 29 }).sbSuccess, 0.81);
+near(baserunningProfile({ speed: 29, speedObserved: false }).sbSuccess, 0.79);
+near(baserunningProfile({ speedPercentile: 90 }).sbSuccess, 0.81);
+const slowLeague = { speed: Object.fromEntries(Array.from({ length: 10 }, (_, id) => [id, 26 + id * 0.2])) };
+near(baserunningProfile({ speed: 27.8 }, slowLeague).sbSuccess, 0.81);
+const cached = { id: 4, speed: 30, hitting: { stat: stealLine(7, 14) }, baserunning: { sbSuccess: 0.61, sbaRate: 0.2 } };
+const elite = withBaserunning({ players: { 4: cached } }, runningArchive).players[4].baserunning;
+near(elite.sbSuccess, 0.76);
+assert.equal(cached.baserunning.sbSuccess, 0.61);
+near((runner.pitcherFactor * 2 + upgraded.players[2].baserunning.pitcherFactor) / 3, 1);
 
 const chances = (state = {}, profile = {}) => stealChances({ sbaRate: 0.34, sbSuccess: 0.8, ...profile },
   { base: 0, inning: 1, lead: 0, outs: 0, ...state });
@@ -68,14 +80,46 @@ assert.equal(chances({ base: 1, outs: 2 }), null);
 assert.equal(chances({ base: 1 }, { sbaRate: 0.139 }), null);
 near(chances({ base: 1 }, { sbaRate: 0.14 }).attempt, 0.14 / 0.85 * 0.15);
 near(chances({}, { sbaRate: 0.9 }).attempt, 0.55);
-near(chances({ throwing: 0.004 }).attempt, 0.4 * 0.85);
-near(chances({ throwing: -0.004 }).attempt, 0.4 * 1.15);
+near(chances({ throwing: 0.004 }).attempt, 0.4 * 0.60);
+near(chances({ throwing: -0.004 }).attempt, 0.4 * 1.25);
 near(chances({ throwing: 0.004 }).success, 0.75);
 near(chances({ throwing: -0.004 }).success, 0.85);
-near(chances({ throwing: 0.004 }, { sbSuccess: 0.72 }).attempt, 0.4 * 0.85 * 0.4);
+near(chances({ throwing: 0.004 }, { sbSuccess: 0.72 }).attempt, 0.4 * 0.60 * 0.4);
+near(chances({ throwing: 0, pitcherFactor: 1 }).success, 0.80);
+near(chances({ pitcherFactor: 0.92 }).success, 0.79);
+near(chances({ pitcherFactor: 1.08 }).success, 0.81);
+near(chances({ throwing: 0.004, pitcherFactor: 0.92 }, elite).success, 0.71);
+near(chances({ throwing: -0.004, pitcherFactor: 1.08 }, elite).success, 0.81);
+near(chances({ base: 1, outs: 1 }, elite).success, chances({}, elite).success);
+near(chances({}, elite).attempt, elite.sbaRate / 0.75);
+near(chances({ throwing: 0.004 }, elite).attempt, chances({}, elite).attempt * 0.60);
+near(chances({ throwing: -0.004 }, elite).attempt, chances({}, elite).attempt * 1.25);
+near(chances({ base: 1 }, elite).attempt, chances({}, elite).attempt * 0.15);
 near(chances({}, { sbSuccess: 0.68 }).attempt, 0.4);
 near(chances({}, { sbSuccess: 0.3 }).success, 0.45);
 near(chances({}, { sbSuccess: 0.99 }).success, 0.94);
+
+const catcherProfiles = Object.values(pool.players).filter(player => player.fielding.C?.stealDefense);
+const groups = new Map();
+let weightedChange = 0, weightedOuts = 0;
+for (const catcher of catcherProfiles) {
+  const { stealDefense } = catcher.fielding.C;
+  const { attempt, success } = chances({ stealDefense });
+  groups.set(stealDefense.attempt, (groups.get(stealDefense.attempt) ?? 0) + 1);
+  near(attempt, 0.4 * stealDefense.attempt);
+  assert.ok(Math.abs(success - 0.8) <= 0.05 + 1e-12);
+  const outs = Object.keys(forecast.years).sort().reverse().slice(0, FIELDING_YEAR_FACTORS.length).reduce((sum, year, i) => {
+    const record = forecast.years[year];
+    const caught = fielding.years[year][catcher.id]?.C?.[0] || record.field[catcher.id]?.C || 0;
+    return Number.isFinite(record.catcher[catcher.id]?.throwing)
+      ? sum + caught * FIELDING_YEAR_FACTORS[i] : sum;
+  }, 0);
+  weightedChange += (success - 0.80) * outs;
+  weightedOuts += outs;
+}
+near(weightedChange / weightedOuts, 0);
+assert.equal(groups.get(0.60), Math.ceil(catcherProfiles.length * 0.15));
+assert.equal(groups.get(1.25), Math.ceil(catcherProfiles.length * 0.25));
 
 // Reconstruct the absorption probabilities of the weighted ball/strike model.
 const targets = [0.26, 0.10, 0.016, 0.624];
@@ -128,8 +172,18 @@ assert.deepEqual(timingRuns([1, 2], { walkOff: 1, homeRun: true }), [1, 2]);
 assert.deepEqual(timingRuns([1, 2], { walkOff: 1 }), [1]);
 assert.deepEqual(replaceRunner({ id: 11, pitcher: 17 }, 12), { id: 12, pitcher: 17 });
 
+// A season can legitimately have no walk-off homers. Exercise the multi-run case independently.
+let walkOff;
+for (let i = 0; i < 512 && !walkOff; i++) {
+  const { game } = simulateGame({ ...save, simulationSeed: "walkoff-" + i }, pool, schedule[0]);
+  const last = game.events.at(-1);
+  if (last.outcome === "HR" && last.before.bases.some(Boolean)) walkOff = last;
+}
+assert.ok(walkOff?.final);
+assert.equal(walkOff.scored.length, walkOff.before.bases.filter(Boolean).length + 1);
+
 let persisted, example, homers = 0, automatic = 0, forced = 0, injuries = 0, changedOuts = 0, injuryMoves = 0;
-let stealsOfThird = 0, caughtEndingHalf = 0;
+let stealsOfThird = 0, caughtEndingHalf = 0, pickoffs = 0;
 const advancementChecks = new Set();
 const digests = new Map();
 const digest = game => createHash("sha256").update(JSON.stringify(game)).digest("hex");
@@ -169,6 +223,12 @@ for (const scheduled of schedule) {
     if (event.type === "pa") {
       // Even a third out on the bases must leave the next hitter due to lead off the next inning.
       assert.equal(event.batter, battingOrders[event.side][nextSlot[event.side]++ % 9]);
+    }
+    if (event.outcome === "PK") {
+      pickoffs++;
+      assert.ok(event.detail.every(row => row.key !== "嘗試盜壘"));
+      assert.equal(game.box[event.runner].bat.CS,
+        game.events.filter(row => row.runner === event.runner && row.outcome === "CS").length);
     }
     if (["SB", "CS"].includes(event.outcome)) {
       const { before, after, runner, outcome } = event;
@@ -248,10 +308,10 @@ for (const scheduled of schedule) {
   if (scheduled.number > 81) digests.set(scheduled.number, digest(game));
 }
 assert.equal(save.phase, "complete");
-assert.ok(stealsOfThird > 0 && caughtEndingHalf > 0);
+assert.ok(stealsOfThird > 0 && caughtEndingHalf > 0 && pickoffs > 0);
 assert.deepEqual(advancementChecks, new Set(["1B from 1", "1B from 2", "2B from 1", "GDP"]));
 assert.ok(save.rosters.flat().every(id => save.totals[id]));
-assert.ok(automatic > 0 && forced > 0 && injuries > 0 && homers > 0 && changedOuts > 0 && injuryMoves > 0);
+assert.ok(automatic > 0 && forced > 0 && injuries > 0 && changedOuts > 0 && injuryMoves > 0);
 for (const record of save.records) assert.equal(record.w + record.l, 162);
 const review = seasonReviewData(save);
 assert.equal(review.reference, "對手");

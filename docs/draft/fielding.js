@@ -1,9 +1,9 @@
-import { POSITIONS, clamp, shrink } from "./model.js";
+import { POSITIONS, centeredAdjustment, clamp, shrink } from "./model.js";
 
 const fieldPositions = POSITIONS.slice(0, -1);
 const outfield = ["LF", "CF", "RF"];
 const infield = ["2B", "3B", "SS"];
-const FIELDING_RULES_VERSION = 4;
+const FIELDING_RULES_VERSION = 5;
 export const isOutfield = position => outfield.includes(position);
 export const rangeRunValue = position => isOutfield(position) ? 0.90 : 0.75;
 const defaultErrorRate = 0.02;
@@ -118,11 +118,28 @@ function skillFor(player, pos, years, neutralError) {
   };
 }
 
+function calibrateThrowing(catchers) {
+  if (!catchers.length) return;
+  // Rank measured arms by the effect on runners, weighted by defensive outs for the league baseline.
+  catchers.sort((a, b) => a.value - b.value);
+  const strong = catchers[Math.ceil(catchers.length * 0.15) - 1].value;
+  const weak = catchers[Math.floor(catchers.length * 0.75)].value;
+  const adjust = centeredAdjustment(catchers, 0.05);
+  for (const { skill, value } of catchers) {
+    const adjustment = adjust(value);
+    let attempt = 1;
+    if (value <= strong && adjustment < 0) attempt = 0.60;
+    if (value >= weak && adjustment > 0) attempt = 1.25;
+    skill.stealDefense = { adjustment, attempt };
+  }
+}
+
 export function withFielding(pool, data, forecast) {
   const version = data?.capturedAt ? `${data.capturedAt}|${FIELDING_RULES_VERSION}` : null;
   if (version && pool.fieldingVersion === version) return pool;
   const seasons = Object.keys(forecast?.years ?? data?.years ?? {}).sort().reverse();
   const neutralErrors = errorRates(Object.values(pool.players));
+  const catchers = [];
   const players = Object.fromEntries(Object.entries(pool.players).map(([id, player]) => {
     const years = seasons.slice(0, FIELDING_YEAR_FACTORS.length).map((year, index) => ({
       weight: FIELDING_YEAR_FACTORS[index], field: data?.years[year]?.[id], outs: forecast?.years[year]?.field[id],
@@ -134,6 +151,12 @@ export function withFielding(pool, data, forecast) {
     const updated = { ...player, fieldPositions: observed };
     updated.fielding = Object.fromEntries(fieldPositions.filter(pos => canField(updated, pos))
       .map(pos => [pos, skillFor(updated, pos, years, neutralErrors[pos])]));
+    const catcher = updated.fielding.C;
+    if (catcher) {
+      const weight = years.reduce((sum, row) => Number.isFinite(row.catcher?.throwing)
+        ? sum + row.weight * (row.field?.C?.[0] || row.outs?.C || 0) : sum, 0);
+      if (weight) catchers.push({ skill: catcher, value: -30 * catcher.throwing, weight });
+    }
     const primary = observed.includes(player.position) ? player.position : null;
     for (const [pos, skill] of Object.entries(updated.fielding)) {
       const fit = positionFit(updated, pos);
@@ -152,6 +175,7 @@ export function withFielding(pool, data, forecast) {
     }
     return [id, updated];
   }));
+  calibrateThrowing(catchers);
   return { ...pool, players, warParks: data?.parks, fieldingVersion: version };
 }
 

@@ -3,7 +3,8 @@ import { minorEvidence, wobaCounts } from "./minor-talent.js";
 import { canField, fieldingValue } from "./fielding.js";
 import { pitcherUsageProfile, starterWorkload } from "./pitching-roles.js";
 
-export const FORECAST_VERSION = "3.3.0";
+export const FORECAST_VERSION = "3.3.1";
+export const POSTSEASON_INJURY_FACTOR = 0.70;
 export const BASELINE = {
   games: 162, park: 100, runs: 4.40, pa: 6150, outs: 4335, woba: 0.315, scale: 1.20,
   righthand: 0.72, runsPerEarned: 1.085, replacementRC: 75, replacementFIP: 4.90,
@@ -25,6 +26,12 @@ export function leagueInjuryRisk(tier, pitcher, draw = 0.5) {
   const short = pitcher ? 15 : 10;
   const averageDays = (1 - long) * (short + 2) + long * 62;
   return { short, long, hazard: unavailable / ((1 - unavailable) * averageDays) };
+}
+
+export function gameInjuryChance(hazard, days, played, postseason) {
+  // A bye or travel day should not raise the risk of a new injury in the playoff opener.
+  const exposure = (postseason ? 1 : days) * (played ? 1 : 0.5);
+  return (1 - (1 - hazard) ** exposure) * (postseason ? POSTSEASON_INJURY_FACTOR : 1);
 }
 
 function weightedMean(rows, metric, size, fallback) {

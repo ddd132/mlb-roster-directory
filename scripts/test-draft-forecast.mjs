@@ -60,6 +60,7 @@ assert.equal(baseline.series.wins.reduce((a, b) => a + b), count);
 assert.equal(baseline.series.outcome.reduce((sum, row) => sum + row.count, 0), count);
 assert.ok(baseline.series.outcome.every(row => Math.max(...row.score) === 4 && Math.min(...row.score) < 4));
 assert.ok(baseline.series.sample.games.length >= 4 && baseline.series.sample.games.length <= 7);
+assert.deepEqual(baseline.series.sample.games.map(game => game.day), [0, 1, 3, 4, 5, 7, 8].slice(0, baseline.series.sample.games.length));
 assert.ok(baseline.regular.every(row => row.low <= row.median && row.median <= row.high && row.title <= row.playoff));
 for (const [side, season] of baseline.sample.season.entries()) {
   assert.equal(season.pa[0] + season.pa[1], 6150);

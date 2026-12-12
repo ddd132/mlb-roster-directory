@@ -1,5 +1,5 @@
 import { POSITIONS, clamp } from "./model.js";
-import { BASELINE, replacement } from "./forecast-talent.js";
+import { BASELINE, POSTSEASON_INJURY_FACTOR, replacement } from "./forecast-talent.js";
 
 const FIELD_ORDER = ["C", "SS", "CF", "2B", "3B", "RF", "LF", "1B", "DH"];
 const BAT_ORDER = [1, 0, 3, 2, 4, 5, 6, 7, 8];
@@ -102,16 +102,19 @@ function normal(random) {
   return Math.sqrt(-2 * Math.log(Math.max(1e-9, random()))) * Math.cos(2 * Math.PI * random());
 }
 
-function injuryCalendar(card, random, end, pitcher) {
+function injuryCalendar(card, random, regularEnd, pitcher, playoffDates) {
   const [min, max, long] = longTerm[card.durability.tier - 1];
   const share = min + (max - min) * random();
   const short = pitcher ? 15 : 10;
   const average = (1 - long) * (short + 3) + long * 66;
   const hazard = share / (1 - share) / average;
+  const end = playoffDates.at(-1) ?? regularEnd;
   const calendar = new Uint8Array(end + 1);
   const stints = [];
   for (let day = 0; day <= end; day++) {
-    if (random() >= hazard && (day !== 0 || random() >= share)) continue;
+    if (day > regularEnd && !playoffDates.includes(day)) continue;
+    const chance = day > regularEnd ? hazard * POSTSEASON_INJURY_FACTOR : hazard;
+    if (random() >= chance && (day !== 0 || random() >= share)) continue;
     const minimum = random() < long ? 60 : short;
     const length = minimum + Math.floor(random() * (minimum === 60 ? 13 : 7));
     const until = day + length;
@@ -122,13 +125,13 @@ function injuryCalendar(card, random, end, pitcher) {
   return { calendar, stints };
 }
 
-export function trialRoster(blueprint, random, days) {
+export function trialRoster(blueprint, random, regularEnd, playoffDates = []) {
   const states = new Map();
   const stints = [];
   for (const model of blueprint.cards) {
     const field = model.durability.tier;
     const truePitcher = model.roles.includes("pitching") && (!model.roles.includes("hitting") || blueprint.opening.has(model.id));
-    const illness = injuryCalendar(model, random, days, truePitcher);
+    const illness = injuryCalendar(model, random, regularEnd, truePitcher, playoffDates);
     stints.push(...illness.stints);
     const batDelta = clamp(normal(random), -2.75, 2.75) * model.bat.sigma;
     const pitchDelta = clamp(normal(random), -2.75, 2.75) * model.pitch.sigma;

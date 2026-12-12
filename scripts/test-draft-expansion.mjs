@@ -9,7 +9,7 @@ import { draftRound, eligibleLineup, leagueLineup, newSave, pickRound, replaySea
 import { canField, fieldingPlay, fieldingSkill, fieldingValue, fieldingZone, positionFit, withFielding } from "../docs/draft/fielding.js";
 import { playerWar, warEnvironment, warText } from "../docs/draft/war.js";
 import { advanceLeague, createLeague, standings, startLeague } from "../docs/draft/expansion.js";
-import { leagueInjuryRisk } from "../docs/draft/forecast-talent.js";
+import { gameInjuryChance, leagueInjuryRisk } from "../docs/draft/forecast-talent.js";
 import { runLeagueForecast } from "../docs/draft/league-forecast.js";
 import { leagueLeaderResults, newLeaderFilters } from "../docs/draft/league-leaders.js";
 import { DIVISIONS, leagueOptions, makeLeagueSchedule } from "../docs/draft/league-schedule.js";
@@ -82,6 +82,12 @@ for (const [tier, expected] of [[1, 0.075], [2, 0.16], [3, 0.325]]) {
     const { short, long, hazard } = leagueInjuryRisk(tier, pitcher);
     const days = (1 - long) * (short + 2) + long * 62;
     assert.ok(Math.abs(hazard * days / (1 + hazard * days) - expected) < 1e-12);
+    for (const played of [true, false]) {
+      const regular = gameInjuryChance(hazard, 1, played, false);
+      assert.equal(gameInjuryChance(hazard, 1, played, true), 0.70 * regular);
+      assert.equal(gameInjuryChance(hazard, 7, played, true), 0.70 * regular);
+      assert.equal(gameInjuryChance(hazard, 4, played, false), 1 - (1 - hazard) ** (played ? 4 : 2));
+    }
   }
 }
 

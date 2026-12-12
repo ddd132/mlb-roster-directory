@@ -132,29 +132,50 @@ function runningYears(archive) {
   return Object.keys(archive?.models ?? {}).sort((a, b) => b - a).slice(0, SEASON_WEIGHTS.length);
 }
 
-export function baserunningProfile(player, archive, years) {
-  if (player.baserunning) return player.baserunning;
-  years ??= runningYears(archive);
+// Use a common scale on both sides of the mean. Clipping outliers separately would shift the mean again.
+export function centeredAdjustment(samples, limit) {
+  const total = samples.reduce((sum, row) => sum + row.weight, 0);
+  const mean = total ? samples.reduce((sum, row) => sum + row.weight * row.value, 0) / total : 0;
+  const span = samples.reduce((max, row) => Math.max(max, Math.abs(row.value - mean)), limit);
+  return value => (value - mean) * (limit / span);
+}
+
+function eliteSpeedCutoff(archive) {
+  const speeds = Object.values(archive?.speed ?? {}).filter(Number.isFinite).sort((a, b) => a - b);
+  return speeds.length >= 10 ? Math.min(29, speeds[Math.floor(speeds.length * 0.9)]) : 29;
+}
+
+function runningProfile(player, archive, years, cutoff, pitchers) {
   const { opportunities, sb, cs } = stealHistory(player, "hitting", archive, years);
   const sbaRate = (sb + cs + 18 * 0.085) / (opportunities + 18);
-  const speed = player.speedObserved !== false && Number.isFinite(player.speed) ? player.speed - 27 : null;
-  // Sprint speed informs the prior only. Experienced runners already show its effect in their SB/CS.
-  const priorSuccess = 0.79 + clamp((speed ?? 0) * 0.015, -0.03, 0.03);
-  const sbSuccess = (sb + 18 * priorSuccess) / (sb + cs + 18);
-  const speedFactor = clamp(speed == null ? (sbaRate - 0.085) / 0.20 : speed / 3, -1, 1);
+  const speed = player.speedObserved !== false && Number.isFinite(player.speed) ? player.speed : null;
+  const eliteSpeed = (speed != null && speed >= cutoff) || player.speedPercentile >= 90;
+  const estimate = (sb + 18 * (eliteSpeed ? 0.81 : 0.79)) / (sb + cs + 18);
+  const sbSuccess = eliteSpeed ? Math.max(0.76, estimate) : estimate;
+  const speedFactor = clamp(speed == null ? (sbaRate - 0.085) / 0.20 : (speed - 27) / 3, -1, 1);
   const allowed = stealHistory(player, "pitching", archive, years);
-  // Attempt rates against a pitcher also reflect his catchers and opponents. Keep this adjustment small.
   const allowedRate = (allowed.sb + allowed.cs + 120 * 0.10) / (allowed.opportunities + 120);
-  const pitcherFactor = clamp(1 + (allowedRate - 0.10) * 1.2, 0.92, 1.08);
-  return { sbaRate, sbSuccess, speedFactor, pitcherFactor };
+  const value = clamp((allowedRate - 0.10) * 1.2, -0.08, 0.08);
+  const profile = { sbaRate, sbSuccess, eliteSpeed, speedFactor, pitcherFactor: 1 + value };
+  if (allowed.opportunities > 0) pitchers?.push({ profile, value, weight: allowed.opportunities });
+  return profile;
+}
+
+export function baserunningProfile(player, archive, years) {
+  if (player.baserunning?.eliteSpeed != null) return player.baserunning;
+  return runningProfile(player, archive, years ?? runningYears(archive), eliteSpeedCutoff(archive));
 }
 
 export function withBaserunning(pool, archive) {
   const entries = Object.entries(pool.players);
-  if (entries.every(([, player]) => player.baserunning)) return pool;
+  if (entries.every(([, player]) => player.baserunning?.eliteSpeed != null)) return pool;
   const years = runningYears(archive);
-  const players = Object.fromEntries(entries.map(([id, player]) => [id, player.baserunning ? player
-    : { ...player, baserunning: baserunningProfile(player, archive, years) }]));
+  const cutoff = eliteSpeedCutoff(archive);
+  const pitchers = [];
+  const players = Object.fromEntries(entries.map(([id, player]) => [id,
+    { ...player, baserunning: runningProfile(player, archive, years, cutoff, pitchers) }]));
+  const adjust = centeredAdjustment(pitchers, 0.08);
+  for (const { profile, value } of pitchers) profile.pitcherFactor = 1 + adjust(value);
   return { ...pool, players };
 }
 
@@ -164,15 +185,23 @@ export function stealScoreFactor(inning, lead) {
   return inning >= 7 && Math.abs(lead) <= 2 ? 1.15 : 1;
 }
 
-export function stealChances(runner, { pitcherFactor = 1, throwing = 0, base, inning, outs, lead }) {
+export function stealChances(runner, { pitcherFactor = 1, throwing = 0, stealDefense, base, inning, outs, lead }) {
   const stealingThird = base === 1;
-  if (stealingThird && (outs >= 2 || runner.sbaRate < 0.14)) return null;
-  // Throwing is measured in runs per defensive out. A five-point success swing changes attempts by 15%.
-  const catcher = clamp(throwing * 30, -0.05, 0.05);
-  const neutral = clamp(runner.sbSuccess, 0.45, 0.94);
-  const success = clamp(runner.sbSuccess - catcher, 0.45, 0.94);
-  const attempt = Math.min(0.55, runner.sbaRate / 0.85) * (stealingThird ? 0.15 : 1)
-    * stealScoreFactor(inning, lead) * (1 - 3 * catcher) * pitcherFactor * (success < 0.68 ? 0.4 : 1);
+  const frequent = runner.sbaRate >= 0.14;
+  if (stealingThird && (outs >= 2 || !frequent)) return null;
+  const baseline = clamp(runner.sbSuccess, runner.eliteSpeed ? 0.76 : 0.45, 0.94);
+  const catcher = stealDefense?.adjustment ?? clamp(-throwing * 30, -0.05, 0.05);
+  const selectivity = stealDefense?.attempt ?? 1 + catcher * (catcher < 0 ? 8 : 5);
+  // Preserve the pitcher's contribution when comparing the catcher with a league-average receiver for DRS.
+  const pitcher = clamp((pitcherFactor - 1) * 0.125, -0.01, 0.01);
+  const range = Math.min(0.05, baseline - (runner.eliteSpeed ? 0.70 : 0.45), 0.94 - baseline);
+  const neutral = baseline + pitcher * (range / 0.05);
+  const adjustment = catcher + pitcher * (1 - Math.abs(catcher) / 0.05);
+  const success = baseline + adjustment * (range / 0.05);
+  // History counts all trips to first. Convert to eligible windows after base, score and matchup restrictions.
+  const availableShare = runner.eliteSpeed && frequent ? 0.75 : 0.85;
+  const attempt = Math.min(0.55, runner.sbaRate / availableShare) * (stealingThird ? 0.15 : 1)
+    * stealScoreFactor(inning, lead) * selectivity * pitcherFactor * (success < 0.68 ? 0.4 : 1);
   return { attempt, success, neutral };
 }
 

@@ -5,7 +5,7 @@ import { chooseReliever, defenseSlots, eligibleSlot, fieldTeam, leagueStarter, p
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { boxScore } from "./box-score.js";
 import { fieldingPlay, fieldingSkill, fieldingValue, fieldingZone, isOutfield, positionFit } from "./fielding.js";
-import { leagueInjuryRisk } from "./forecast-talent.js";
+import { gameInjuryChance, leagueInjuryRisk } from "./forecast-talent.js";
 import { canStart, pitchingRoom, starterWorkload } from "./pitching-roles.js";
 
 export const OUTCOMES = {
@@ -288,7 +288,7 @@ function runEvent(context, batting, pitching) {
   const pitcher = baserunningProfile(pool.players[pitching.pitcher]);
   const lead = state.score[batting.side] - state.score[pitching.side];
   const chances = stealChances(profile, { base, inning: state.inning, outs: state.outs, lead,
-    pitcherFactor: pitcher.pitcherFactor, throwing: catchSkill.throwing });
+    pitcherFactor: pitcher.pitcherFactor, throwing: catchSkill.throwing, stealDefense: catchSkill.stealDefense });
   if (!chances || !sample(context, event.detail, "嘗試盜壘", chances.attempt)) return;
   state.bases[base] = null;
   const stole = sample(context, event.detail, "盜壘成功", chances.success);
@@ -735,8 +735,7 @@ function finishLeagueTeam(context, team, sideUsage) {
     const player = pool.players[id];
     if (player.replacement) continue;
     const { short, long, hazard } = leagueInjuryRisk(player.draftRating?.risk, player.roles.includes("pitching"));
-    const exposure = team.used.has(id) ? days : days / 2;
-    const chance = 1 - (1 - hazard) ** exposure;
+    const chance = gameInjuryChance(hazard, days, team.used.has(id), schedule.postseason);
     if (random() >= chance) continue;
     const il = random() < long ? 60 : short;
     const row = sideUsage[id] ??= {};

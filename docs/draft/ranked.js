@@ -56,7 +56,7 @@ function prepareRankedTeam(card, pool, board) {
     return { rates: average(rows, BATTING, pool.league),
       left: sum(rows, row => row.batsLeft ? row.weight : 0) / sum(rows, row => row.weight),
       runners: rows.map(row => ({ weight: row.weight * reachFirst(row.rates), running: row.running })),
-      throwing: fieldingSkill(pool.players[catcher.id], "C").throwing };
+      catcher: fieldingSkill(pool.players[catcher.id], "C") };
   });
   const arms = projection.rows.filter(row => row.outs > 0);
   const pitching = ["R", "L"].map(hand => {
@@ -70,10 +70,9 @@ function prepareRankedTeam(card, pool, board) {
   const errors = ([["right", BASELINE.righthand], ["left", 1 - BASELINE.righthand]])
     .reduce((total, [hand, share]) => total + share * sum(ready.config.platoon[hand].filter(slot => slot.position !== "DH"),
       ({ id, position }) => fieldingSkill(pool.players[id], position).errorRate) / 8, 0);
-  const throwing = batting[0].throwing * BASELINE.righthand + batting[1].throwing * (1 - BASELINE.righthand);
   const attack = sum(projection.rows, row => row.offense) / RANKED_GAMES;
   const allow = sum(projection.rows, row => row.against) * BASELINE.runsPerEarned / (27 * RANKED_GAMES) + projection.tax;
-  return { id, name, projection, batting, pitching, throwing, errors, attack, allow };
+  return { id, name, projection, batting, pitching, errors, attack, allow };
 }
 
 function odds(value) {
@@ -101,16 +100,21 @@ function matchupRunning(batter, pitcher) {
     return batter.batting[hand].runners.map(row => ({ ...row, weight: row.weight * share, pitcherFactor: group.pitcherFactor }));
   });
   const opportunities = sum(runners, runner => runner.weight) || 1;
-  // The fast engine follows bases rather than individual hitters. Weight each runner by his chances of reaching first.
+  // Apply selectivity to each platoon catcher before averaging attempts and successful steals.
+  const opponentWorkload = sum(batter.pitching, group => group.weight);
+  const rightShare = opponentWorkload ? batter.pitching[0].weight / opponentWorkload : BASELINE.righthand;
   return [0, 1].map(base => {
     let attempt = 0, stolen = 0;
-    for (const runner of runners) {
-      const chance = stealChances(runner.running, { base, inning: 1, outs: 0, lead: 0,
-        throwing: pitcher.throwing, pitcherFactor: runner.pitcherFactor });
-      if (!chance) continue;
-      const tries = runner.weight * chance.attempt;
-      attempt += tries;
-      stolen += tries * chance.success;
+    for (const [hand, { catcher }] of pitcher.batting.entries()) {
+      const share = hand === 0 ? rightShare : 1 - rightShare;
+      for (const runner of runners) {
+        const chance = stealChances(runner.running, { base, inning: 1, outs: 0, lead: 0,
+          throwing: catcher.throwing, stealDefense: catcher.stealDefense, pitcherFactor: runner.pitcherFactor });
+        if (!chance) continue;
+        const tries = runner.weight * share * chance.attempt;
+        attempt += tries;
+        stolen += tries * chance.success;
+      }
     }
     return { attempt: attempt / opportunities, stolen: stolen / opportunities };
   });

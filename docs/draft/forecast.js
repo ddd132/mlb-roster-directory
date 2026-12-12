@@ -76,9 +76,10 @@ function summarize(hitting, pitching) {
     defLoss: hitting.defenseLoss, ...hitting.catcher };
 }
 
-function trialSeason(blueprint, schedule, seed, finalDay, threshold, trace) {
+function trialSeason(blueprint, schedule, seed, playoffDates, threshold, trace) {
   const random = seeded(seed);
-  const team = trialRoster(blueprint, random, finalDay + 12);
+  const finalDay = schedule.at(-1).day;
+  const team = trialRoster(blueprint, random, finalDay, playoffDates);
   const hands = shuffle(Array.from({ length: BASELINE.games }, (_, i) =>
     i < Math.round(BASELINE.games * BASELINE.righthand) ? 0 : 1), random);
   const total = teamTotal();
@@ -141,14 +142,14 @@ function trialSeason(blueprint, schedule, seed, finalDay, threshold, trace) {
   };
 }
 
-function trialSeries(teams, seed, date, wins, trace) {
+function trialSeries(teams, seed, playoffDates, wins, trace) {
   const random = seeded(seed);
   const home = wins[0] === wins[1] ? (random() < 0.5 ? 0 : 1) : wins[0] > wins[1] ? 0 : 1;
   const series = [0, 0];
   const rows = [];
   const homeOdds = HOME_WIN / (1 - HOME_WIN);
-  for (const [index, elapsed] of postseasonDays.entries()) {
-    const day = date + elapsed, game = index + 1;
+  for (const [index, day] of playoffDates.entries()) {
+    const game = index + 1;
     const parkTeam = index < 2 || index >= 5 ? home : 1 - home;
     const active = teams.map(team => activeRoster(team, day, true));
     const starts = teams.map((team, i) => chooseStarter(team, active[i], day, game, true));
@@ -172,7 +173,7 @@ function trialSeries(teams, seed, date, wins, trace) {
     const roll = random();
     const winner = roll < probability ? 0 : 1;
     series[winner]++;
-    if (trace) rows.push({ game, day: elapsed, home: parkTeam, winner, probability, roll, neutral,
+    if (trace) rows.push({ game, day: day - playoffDates[0], home: parkTeam, winner, probability, roll, neutral,
       lineups: offenses.map(row => row.evidence), arms: pitches.map(row => row.evidence),
       starters: starts.map(start => start.card.id), hands, series: [...series] });
     if (series[winner] === 4) return { winner, home, score: series, count: game, games: rows };
@@ -219,7 +220,7 @@ export function runForecast(save, pool, archive, { count = FORECAST_TRIALS, prog
   const models = prepareTalent(pool, archive, cards);
   const blueprints = save.rosters.map((ids, i) => rosterBlueprint(ids, save.configs[i], models));
   const schedule = makeSchedule(save.year, save.seed);
-  const finalDay = schedule.at(-1).day;
+  const playoffDates = postseasonDays.map(offset => schedule.at(-1).day + 4 + offset);
   const thresholds = archive.thresholds;
   const trials = [];
   const seriesByScore = new Map();
@@ -229,10 +230,10 @@ export function runForecast(save, pool, archive, { count = FORECAST_TRIALS, prog
   function one(index, trace = false) {
     const base = save.seed + "|forecast|" + FORECAST_VERSION + "|" + index;
     const threshold = thresholds[Math.floor(seeded(base + "|standings")() * thresholds.length)];
-    const outcome = blueprints.map((blueprint, i) => trialSeason(blueprint, schedule, base + "|team|" + i, finalDay, threshold, trace));
+    const outcome = blueprints.map((blueprint, i) => trialSeason(blueprint, schedule, base + "|team|" + i, playoffDates, threshold, trace));
     // Snapshot seasonal workloads before postseason usage starts.
     const season = outcome.map(({ team, ...stats }) => stats);
-    const series = trialSeries(outcome.map(row => row.team), base + "|series", finalDay + 4, season.map(row => row.wins), true);
+    const series = trialSeries(outcome.map(row => row.team), base + "|series", playoffDates, season.map(row => row.wins), true);
     return { season, series };
   }
 
