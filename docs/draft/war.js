@@ -28,9 +28,12 @@ export const fipComponent = line => 13 * (line.HR ?? 0) + 3 * ((line.BB ?? 0) + 
 function fieldComponents(field, bat, player) {
   let fielding = 0, position = 0, appearances = 0;
   for (const [pos, line] of Object.entries(field)) {
+    fielding += fieldingRuns(line, pos, player);
+    // Pitcher fielding records carry DRS, but pitching is not a position-player
+    // appearance or a substitute for a two-way player's DH starts.
+    if (pos === "P") continue;
     const games = line.GS + 0.29 * (line.G - line.GS);
     const outs = (line.O ?? 0) + 26.76 * games * (1 - (line.Tracked ?? 0) / Math.max(1, line.G));
-    fielding += fieldingRuns(line, pos, player);
     position += positionRuns[pos] * outs / 4374;
     appearances += line.G;
   }
