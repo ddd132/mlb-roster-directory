@@ -21,6 +21,8 @@ export function rosterCard(save) {
     createdAt: save.createdAt,
     config: structuredClone(config),
     ids,
+    ...(save.draftClubs ? { draftClubs: save.draftClubs } : {}),
+    ...(save.editRevision ? { editRevision: save.editRevision } : {}),
     ...(opening ? { opening: [...opening.opening], reserves: ids.filter(id => !opening.opening.includes(id)) } : {}),
   };
 }
@@ -68,12 +70,15 @@ export function rosterHistory(saves, archived, results = []) {
     const rivalName = nameFor(rival.id, rival.name);
     return rivalName === rival.name ? named : { ...named, arena: { ...save.arena, rival: { ...rival, name: rivalName } } };
   }
+  // A shared arena season can still contain a snapshot of a deleted opponent.
+  const deleted = new Set(archived.filter(row => row.deleted).map(row => row.id[0]));
   const byId = new Map();
   function add(card, prefer = false) {
     const id = idFor(card.id);
+    if (deleted.has(id)) return null;
     const named = { ...card, id, name: nameFor(id, card.name) };
     if (!byId.has(id)) byId.set(id, { card: named, records: [] });
-    else if (prefer) byId.get(id).card = named;
+    else if (prefer && (card.editRevision ?? 0) >= (byId.get(id).card.editRevision ?? 0)) byId.get(id).card = named;
     return byId.get(id);
   }
   for (const card of archived) {
@@ -88,10 +93,10 @@ export function rosterHistory(saves, archived, results = []) {
       continue;
     }
     const owner = add(card, idFor(save.id) === save.id);
-    owner.records.push({ save, side: EXPANSION_TEAM });
+    owner?.records.push({ save, side: EXPANSION_TEAM });
     if (save.arena && !save.arena.rival.published) {
       const rival = add(save.arena.rival);
-      if (rival !== owner) rival.records.push({ save, side: ARENA_RIVAL });
+      if (rival && rival !== owner) rival.records.push({ save, side: ARENA_RIVAL });
     }
   }
   const groups = [...byId.values()].sort((a, b) => {
@@ -100,8 +105,13 @@ export function rosterHistory(saves, archived, results = []) {
   });
   const standings = results.map(row => ({ ...row, cards: row.cards.map(idFor),
     names: row.cards.map((id, side) => nameFor(id, row.names[side])) }))
-    .filter(row => row.cards[0] !== row.cards[1]);
+    .filter(row => row.cards[0] !== row.cards[1] && !row.cards.some(id => deleted.has(id)));
   return { groups, drafts, results: standings, idFor, nameFor, namedSave };
+}
+
+export function pendingLineup({ card, records }) {
+  return records.find(({ save, side }) => side === EXPANSION_TEAM && save.phase === "lineup"
+    && save.poolKey === card.poolKey && save.rosters[0].every((id, i) => id === card.ids[i]))?.save;
 }
 
 export function rosterReplaySource(group) {

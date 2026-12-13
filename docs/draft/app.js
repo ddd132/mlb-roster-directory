@@ -1,10 +1,10 @@
-import { bindRosterEdit } from "./roster-edit.js";
+import { applyRoster, bindRosterEdit } from "./roster-edit.js";
 import { settingsPanel, settingsSummary } from "./basic-settings.js";
 import { fetchLiveRoster, fetchPerson, fetchSnapshot, normalizePerson, readLastRoster, rememberRoster } from "../mlb.js";
 import { loadArchive } from "../history-data.js";
 import { advanceSeason } from "./box-score.js";
 import { arenaSave, exportRosterCard, importRosterCard, MAX_ROSTER_NAME_LENGTH, parseRosterCards,
-  rosterCard, rosterHistory, rosterReplaySource } from "./arena.js";
+  pendingLineup, rosterCard, rosterHistory, rosterReplaySource } from "./arena.js";
 import { arenaCardView } from "./arena-view.js";
 import { automaticLineup, draftRound, leagueLineup, makeSchedule, makeSeed, manualDesignatedHitter, matchText, newSave, pickRound,
   replaySeason, rosterCanBat, validateLineup } from "./draft.js";
@@ -25,7 +25,7 @@ import { RANKED_COUNTS, rankedRosterKey } from "./ranked.js";
 import { rankedPair, rankedView, updateRankedSort } from "./ranked-view.js";
 import { DEFAULT_PLAYER_SORT, analysisView, drawWins, gameProgress, halfEvents, individualGame, playerTable, playersView, reportAnalysis,
   reportView, seasonPlayer, seasonView, updateSchedule } from "./season-view.js";
-import { deleteSave, listArenaResults, listRosters, listSaves, loadAnalysis, loadGame, loadPool, loadRankedResult, loadSave, renameRoster,
+import { deleteRoster, updateRoster, deleteSave, listArenaResults, listRosters, listSaves, loadAnalysis, loadGame, loadPool, loadRankedResult, loadSave, renameRoster,
   saveAnalysis, saveRankedResult, storeRosters, writeSave } from "./storage.js";
 import { activeTabs, button, comparison, html, labelFor, panel, positionDisplay } from "./view.js";
 
@@ -753,10 +753,21 @@ async function beginSeason() {
 async function replay() {
   const outdated = save.league?.cursor > 0 && save.league.version !== LEAGUE_VERSION;
   if (save.played.length < 162 && !outdated) return;
+  await refreshLocalSaves();
   const rosterId = historyIndex.idFor(save.cardId ?? save.replayOf ?? save.id);
-  const restarted = replaySeason(save, pool, rosterId);
-  announce("正在用同一份名單與陣容開新球季…");
-  await prepareSave(await writeSave(restarted), pool);
+  const card = findRoster(rosterId)?.card;
+  if (!card) throw new Error("原陣容已刪除，請從陣容庫選擇其他球隊。");
+  const changed = (card.editRevision ?? 0) > (save.editRevision ?? 0);
+  const source = changed && card.poolKey !== pool.key
+    ? await poolForRosters(pool, "replay|" + makeSeed(), [card], await loadForecastData()) : pool;
+  let restarted = replaySeason(save, source, rosterId);
+  if (changed) restarted = applyRoster(restarted, card);
+  else if (save.editRevision) {
+    restarted.editRevision = save.editRevision;
+    restarted.draftClubs = save.draftClubs;
+  }
+  announce(changed ? "正在使用更新後的 40 人名單開新球季…" : "正在用同一份名單與陣容開新球季…");
+  await prepareSave(await writeSave(restarted, source === pool ? {} : { pool: source }), source);
   page.rosterId ||= rosterId;
   page.rosterTab = "reruns";
   if (restarted.expansion) moveTo("lineup");
@@ -764,34 +775,33 @@ async function replay() {
 }
 
 async function editRoster() {
-  const group = page.view === "roster" ? findRoster(page.rosterId) : null;
-  const original = group ? group.records.find(row => row.save.id === group.card.id)?.save : save;
-  const card = group ? group.card : rosterCard(save);
-  const source = group ? await loadPool(card.poolKey) : pool;
-  if (!source || !card) throw new Error("找不到這套陣容的開局名單。");
+  const fromVault = page.view === "roster";
+  await refreshLocalSaves();
+  const group = findRoster(fromVault ? page.rosterId : save.cardId ?? save.replayOf ?? save.id);
+  if (!group) throw new Error("這套陣容已刪除。");
+  const root = group.records.find(row => row.save.id === group.card.id)?.save;
+  const current = !fromVault && save.phase === "lineup" ? save : null;
+  const original = current ?? root;
+  const card = current ? { ...rosterCard(current), id: group.card.id, name: group.card.name,
+    createdAt: group.card.createdAt, editRevision: group.card.editRevision } : group.card;
+  const source = current ? pool : await loadPool(card.poolKey);
+  if (!source) throw new Error("找不到這套陣容的開局名單。");
+  const pending = current ?? pendingLineup(group);
   showModal("微調 40 人名單", '<div id="roster-edit"></div>', "取消", false, "edit");
   rosterCardPool = source;
-  bindRosterEdit(dialog.querySelector("#roster-edit"), card, source, original, async game => {
+  bindRosterEdit(dialog.querySelector("#roster-edit"), card, source, original, async edited => {
+    const lineup = pending && applyRoster(pending, edited);
     dialog.inert = true;
     const preventClose = event => event.preventDefault();
     dialog.addEventListener("cancel", preventClose);
     try {
-      const created = await writeSave(game, { cards: [rosterCard(game)] });
-      try {
-        await refreshLocalSaves();
-        await prepareSave(created, source);
-      } catch (error) {
-        dialog.close();
-        if (findRoster(game.id)) openRoster(game.id);
-        announce("新陣容已儲存，開季陣容載入失敗。" + error.message, "error");
-        return;
-      }
-      page.rosterId = game.id;
-      page.rosterTab = game.arena ? "matches" : "seasons";
+      await updateRoster(group, edited, lineup);
       dialog.close();
-      moveTo("lineup");
-      announce("已另存「" + game.name + "」。原陣容與戰績已保留。"
-        + (card.config.openingRoster && !game.configs[0].openingRoster ? "換人影響登錄資格，請重新確認自動安排的 26 人名單。" : ""));
+      await refreshLocalSaves();
+      if (current) await resume(current.id, "#lineup");
+      else openRoster(card.id, fromVault ? page.rosterTab : "");
+      announce("已更新「" + card.name + "」的 40 人名單。" + (lineup ? "已同步開季陣容。" : "下次開季或重跑時生效。")
+        + (card.config.openingRoster && !edited.config.openingRoster ? "請重新確認自動安排的 26 人名單。" : ""));
     } finally {
       dialog.inert = false;
       dialog.removeEventListener("cancel", preventClose);
@@ -801,6 +811,8 @@ async function editRoster() {
 
 async function rosterReplay() {
   const group = findRoster(page.rosterId);
+  const pending = pendingLineup(group);
+  if (pending) return resume(pending.id, "#lineup");
   const original = rosterReplaySource(group);
   if (original) {
     await prepareSave(original);
@@ -811,8 +823,8 @@ async function rosterReplay() {
   const gamePool = await loadPool(card.poolKey);
   if (!gamePool) throw new Error("找不到這套陣容的開局名單。");
   const game = { ...newSave(gamePool, card.name, makeSeed(), card.year), cardId: card.id, phase: "lineup",
-    expansion: leagueOptions({ ownership: "parallel" }), rosters: [[...card.ids], []], configs: [structuredClone(card.config)] };
-  await prepareSave(await writeSave(game), gamePool);
+    expansion: leagueOptions({ ownership: "parallel" }) };
+  await prepareSave(await writeSave(applyRoster(game, card)), gamePool);
   page.rosterTab = "seasons";
   moveTo("lineup");
 }
@@ -1271,6 +1283,36 @@ async function openingPage() {
   }
 }
 
+function askDeleteRoster(id) {
+  const group = findRoster(id);
+  if (!group) throw new Error("找不到這套陣容。");
+  const shared = group.records.filter(({ save }) => save.arena && !save.arena.rival.published
+    && findRoster(save.arena.rival.id) && findRoster(save.id)).length;
+  showModal("刪除陣容", '<div class="stack"><p>確定刪除「<strong>' + html(group.card.name) + '</strong>」？</p>'
+    + '<p>將刪除這套 40 人名單' + (group.records.length > shared ? "及 " + (group.records.length - shared) + " 筆專屬球季紀錄與戰報" : "")
+    + '。刪除後無法復原。</p>'
+    + (shared ? '<p>另有 ' + shared + ' 筆共用對戰紀錄，仍可從對方陣容查看。</p>' : "")
+    + '<p class="help">相關擂台積分與包含此隊的排位賽快取也會移除。</p>'
+    + '<div class="buttons">' + button("確認刪除陣容", "confirm-delete-roster", {
+      cls: "btn-danger", data: 'data-id="' + html(id) + '"',
+    }) + '</div></div>', "取消");
+}
+
+async function removeRoster(id) {
+  const group = findRoster(id);
+  if (!["home", "roster"].includes(page.view) || !group || !dialog.open) return;
+  try {
+    await deleteRoster(group);
+    page.rankedResult = null;
+  } finally {
+    dialog.close();
+    await refreshLocalSaves();
+    if (page.view === "roster" && !findRoster(page.rosterId)) goHome();
+    else render();
+  }
+  announce("已刪除陣容「" + group.card.name + "」。");
+}
+
 function askDeleteSave(id) {
   const target = saves.find(row => row.id === id);
   if (!target) throw new Error("找不到這份存檔");
@@ -1366,6 +1408,8 @@ const actions = {
   "refresh-pool": refreshSource,
   reload: () => location.reload(),
   continue: el => resume(el.dataset.id, el.dataset.view),
+  "delete-roster": el => askDeleteRoster(el.dataset.id),
+  "confirm-delete-roster": el => removeRoster(el.dataset.id),
   "delete-save": el => askDeleteSave(el.dataset.id),
   "confirm-delete-save": el => removeSave(el.dataset.id),
   home: async () => { await refreshLocalSaves(); goHome(); },

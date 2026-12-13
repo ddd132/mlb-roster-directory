@@ -1,4 +1,4 @@
-import { arenaResult, MAX_ROSTER_NAME_LENGTH } from "./arena.js";
+import { arenaResult, rosterHistory, MAX_ROSTER_NAME_LENGTH } from "./arena.js";
 
 const DB_NAME = "mlb-directory-draft-game";
 let database;
@@ -62,7 +62,10 @@ export async function storeRosters(cards, pool) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(["rosters", "pools"], "readwrite");
     const rosters = tx.objectStore("rosters");
-    for (const card of cards) rosters.add(card);
+    for (const card of cards) {
+      rosters.delete([card.id, "deleted"]);
+      rosters.add(card);
+    }
     tx.objectStore("pools").put(pool);
     tx.oncomplete = resolve;
     tx.onabort = () => reject(tx.error ?? new Error("無法匯入陣容卡"));
@@ -84,9 +87,102 @@ export async function renameRoster(id, value) {
   });
 }
 
+// Check the entire group inside the same transaction as the writes. In particular,
+// a stale tab must not overwrite an edit or delete a newly started season.
+function rosterStamp(group) {
+  return group && JSON.stringify([group.card.name, group.card.editRevision, group.card.ids,
+    group.records.map(({ save }) => [save.id, save.rev]).sort()]);
+}
+
+async function changeRoster(expected, stores, change) {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["saves", "rosters", "analyses", ...stores], "readwrite");
+    const saves = tx.objectStore("saves"), archive = tx.objectStore("rosters");
+    const sessions = saves.getAll(), entries = archive.getAll();
+    let error;
+    entries.onsuccess = () => {
+      try {
+        const history = rosterHistory(sessions.result, entries.result);
+        const group = history.groups.find(row => row.card.id === expected.card.id);
+        if (rosterStamp(group) !== rosterStamp(expected)) throw new Error("陣容已變更，請重新開啟後再操作。");
+        change({ tx, saves, archive, history, group, entries: entries.result, sessions: sessions.result });
+      } catch (reason) {
+        error = reason;
+        tx.abort();
+      }
+    };
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(error ?? tx.error ?? new Error("無法更新陣容"));
+  });
+}
+
+const seasonKeys = id => IDBKeyRange.bound([id], [id, []], false, true);
+
+export function updateRoster(group, card, lineup) {
+  return changeRoster(group, [], ({ tx, saves, archive, group: current }) => {
+    if (card.id !== current.card.id || card.editRevision !== (current.card.editRevision ?? 0) + 1) {
+      throw new Error("請重新開啟陣容再儲存。");
+    }
+    if (lineup) {
+      const prior = current.records.find(row => row.side === 0 && row.save.id === lineup.id)?.save;
+      if (prior?.phase !== "lineup" || prior.rev !== lineup.rev || prior.poolKey !== card.poolKey) {
+        throw new Error("開季名單已變更，請重新開啟。");
+      }
+      saves.put({ ...lineup, rev: (prior.rev ?? 0) + 1, updatedAt: new Date().toISOString() });
+      tx.objectStore("analyses").delete(seasonKeys(lineup.id));
+    }
+    archive.put(card);
+  });
+}
+
+export function deleteRoster(expected) {
+  return changeRoster(expected, ["games", "pools", "arenaResults"], ({ tx, saves, archive, history, group, entries, sessions }) => {
+    const id = group.card.id;
+    const linked = new Set(group.records.map(row => row.save.id));
+    const shared = new Set(history.groups.filter(other => other !== group)
+      .flatMap(other => other.records.map(row => row.save.id)).filter(key => linked.has(key)));
+    const removed = new Set([...linked].filter(key => !shared.has(key)));
+    const pools = new Set([group.card.poolKey]);
+    for (const row of entries) {
+      const key = Array.isArray(row.id) ? row.id[0] : row.id;
+      if (history.idFor(key) !== id) continue;
+      archive.delete(row.id);
+      if (row.poolKey) pools.add(row.poolKey);
+      if (shared.size && key !== id && row.rosterId) archive.put({ id: key, rosterId: id });
+    }
+    // Keep a deletion marker so snapshots in shared games cannot recreate this card.
+    if (shared.size || sessions.some(row => row.phase === "draft" && row.arena?.rival.id === id)) {
+      archive.put({ id: [id, "deleted"], deleted: true });
+    }
+    for (const session of sessions) {
+      if (!removed.has(session.id)) continue;
+      pools.add(session.poolKey);
+      saves.delete(session.id);
+      tx.objectStore("games").delete(seasonKeys(session.id));
+      tx.objectStore("analyses").delete(seasonKeys(session.id));
+      if (shared.size && session.id !== id) archive.put({ id: session.id, rosterId: id });
+    }
+    for (const session of sessions) if (!removed.has(session.id)) pools.delete(session.poolKey);
+    for (const row of entries) if (history.idFor(row.id) !== id) pools.delete(row.poolKey);
+    for (const key of pools) if (key) tx.objectStore("pools").delete(key);
+    const results = tx.objectStore("arenaResults").openCursor();
+    results.onsuccess = () => {
+      const cursor = results.result;
+      if (!cursor) return;
+      if (cursor.value.cards.some(key => history.idFor(key) === id)) cursor.delete();
+      cursor.continue();
+    };
+    const ranked = tx.objectStore("analyses").get(RANKED_RESULT);
+    ranked.onsuccess = () => {
+      if (ranked.result?.table.some(row => row.id === id)) tx.objectStore("analyses").delete(RANKED_RESULT);
+    };
+  });
+}
+
 export async function deleteSave(id, expectedRevision, rosterId) {
   const db = await open();
-  const keys = IDBKeyRange.bound([id], [id, []], false, true);
+  const keys = seasonKeys(id);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(["saves", "games", "analyses", "pools", "rosters"], "readwrite");
     const saves = tx.objectStore("saves");
@@ -191,11 +287,10 @@ export async function writeSave(save, { pool, game, rivalGame, cards = [], renam
       if (renameId) tx.objectStore("rosters").put({ id: [renameId, "name"], name: updated.name });
       for (const card of cards) {
         const archive = tx.objectStore("rosters");
-        if (card.id === save.id) archive.put(card);
-        else {
-          const archived = archive.getKey(card.id);
-          archived.onsuccess = () => { if (archived.result == null) archive.add(card); };
-        }
+        const archived = archive.get(card.id);
+        archived.onsuccess = () => {
+          if (!archived.result || (card.id === save.id && (card.editRevision ?? 0) >= (archived.result.editRevision ?? 0))) archive.put(card);
+        };
       }
       if (result) {
         const results = tx.objectStore("arenaResults"), recorded = results.getKey(result.id);

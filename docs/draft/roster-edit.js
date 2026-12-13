@@ -1,7 +1,5 @@
-import { MAX_ROSTER_NAME_LENGTH } from "./arena.js";
-import { leagueLineup, makeSeed, matchesPlayer, newSave, validateLineup } from "./draft.js";
+import { leagueLineup, matchesPlayer, validateLineup } from "./draft.js";
 import { canField } from "./fielding.js";
-import { leagueOptions } from "./league-schedule.js";
 import { canStart } from "./pitching-roles.js";
 import { draftStatsButton, html, labelFor } from "./view.js";
 
@@ -11,7 +9,7 @@ export function rosterRules(card, pool, original) {
   const eligible = new Map(pool.teams.flatMap(team => team.players.map(id => [id, team.id])));
   for (const id of original?.rosters[1] ?? []) eligible.delete(id);
   const clubs = new Map(eligible);
-  card.ids.forEach((id, i) => clubs.set(id, original?.draftClubs?.[i] ?? pool.players[id]?.team));
+  card.ids.forEach((id, i) => clubs.set(id, card.draftClubs?.[i] ?? pool.players[id]?.team));
   for (const round of original?.rounds ?? []) for (const id of round.player) clubs.set(id, round.team);
   const counts = ids => {
     const result = new Map(pool.teams.map(team => [team.id, 0]));
@@ -33,13 +31,11 @@ export function rosterRules(card, pool, original) {
   return { clubs, counts, candidates, valid };
 }
 
-export function editedSeason(card, pool, original, ids, name) {
+export function editedRoster(card, pool, original, ids) {
   const rules = rosterRules(card, pool, original);
   if (!rules.valid(ids)) throw new Error("請確認 40 人不重複，且每支 MLB 球隊都有 1～2 人。");
   const added = ids.filter(id => !card.ids.includes(id));
   if (!added.length) throw new Error("請先更換球員。");
-  name = name.trim();
-  if (!name || name.length > MAX_ROSTER_NAME_LENGTH || name === card.name) throw new Error("請為調整後的陣容取一個新名稱。");
   const replacements = new Map();
   for (const [i, id] of card.ids.entries()) {
     if (!ids.includes(id)) replacements.set(id, added.includes(ids[i]) ? ids[i] : null);
@@ -68,21 +64,14 @@ export function editedSeason(card, pool, original, ids, name) {
   validateLineup(adjusted, ids, pool);
   for (const lineup of Object.values(adjusted.platoon ?? {})) validateLineup({ ...adjusted, lineup }, ids, pool);
 
-  const game = newSave(pool, name, makeSeed(), card.year, original?.aiName);
-  game.phase = "lineup";
-  game.rosters[0] = [...ids];
-  game.draftClubs = ids.map(id => rules.clubs.get(id));
-  game.configs = [adjusted];
-  if (original && !original.expansion) {
-    game.rosters[1] = [...original.rosters[1]];
-    game.configs.push(structuredClone(original.configs[1]));
-  } else {
-    game.expansion = structuredClone(original?.expansion ?? leagueOptions({ ownership: "parallel" }));
-    const park = game.expansion.homePark;
-    if (park?.name === card.name + "主場") park.name = name + "主場";
-    if (original?.arena) game.arena = structuredClone(original.arena);
-  }
-  return game;
+  return { id: card.id, name: card.name, year: card.year, createdAt: card.createdAt, poolKey: card.poolKey,
+    ids: [...ids], config: adjusted, draftClubs: ids.map(id => rules.clubs.get(id)), editRevision: (card.editRevision ?? 0) + 1 };
+}
+
+// Keep season-specific settings and the opponent, without rewriting past box scores.
+export function applyRoster(save, card) {
+  return { ...save, rosters: [[...card.ids], save.rosters[1]], configs: [structuredClone(card.config), ...save.configs.slice(1)],
+    draftClubs: card.draftClubs, editRevision: card.editRevision };
 }
 
 export function bindRosterEdit(root, card, pool, original, commit) {
@@ -90,8 +79,6 @@ export function bindRosterEdit(root, card, pool, original, commit) {
   const teams = new Map(pool.teams.map(t => [t.id, t.shortNameZh]));
   const stack = [[...card.ids]];
   let selected = null;
-  const suffix = " 微調版";
-  const proposed = card.name.slice(0, MAX_ROSTER_NAME_LENGTH - suffix.length).replace(/[\uD800-\uDBFF]$/, "") + suffix;
   const teamOf = id => teams.get(rules.clubs.get(id)) ?? "未登錄";
   const describe = id => html(teamOf(id)) + " · " + labelFor(pool, id);
   const role = p => p.roles.includes("pitching") ? (canStart(p) ? "SP" : "RP") : p.position;
@@ -105,18 +92,16 @@ export function bindRosterEdit(root, card, pool, original, commit) {
     const clubs = new Set(choices.map(id => rules.clubs.get(id)));
     const issues = [...counts].filter(([, n]) => n < 1 || n > 2).map(([id, n]) => html(teams.get(id)) + " " + n + " 人");
     if (ids.some(id => !teams.has(rules.clubs.get(id)))) issues.push("請換下未登錄球員");
-    const name = root.querySelector('[name="version"]')?.value ?? proposed;
     root.innerHTML = '<div class="stack">' + (selected == null
-      ? '<p class="help">點選要換下的球員。可連續換人，每隊保留 1～2 人。另存後會進入新球季的開季陣容，原存檔與戰績不變。</p>'
+      ? '<p class="help">點選要換下的球員。可連續換人，每隊保留 1～2 人。儲存會直接更新「' + html(card.name) + '」，不會新增存檔。已開打的球季與戰報維持原名單。</p>'
         + (issues.length ? '<p class="status-note">請調整球隊人數：' + issues.join("、") + '</p>' : "")
       : '<div class="buttons">' + control("返回名單", "back") + '<strong>換下 ' + describe(selected) + '</strong></div>'
         + '<p class="help">' + (counts.get(rules.clubs.get(selected)) === 1 ? "原隊只剩 1 人，請從同隊補進。" : "只列出符合球隊名額的選秀球員。") + '</p>')
       + '<div' + (selected != null || !stack[1] ? ' hidden' : '') + '><div class="stack"><div class="buttons">'
       + control("復原上一步", "undo") + '<strong>已更換 ' + outgoing.length + ' 人</strong></div>'
       + (outgoing.length ? '<div class="meta">換出 · ' + outgoing.map(describe).join("、") + '<br>換入 · ' + incoming.map(describe).join("、") + '</div>' : "")
-      + '<label>新陣容名稱<input name="version" maxlength="' + MAX_ROSTER_NAME_LENGTH + '" value="' + html(name) + '"></label>'
       + '<button class="btn btn-primary" type="button" data-edit="save"' + (!outgoing.length || !rules.valid(ids) ? " disabled" : "")
-      + '>另存新陣容</button><div role="alert"></div></div></div>'
+      + '>儲存變更</button><div role="alert"></div></div></div>'
       + '<label>搜尋球員<input type="search" placeholder="姓名或別名"></label>'
       + '<div class="form-grid"><select aria-label="篩選球隊"><option value="">全部球隊</option>'
       + [...clubs].map(id => '<option value="' + id + '">' + html(teams.get(id) ?? "未登錄") + '（' + (counts.get(id) ?? 0) + ' 人）</option>').join("")
@@ -152,9 +137,9 @@ export function bindRosterEdit(root, card, pool, original, commit) {
     const action = button.dataset.edit;
     if (action === "save") {
       try {
-        const game = editedSeason(card, pool, original, stack.at(-1), root.querySelector('[name="version"]').value);
+        const edited = editedRoster(card, pool, original, stack.at(-1));
         button.disabled = true;
-        await commit(game);
+        await commit(edited);
       } catch (error) {
         button.disabled = false;
         root.querySelector('[role="alert"]').textContent = error.message;

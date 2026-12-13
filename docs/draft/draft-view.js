@@ -1,6 +1,6 @@
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { arenaHome, publicArenaView, rosterArenaForm, rosterDownloadButton } from "./arena-view.js";
-import { rosterReplaySource } from "./arena.js";
+import { pendingLineup, rosterReplaySource } from "./arena.js";
 import { canField } from "./fielding.js";
 import { canStart } from "./pitching-roles.js";
 import { positionBadge } from "./report-ui.js";
@@ -42,6 +42,13 @@ function savedGameRow(save, side = null) {
     + '</li>';
 }
 
+function deleteRosterButton(card, compact = false) {
+  return button(compact ? "刪除" : "刪除陣容", "delete-roster", {
+    cls: compact ? "save-delete" : "btn-small btn-danger",
+    data: 'data-id="' + html(card.id) + '" aria-haspopup="dialog" aria-label="刪除陣容 ' + html(card.name) + '"',
+  });
+}
+
 function rosterList(groups, drafts) {
   const rosterRows = groups.map(({ card, records }) => {
     const matches = records.filter(({ save }) => save.arena).length;
@@ -49,7 +56,7 @@ function rosterList(groups, drafts) {
     const detail = [card.year + " 年", matches ? "對戰 " + matches + " 季" : "", reruns ? "重跑 " + reruns + " 次" : ""];
     return '<li>' + button('<span><strong>' + html(card.name) + '</strong><br><small class="meta">'
       + html(detail.filter(Boolean).join(" · ")) + '</small></span><span class="save-continue">開啟</span>', "open-roster",
-    { cls: "save-open roster-open", data: 'data-id="' + html(card.id) + '"' }) + '</li>';
+    { cls: "save-open roster-open", data: 'data-id="' + html(card.id) + '"' }) + deleteRosterButton(card, true) + '</li>';
   });
   return (groups.length ? '<ul class="save-list" aria-label="已存陣容">' + rosterRows.join("") + '</ul>' : "")
     + (drafts.length ? '<h3 class="section-heading">未完成選秀</h3><ul class="save-list">'
@@ -72,10 +79,10 @@ export function rosterView(group, cards, selected, ready, publicCards = []) {
   return '<div class="stack"><div class="buttons">' + button("返回繼續遊戲", "home", { cls: "btn-small" })
     + '</div><section class="panel"><div class="panel-head"><h1 id="roster-title" tabindex="-1">' + html(card.name) + '</h1>'
     + button("改名", "rename-roster", { cls: "btn-small", data: 'aria-haspopup="dialog"' }) + '</div>'
-    + '<div class="buttons">' + button(rosterReplaySource(group) ? "重跑球季" : "開始球季", "roster-replay", { cls: "btn-primary" })
+    + '<div class="buttons">' + button(pendingLineup(group) ? "繼續排陣" : rosterReplaySource(group) ? "重跑球季" : "開始球季", "roster-replay", { cls: "btn-primary" })
     + button("微調 40 人名單", "edit-roster", { data: 'aria-haspopup="dialog"' })
     + button("查看 40 人名單", "arena-card", { data: 'data-id="' + html(card.id) + '" aria-haspopup="dialog"' })
-    + rosterDownloadButton(card.id) + '</div>'
+    + rosterDownloadButton(card.id) + deleteRosterButton(card) + '</div>'
     + (card.lineupAdjusted ? '<p class="help roster-lineup-note">匯入時已依目前的守位與投手資格調整舊排陣。</p>' : '')
     + rosterArenaForm(card, opponents, ready, publicCards) + '</section><section class="panel">' + nav
     + (items.length ? '<ul class="save-list" aria-label="' + label + '">' + items.map(({ save, side }) => savedGameRow(save, side)).join("") + '</ul>'
