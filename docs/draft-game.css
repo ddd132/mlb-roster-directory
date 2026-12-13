@@ -962,3 +962,29 @@ dialog::backdrop { background: #1e2f4475; backdrop-filter: blur(3px); }
   .screen-tabs { gap: .1rem; padding: .2rem; }
   .screen-tabs button { font-size: .75rem; padding-inline: .12rem; }
 }
+
+.basic-summary {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .5rem; margin: .8rem 0; padding: .6rem .8rem; border: 1px solid var(--line);
+  background: var(--blue-soft); border-radius: 12px; font-size: .88rem; font-weight: 700;
+}
+.basic-summary span { overflow-wrap: anywhere; }
+#basic-form { grid-template-columns: minmax(0, 1fr); }
+#basic-form fieldset {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem;
+  min-width: 0; margin: 0; padding: 1rem; border: 1px solid var(--line); border-radius: 14px;
+}
+#basic-form legend { font-weight: 800; color: var(--grass); padding: 0 .4rem; }
+#basic-form .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#basic-form :is(label, input, select) { min-width: 0; max-width: 100%; }
+#basic-form [aria-pressed=true] { background: var(--grass); color: white; }
+#basic-form .pf-row { display: grid; grid-template-columns: 4em 1fr 4em; align-items: center; gap: .5rem; }
+#basic-form input[type=range] { width: 100%; accent-color: var(--grass); padding: 0; min-height: 32px; }
+#basic-form output { text-align: right; font-variant-numeric: tabular-nums; }
+#basic-form :disabled:not(fieldset) { opacity: .6; cursor: not-allowed; }
+#basic-form .btn-primary { position: sticky; bottom: 0; }
+@media (max-width: 640px) {
+  #basic-form .form-grid { grid-template-columns: minmax(0, 1fr); }
+  #basic-form fieldset { padding: .75rem; }
+  #basic-form .btn { min-height: 44px; }
+}

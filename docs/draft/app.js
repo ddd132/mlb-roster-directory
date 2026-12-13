@@ -1,3 +1,4 @@
+import { settingsPanel, settingsSummary } from "./basic-settings.js";
 import { fetchLiveRoster, fetchPerson, fetchSnapshot, normalizePerson, readLastRoster, rememberRoster } from "../mlb.js";
 import { loadArchive } from "../history-data.js";
 import { advanceSeason } from "./box-score.js";
@@ -15,7 +16,7 @@ import { FORECAST_VERSION } from "./forecast-talent.js";
 import { forecastView } from "./forecast-view.js";
 import { DEFAULT_LEADER_METRIC, leagueLeaderResults, newLeaderFilters } from "./league-leaders.js";
 import { clubPlayerStats, clubReportStats, gameId, leagueBatchComplete, leagueBatchGoal, leagueWeeks } from "./league-progress.js";
-import { ARENA_RIVAL, leagueOptions } from "./league-schedule.js";
+import { ARENA_RIVAL, leagueOptions, withHomePark } from "./league-schedule.js";
 import { leagueDashboard, leagueForecastView, leagueMonthReport, leagueOpening, leagueReport, openingRosterEditor } from "./league-view.js";
 import { VERSION, makePool, validateSnapshot, withBaserunning } from "./model.js";
 import { RATING_VERSION, withRatings } from "./rating.js";
@@ -47,6 +48,7 @@ const page = {
   statClub: 0, rosterId: "", rosterTab: "", rankedResult: null, rankedRun: null, rankedSort: "points",
   homeMode: "league", reportTab: "key", reportSide: 0, screenSections: {},
 };
+let opening = defaultOpening(), arenaOpening = defaultOpening("我的挑戰者");
 let archive, forecastArchive, snapshot, save, pool, schedule, worker, leaguePlan;
 let historicalStats, draftStatsRequest, activeDraftStatsPlayer, rosterCardPool;
 let saves = [], historyIndex = rosterHistory([], []);
@@ -107,6 +109,9 @@ async function loadPublicRosters() {
 }
 
 function render() {
+  const settings = document.querySelector(".header-actions [data-action=basic-settings]");
+  settings.hidden = page.view !== "home" && (!save?.expansion || ["roster", "ranked", "report"].includes(page.view));
+  settings.disabled = page.running;
   const previous = document.body.dataset.gameView;
   document.body.dataset.gameView = page.view;
   if (page.view !== "report" && dialog.classList.contains("is-report-sheet")) {
@@ -116,6 +121,9 @@ function render() {
   if (page.view === "home") {
     content.innerHTML = home({ snapshot, archive, history: historyIndex, seed: page.seed,
       ready: Boolean(snapshot && archive), refreshing: page.refreshing, publicCards, mode: page.homeMode });
+    document.getElementById("new-game").elements.name.value = opening.name;
+    updateOpeningOptions();
+    document.getElementById("new-arena").elements.name.value = arenaOpening.name;
     updateArenaOptions(document.getElementById("new-arena"));
     return;
   }
@@ -471,7 +479,7 @@ async function prepareSave(selected, data) {
   savedPool = withBaserunning(savedPool, archive);
   await command("pool", { pool: savedPool });
   pool = savedPool;
-  save = historyIndex.namedSave(selected);
+  save = withHomePark(historyIndex.namedSave(selected));
   schedule = makeSchedule(save.year, save.seed);
   page.month = "all";
   page.game = null;
@@ -559,8 +567,16 @@ async function startNew(form) {
     if (rival.published) rival = { ...importRosterCard(JSON.stringify(rival), gamePool), published: true };
   }
   const game = rival ? arenaSave({ ...initial, poolKey: gamePool.key }, rival, challenger) : initial;
-  if (!rival && input.get("mode") === "league") game.expansion = leagueOptions(Object.fromEntries(input));
+  if ((!rival && input.get("mode") === "league") || (arena && !useSaved)) {
+    const initialSettings = arena ? arenaOpening : opening;
+    const expansion = { ...initialSettings.expansion, ownership: arena ? "parallel" : input.get("ownership") };
+    if (expansion.homePark?.name === initialSettings.name + "主場") expansion.homePark = { ...expansion.homePark, name: nickname + "主場" };
+    game.expansion = withHomePark({ name: nickname, expansion }).expansion;
+  }
+  if (arena) game.expansion = withHomePark(game).expansion;
   await prepareSave(await writeSave(game, { pool: gamePool, cards: entrants.filter(card => !card.published) }), gamePool);
+  if (!arena) opening = defaultOpening();
+  else if (!useSaved) arenaOpening = defaultOpening("我的挑戰者");
   if (challenger) {
     page.rosterId = challenger.id;
     page.rosterTab = "matches";
@@ -725,7 +741,7 @@ async function beginSeason() {
     const next = startLeague(save, leaguePlan);
     save = await writeSave(next, { cards: save.replayOf || save.cardId ? [] : [rosterCard(next)] });
     moveTo("season");
-    await simulateLeague("week");
+    await simulateLeague(save.expansion.pace ?? "week");
     return;
   }
   save.rosters.forEach((ids, side) => validateLineup(save.configs[side], ids, pool));
@@ -766,7 +782,7 @@ async function rosterReplay() {
 
 function forecastKey() {
   const version = leaguePlan ? (save.arena ? "arena-" : "league-") + LEAGUE_VERSION : FORECAST_VERSION;
-  return "forecast|" + version + "|" + JSON.stringify(leaguePlan ? save.configs.slice(0, 1) : save.configs);
+  return "forecast|" + version + "|" + JSON.stringify(leaguePlan ? [save.configs[0], save.expansion.homePark, save.expansion.division, save.expansion.schedule] : save.configs);
 }
 
 async function openForecast() {
@@ -946,12 +962,14 @@ function updateOpeningOptions() {
   const mode = document.getElementById("game-mode");
   if (!mode) return;
   document.getElementById("league-options").hidden = mode.value !== "league";
-  document.getElementById("league-division-option").hidden = document.getElementById("league-schedule-mode").value !== "division";
+  document.getElementById("basic-preview").innerHTML = mode.value === "league" ? settingsSummary(opening) : "";
 }
 
 function updateArenaOptions(form) {
   const { arenaMode, rival, challenger, name } = form.elements;
   const useSaved = arenaMode.value === "saved";
+  const preview = form.querySelector(".arena-preview");
+  if (preview) preview.innerHTML = useSaved ? "" : settingsSummary(arenaOpening);
   name.closest("label").hidden = useSaved;
   name.disabled = useSaved;
   challenger.closest("label").hidden = !useSaved;
@@ -1253,7 +1271,60 @@ function goHome() {
   if (fromRoster) document.getElementById("saved-rosters")?.scrollIntoView({ block: "start" });
 }
 
+function defaultOpening(name = "我的球隊") {
+  return withHomePark({ name, expansion: leagueOptions() });
+}
+
+async function openSettings() {
+  const arena = page.view === "home" && page.homeMode === "arena";
+  const form = document.getElementById(arena ? "new-arena" : "new-game");
+  let source = save;
+  if (form) {
+    if (arena && form.elements.arenaMode.value === "saved") return announce("帶入兩隊陣容後，可在開季陣容調整第 32 隊的基礎設定。");
+    if (!arena && form.elements.mode.value !== "league") return announce("雙隊對戰沒有擴編主場設定，請先切換至擴編聯賽。");
+    if (!arena) selectHomeMode("league");
+    const initial = arena ? arenaOpening : opening;
+    const name = form.elements.name.value.trim() || initial.name;
+    const park = initial.expansion.homePark;
+    source = { ...initial, arena, name, expansion: { ...initial.expansion,
+      homePark: park.name === initial.name + "主場" ? { ...park, name: name + "主場" } : park } };
+  }
+  if (!source?.expansion) return;
+  const panel = settingsPanel(source, (!form && pool?.parks) || (await loadForecastData()).minor.parks);
+  showModal("⚙️ 基礎設定", panel.markup, "取消");
+  dialog.scrollTop = 0;
+  panel.bind(dialog.querySelector("#basic-form"), next => inAction(async () => {
+    if (form) {
+      form.elements.name.value = next.name;
+      if (arena) {
+        arenaOpening = next;
+        updateArenaOptions(form);
+      } else {
+        opening = next;
+        updateOpeningOptions();
+      }
+    } else {
+      const plan = leaguePlan && createLeague(leagueInput(next), pool);
+      if (plan && next.phase === "season" && !next.played.length) next = startLeague(next, plan);
+      const renameId = next.name !== save.name && save.phase !== "draft"
+        ? historyIndex.idFor(save.cardId ?? save.replayOf ?? save.id) : undefined;
+      save = await writeSave(next, { renameId });
+      if (plan) {
+        leaguePlan = plan;
+        await ensureWorker();
+        await command("league-plan", { save: leagueInput(save) });
+        page.forecast = await loadAnalysis(save.id, forecastKey());
+      }
+      if (renameId) await refreshLocalSaves();
+      render();
+    }
+    dialog.close();
+    announce("已套用基礎設定。");
+  }));
+}
+
 const actions = {
+  "basic-settings": openSettings,
   seed: () => { document.getElementById("start-seed").value = page.seed = makeSeed(); },
   "refresh-pool": refreshSource,
   reload: () => location.reload(),
@@ -1511,7 +1582,7 @@ document.addEventListener("change", ({ target }) => {
     }
     updateRosterEditor(target.form);
   }
-  if (["game-mode", "league-schedule-mode"].includes(target.id)) updateOpeningOptions();
+  if (target.id === "game-mode") updateOpeningOptions();
   if (target.form?.id === "new-arena") updateArenaOptions(target.form);
   if (target.id === "league-lineup-hand") {
     page.hand = value;

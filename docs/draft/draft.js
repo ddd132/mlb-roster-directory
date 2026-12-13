@@ -142,6 +142,11 @@ export function pickRound(save, pool, number, ids) {
       const players = ids.map(id => pool.players[id]);
       return round.solo ? leagueLineup(players) : automaticLineup(players);
     });
+    if (updated.expansion?.draftStrategy) {
+      updated.configs[0].strategy = updated.expansion.draftStrategy;
+      updated.expansion = { ...updated.expansion };
+      delete updated.expansion.draftStrategy;
+    }
     if (gm) updated.configs[1] = configureGm(updated, pool, updated.configs[1]);
     updated.phase = "lineup";
   }
@@ -162,7 +167,8 @@ export function newSave(pool, name, seed, year, aiName = "電腦隊") {
 export function replaySeason(original, pool, cardId = original.cardId ?? original.replayOf ?? original.id) {
   return { ...newSave(pool, original.name, original.seed, original.year, original.aiName),
     order: original.order, rounds: original.rounds, rosters: original.rosters, configs: original.configs,
-    expansion: original.expansion, phase: "lineup", cardId, replayOf: original.id, simulationSeed: makeSeed(),
+    expansion: original.expansion && { ...original.expansion, homePF: 100,
+      homePark: { name: original.name + "主場", runs: 100, hr: 100, hits: 100 } }, phase: "lineup", cardId, replayOf: original.id, simulationSeed: makeSeed(),
     ...(original.arena ? { arena: original.arena } : {}) };
 }
 

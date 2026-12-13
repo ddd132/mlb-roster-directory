@@ -165,7 +165,7 @@ export function importRosterCard(input, pool, { refreshLineup = false } = {}) {
     }
   }
   if (card.ids.includes(raw.priority)) config.priority = raw.priority;
-  if (["balanced", "leverage", "rest"].includes(raw.strategy)) config.strategy = raw.strategy;
+  if (["balanced", "leverage", "rest", "bullpen"].includes(raw.strategy)) config.strategy = raw.strategy;
   const validate = source => {
     validateLineup(config, card.ids, source);
     for (const lineup of Object.values(config.platoon ?? {})) validateLineup({ ...config, lineup }, card.ids, source);

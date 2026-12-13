@@ -162,13 +162,13 @@ export async function saveAnalysis(id, number, analysis) {
   });
 }
 
-export async function writeSave(save, { pool, game, rivalGame, cards = [] } = {}) {
+export async function writeSave(save, { pool, game, rivalGame, cards = [], renameId } = {}) {
   const db = await open();
   const [encoded, rivalEncoded] = await Promise.all([game, rivalGame].map(row => row ? encode(row) : null));
   const updated = { ...save, rev: (save.rev ?? 0) + 1, updatedAt: new Date().toISOString() };
   const result = arenaResult(updated);
   const stores = ["saves", ...(pool ? ["pools"] : []), ...(encoded || rivalEncoded ? ["games"] : []),
-    ...(cards.length ? ["rosters"] : []), ...(result ? ["arenaResults"] : [])];
+    ...(cards.length || renameId ? ["rosters"] : []), ...(result ? ["arenaResults"] : [])];
   return new Promise((resolve, reject) => {
     const tx = db.transaction(stores, "readwrite");
     const saves = tx.objectStore("saves");
@@ -188,6 +188,7 @@ export async function writeSave(save, { pool, game, rivalGame, cards = [] } = {}
       if (pool) tx.objectStore("pools").put(pool);
       if (encoded) tx.objectStore("games").add(encoded, [save.id, game.number]);
       if (rivalEncoded) tx.objectStore("games").add(rivalEncoded, [save.id, "r" + rivalGame.number]);
+      if (renameId) tx.objectStore("rosters").put({ id: [renameId, "name"], name: updated.name });
       for (const card of cards) {
         const archive = tx.objectStore("rosters");
         if (card.id === save.id) archive.put(card);

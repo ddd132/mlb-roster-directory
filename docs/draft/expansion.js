@@ -5,7 +5,7 @@ import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { simulateGame } from "./game.js";
 import { catcherLimits, fieldTeam, leagueStarter, recentLoad, restingReliever } from "./lineup.js";
 import { beginPlayoffs, nextPlayoffRound, playoffMatch, playoffSeeds, rankClubs, recordMeeting, ROUNDS } from "./league-playoffs.js";
-import { ARENA_RIVAL, EXPANSION_TEAM, gameDate, makeArenaSchedule, makeLeagueSchedule } from "./league-schedule.js";
+import { ARENA_RIVAL, EXPANSION_TEAM, gameDate, homeParkFor, makeArenaSchedule, makeLeagueSchedule } from "./league-schedule.js";
 import { leagueStatKeys, prepareLeagueStats } from "./league-stats.js";
 import { calibrateLeaguePlayer } from "./league-talent.js";
 import { canStart, starterWorkload } from "./pitching-roles.js";
@@ -74,9 +74,10 @@ export function createLeague(save, pool) {
       players[copy] = { ...players[id], id: copy, originalId: id };
     }
   }
+  const rivalPF = options.rivalPF ?? (options.homePark ? 100 : options.homePF);
   const expansionSite = (id, name, seat) => ({ id, name, nameZh: name, shortNameZh: seat ? seat + " " + name : name,
     league: options.division.slice(0, 2), division: options.division,
-    park: { name: name + "主場", runs: options.homePF, hr: options.homePF, hits: 100 + (options.homePF - 100) * 0.65 } });
+    park: homeParkFor(id === EXPANSION_TEAM ? options : { homePF: rivalPF }, name) });
   const sites = [expansionSite(EXPANSION_TEAM, save.name, rival ? "T32" : ""),
   ...(rival ? [expansionSite(ARENA_RIVAL, rival.name, "T31")] : []),
   ...pool.teams.map(team => ({ id: team.id, name: team.nameZh, nameZh: team.nameZh, shortNameZh: team.shortNameZh,
@@ -168,6 +169,7 @@ function runMatch(save, plan, league, match, clock) {
     series: match.series, seriesGame: match.game, park: plan.teams[match.home].park, postseason: post, round: match.round,
     clubs: teams.map((team, side) => ({ name: team.name, games: records[side].games, lastDay: records[side].lastDay,
       startingOuts: records[side].startingOuts, bullpenOuts: records[side].bullpenOuts,
+      ...(team.gameConfig?.strategy === "bullpen" && !post ? { previousActive: records[side].active } : {}),
       opening: records[side].opening, roster: team.ids, platoon: team.config.platoon })) };
   const request = { seed: (save.simulationSeed ?? save.seed) + "|league|" + match.home + "|" + match.away + "|" + clock.day, year: save.year,
     rosters: teams.map(team => team.ids), configs: teams.map(team => team.gameConfig), usage: records.map(record => record.usage),

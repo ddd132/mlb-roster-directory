@@ -9,13 +9,16 @@ export const SERIES_GAMES = 3;
 const wrap = index => (index + SIZE) % SIZE;
 
 export function leagueOptions(input = {}) {
+  const park = input.homePark;
+  const structured = park && [park.runs, park.hr, park.hits].every(Number.isFinite);
   const parked = Number(input.homePF);
   const division = DIVISIONS.includes(input.division) ? input.division : DIVISIONS[0];
   return {
     ownership: input.ownership === "parallel" ? "parallel" : "expansion",
     schedule: input.schedule === "division" ? "division" : "balanced",
     division,
-    homePF: Number.isFinite(parked) && parked >= 80 && parked <= 125 ? parked : 100,
+    ...(structured ? { homePark: { name: park.name, runs: park.runs, hr: park.hr, hits: park.hits } } : {}),
+    homePF: structured ? park.runs : Number.isFinite(parked) && parked >= 80 && parked <= 125 ? parked : 100,
     pace: ["series", "week", "one"].includes(input.pace) ? input.pace : "week",
   };
 }
@@ -304,4 +307,19 @@ export function makeArenaSchedule(teams, seed, year) {
     throw new Error("擂台賽程未通過 162 場及主客場檢查");
   }
   return { days, playerSchedule, rivalSchedule };
+}
+
+// Preserve the original fractional hit factor when opening PF-only seasons.
+export function homeParkFor(options, team) {
+  const { homePF: runs, homePark: park } = leagueOptions(options);
+  const name = park?.name?.trim() || team + "主場";
+  return park ? { ...park, name }
+    : { name, runs, hr: runs, hits: 100 + (runs - 100) * 0.65 };
+}
+
+export function withHomePark(save) {
+  if (!save.expansion) return save;
+  const homePark = homeParkFor(save.expansion, save.name);
+  const legacyRival = save.arena && !save.expansion.homePark ? { rivalPF: save.expansion.homePF } : {};
+  return { ...save, expansion: { ...save.expansion, ...legacyRival, homePark, homePF: homePark.runs } };
 }

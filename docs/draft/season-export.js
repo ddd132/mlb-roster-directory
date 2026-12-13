@@ -1,3 +1,4 @@
+import { withHomePark } from "./league-schedule.js";
 import { taipeiTime } from "../mlb.js";
 import { addGameTotals, BAT_KEYS, blankStats, fieldTotals, PITCH_KEYS, rates } from "./box-score.js";
 import { isLegacyReserve } from "./callups.js";
@@ -156,6 +157,8 @@ function playerTables(save, pool, plan, clubs, postTotals) {
 
 export async function exportSeason(save, pool, plan, { forecast = null, progress = () => true,
   readGame = loadGameRecord, readAnalysis = loadAnalysis, date = new Date() } = {}) {
+  save = withHomePark(save);
+  const park = save.expansion?.homePark;
   const clubs = getClubs(save, plan);
   const teamNames = plan ? Object.fromEntries(Object.values(plan.teams).map(team => [team.id, team.shortNameZh]))
     : Object.fromEntries(clubs.map(team => [team.id, team.name]));
@@ -201,7 +204,8 @@ export async function exportSeason(save, pool, plan, { forecast = null, progress
   const title = "球季報告 · " + clubs.map(club => club.name).join("／");
   const subtitle = save.year + " 年球季 · 例行賽 " + save.played.length + " / 162 場"
     + " · " + (save.phase === "complete" ? "已完成" : "進行中") + " · 存檔 " + clock(save.updatedAt);
-  const notes = (champion != null ? '<p><strong>冠軍</strong> ' + html(name(champion)) + '</p>' : "")
+  const notes = (park ? '<p>主場 · ' + html(park.name) + ' · 得分 PF ' + park.runs + ' · 全壘打 PF ' + park.hr + ' · 安打 PF ' + park.hits + '</p>' : "")
+    + (champion != null ? '<p><strong>冠軍</strong> ' + html(name(champion)) + '</p>' : "")
     + '<p>已打包 ' + savedReports.size + ' 場逐球戰報。' + (save.arena ? "擂台交手共用同一份戰報檔。" : "")
     + (missing.length ? '有 ' + missing.length + ' 場舊戰報未留存，比分保留於逐場戰績。' : "") + '</p>';
   const collapsed = data => data.rows.length ? '<details class="panel"><summary>' + html(data.title)

@@ -226,6 +226,35 @@ function automaticLineupValue(hitters, usage, day, hand) {
   return (player, position) => (batting.get(player.id) ?? matchupRuns(player, hand)) + fieldingValue(player, position) * 0.85;
 }
 
+const atReliefCap = (row, scheduled) => !scheduled.postseason && (row?.reliefGames ?? 0) >= 75;
+
+// Keep yesterday's pure-relief slots between games. Rotation, closer, injured
+// replacements and two-way players stay under the normal roster rules.
+function shuttleRelievers(active, club, pool, usage, day, closer, ready, reasons) {
+  const pure = id => {
+    const p = pool.players[id];
+    return id !== closer && p.roles.length === 1 && p.roles.includes("pitching") && !canStart(p);
+  };
+  const slots = [...active].filter(id => club.roster.includes(id) && pure(id));
+  const previous = club.previousActive.filter(id => club.roster.includes(id) && pure(id) && ready(id));
+  const retained = [...new Set([...previous, ...slots])].slice(0, slots.length);
+  for (const id of slots) active.delete(id);
+  for (const id of retained) active.add(id);
+
+  const load = id => recentLoad(usage[id], day) + (restingReliever(usage[id], day) ? 30 : 0);
+  const tired = retained.filter(id => load(id) >= 10).sort((a,b) => load(b) - load(a));
+  if (!tired.length) return;
+  const fresh = club.roster.filter(id => pure(id) && !active.has(id) && ready(id) && load(id) === 0)
+    .sort((a,b) => (usage[a]?.reliefGames ?? 0) - (usage[b]?.reliefGames ?? 0)
+      || pitchingValue(pool.players[b]) - pitchingValue(pool.players[a]));
+  for (let i = 0; i < Math.min(2, tired.length, fresh.length); i++) {
+    active.delete(tired[i]);
+    active.add(fresh[i]);
+    reasons[tired[i]] = "牛棚輪調休養";
+    reasons[fresh[i]] = "牛棚輪調升上一軍";
+  }
+}
+
 function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, opposingHand) {
   const { starter, expected, rotation } = start;
   const club = scheduled.clubs[side];
@@ -248,7 +277,8 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
   const ready = (id, asStarter) => well(usage, scheduled.day, id) && pitchingRoom(pool.players[id], usage[id],
     { starter: asStarter, high: high.has(id), postseason: scheduled.postseason }) >= 2;
   const activePitch = new Set([starter]);
-  const availableArm = id => ready(id, false)
+  const relay = config.strategy === "bullpen";
+  const availableArm = id => ready(id, false) && (!relay || !atReliefCap(usage[id], scheduled))
     && (!hasCallupOrder || registeredPitch.includes(id) || !restingReliever(usage[id], scheduled.day));
   const layout = [...rotation.filter(id => ready(id, true)), ...pitch.map(p => p.id).filter(availableArm)];
   for (const id of layout) {
@@ -256,6 +286,10 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
     activePitch.add(id);
   }
 
+  const reasons = expected === starter ? {} : { [expected]: "先發輪值休息、傷兵或達局數上限" };
+  if (relay && !scheduled.postseason && club.games && club.previousActive) {
+    shuttleRelievers(activePitch, club, pool, usage, scheduled.day, config.closer, availableArm, reasons);
+  }
   const hand = opposingHand === "L" ? "left" : "right";
   const battingPlan = config.platoon?.[hand] ?? config.lineup;
   const hitters = healthy.filter(p => p.roles.includes("hitting")
@@ -275,7 +309,6 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
     : null;
   const available = registered ? hitters.filter(player => registered.has(player.id)) : hitters;
   const hitting = player => matchupBatting(player, hand);
-  const reasons = expected === starter ? {} : { [expected]: "先發輪值休息、傷兵或達局數上限" };
   if (!ids.includes(starter)) reasons[starter] = "40 人名單外先發新秀遞補 · " + callupInfo(pool, starter, "SP");
   const manualDH = manual ? battingPlan.find(slot => slot.position === "DH")?.id : null;
   const scoring = {
@@ -442,11 +475,12 @@ export function chooseReliever(team, pool, usage, scheduled, situation, forced) 
   if (!situation.injury && !canRemovePitcher(last, situation.inning)) return null;
   const rested = player => recentLoad(usage[player.id], scheduled.day);
   const bench = availableBench(team, pool);
-  const room = player => pitchingRoom(player, usage[player.id], {
+  const relay = team.strategy === "bullpen";
+  const room = player => (!relay || !atReliefCap(usage[player.id], scheduled)) && pitchingRoom(player, usage[player.id], {
     starter: false, high: team.high?.has(player.id), postseason: scheduled.postseason,
   }) >= Math.min(2, 3 - situation.outs);
   const natural = bench.filter(player => player.roles.includes("pitching")
-    && (!team.manualPitching || team.activePitch.has(player.id)) && room(player));
+    && ((!team.manualPitching && !relay) || team.activePitch.has(player.id)) && room(player));
   const { inning, lead, runners = 0 } = situation;
   const save = inning >= 9 && lead > 0 && (lead <= 3 || lead <= runners + 2);
   const finish = save || inning === 8 && situation.crisis;
@@ -480,6 +514,10 @@ export function chooseReliever(team, pool, usage, scheduled, situation, forced) 
     const frequent = Math.max(0, appearances - 0.43 * games - 3);
     const penalty = scheduled.postseason ? 0 : 2.5 * frequent + 12 * Math.max(0, appearances - 74);
     const reserveStarter = scheduled.clubs && !scheduled.postseason && !team.manualPitching && canStart(player);
+    if (relay) {
+      const loadPenalty = scheduled.postseason ? 0 : 4 * Math.max(0, appearances - games * 0.4);
+      return pitchingValue(player) + role - recent * 1.8 - loadPenalty - (canStart(player) ? 20 : 0);
+    }
     return pitchingValue(player) + role - usageCost - pace * 0.8 - penalty - (reserveStarter ? 14 : 0);
   };
   const candidates = byAbility(bullpen, priority);

@@ -169,16 +169,27 @@ function considerPitcher(context, team, opening = false, forced = "") {
       forced ||= "後援完成分工，交棒下一任投手";
     }
   }
+  // A tactical hook never overrides minimum batters or forces a tired arm.
+  let relay = "";
+  if (team.strategy === "bullpen") {
+    if (isStarter) {
+      const cruise = lead >= 6 && current.pitches < 72 && workload < 10;
+      if (current.outs >= (cruise ? 15 : 13) || current.pitches >= 72 || (!cruise && current.bf >= 18))
+        relay = "牛棚車輪戰，先發完成短局數任務";
+    } else if (current.outs >= 4 || (opening && current.outs >= 3) || current.pitches >= 23) {
+      relay = "牛棚車輪戰，短局數接力";
+    }
+  }
   const homeTie = state.home === team.side && lead === 0;
   const preserve = (crisis || opening && state.inning >= 9 && (homeTie || lead > 0 && lead <= 3))
     && !(dominant && runs === 0 && current.pitches < limit - 8)
     && current.id !== team.closer && team.active.has(team.closer) && !team.used.has(team.closer);
-  if (!forced && !preserve && current.pitches + workload * 0.30 < limit) return;
+  if (!forced && !relay && !preserve && current.pitches + workload * 0.30 < limit) return;
   const choice = chooseReliever(team, pool, usage[team.side], schedule,
     { inning: state.inning, lead, outs: state.outs, runners, crisis, homeTie }, Boolean(forced));
   if (!choice && seasonalLimitReached) throw new Error("投球局數上限已到，球隊可用投手與遞補皆已耗盡");
   if (!choice) return;
-  const reason = forced || (preserve ? "高張力局面，安排終結者" :
+  const reason = forced || relay || (preserve ? "高張力局面，安排終結者" :
     isStarter ? "先發接近用球上限" : "後援用球與近期負荷偏高");
   const taxed = schedule.clubs && restingReliever(usage[team.side][choice.id], schedule.day);
   switchPitcher(context, team, choice, taxed ? reason + "，休兵後援緊急登板（FIP +0.50）" : reason);

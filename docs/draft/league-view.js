@@ -1,3 +1,4 @@
+import { settingsSummary, strategyHelp, strategySelect } from "./basic-settings.js";
 import { callupInfo, isLegacyReserve } from "./callups.js";
 import { arenaRivalBrief, arenaRivalReports, arenaSummary } from "./arena-view.js";
 import { innings, rates } from "./box-score.js";
@@ -62,10 +63,7 @@ function manualLineup(save, pool, plan, hand) {
   return { batting: panel("先發打序", form + columns), pitching: panel("輪值與調度", '<div class="form-grid">' + rotation.map((id, index) => '<label>第 ' + (index + 1) + ' 號先發'
       + choose(id, starters, "data-rotation=" + index, "由備用先發補位") + '</label>').join("")
       + '<label>終結者' + choose(closer, bullpen, "data-closer", "由牛棚調度") + '</label>'
-      + '<label>牛棚策略<select id="league-bullpen">'
-      + [["balanced", "依比賽情境"], ["leverage", "勝利組優先"], ["rest", "分散後援負荷"]].map(([value, label]) =>
-        '<option value="' + value + '"' + ((data.strategy ?? "balanced") === value ? " selected" : "") + ">" + label + '</option>').join("")
-      + '</select></label></div>' + pitcherCallupControls(save, pool, plan.teams[0])) };
+      + strategySelect(data.strategy) + '</div>' + strategyHelp + pitcherCallupControls(save, pool, plan.teams[0])) };
 }
 
 function pitcherCallupControls(save, pool, team) {
@@ -143,6 +141,7 @@ export function leagueOpening(save, pool, plan, hand, section) {
   return '<section class="scoreboard"><h1>' + (save.arena ? "第 32 隊陣容" : save.phase === "lineup" ? "開季陣容" : "球隊陣容")
     + '</h1><p class="meta">' + html(save.name) + ' · 26 名現役 · 40 人名單'
     + (save.arena ? ' · 第 31 隊 ' + html(save.arena.rival.name) : '') + '</p></section>'
+    + settingsSummary(save)
     + '<div class="buttons season-controls">' + controls
     + (save.phase === "lineup" ? button("編輯開季 26 人", "edit-opening-roster") : "")
     + button("全聯盟推演", "view", { data: 'data-view="forecast"' }) + '</div>'
@@ -228,14 +227,17 @@ export function leagueDashboard(save, pool, plan, page, weeks, week, stats) {
   const inPost = save.phase === "postseason";
   const nextTitle = inPost ? ROUNDS[league.post.round] : next ? gameId(next) + " · " + shortDate(next.date) + " · 對 " + clubName(plan, next.opponent) : "例行賽結束";
   const canPlayPost = inPost && clubInPlayoffs(league);
-  const regularRemaining = next ? leagueBatchGoal(save, "week").regular - save.played.length : 0;
+  const pace = save.expansion.pace ?? "week";
+  const regularRemaining = next ? leagueBatchGoal(save, pace).regular - save.played.length : 0;
   const partial = next && weeks.at(-1).results.length > 0 && weeks.at(-1).results.length < weeks.at(-1).games.length;
-  const playText = inPost && !canPlayPost ? "完成聯盟季後賽" : !save.played.length ? "模擬第一週" : partial ? "繼續本週" : "模擬下一週";
+  const playText = inPost && !canPlayPost ? "完成聯盟季後賽" : pace === "one" ? (save.arena ? "模擬下一天" : "模擬下一場")
+    : pace === "series" ? "模擬一個系列賽" : !save.played.length ? "模擬第一週" : partial ? "繼續本週" : "模擬下一週";
   const controls = page.running ? button("本場結束後暫停", "pause", { disabled: page.pausing })
-    : save.phase === "complete" ? "" : button(playText, "simulate", { cls: "btn-primary", data: "data-mode=week" });
+    : save.phase === "complete" ? "" : button(playText, "simulate", { cls: "btn-primary", data: "data-mode=" + pace });
   const shortPlay = !page.running && (next || canPlayPost) ? '<details class="league-pace"><summary>其他推進方式</summary><div class="buttons">'
-    + button("模擬一個系列賽", "simulate", { cls: "btn-small", data: "data-mode=series" })
-    + button(save.arena ? "只推進一天" : "只打一場", "simulate", { cls: "btn-small", data: "data-mode=one" }) + '</div></details>' : '';
+    + [["week", "模擬下一週"], ["series", "模擬一個系列賽"], ["one", save.arena ? "只推進一天" : "只打一場"]]
+      .filter(([mode]) => mode !== pace).map(([mode, label]) => button(label, "simulate", { cls: "btn-small", data: "data-mode=" + mode })).join("")
+    + '</div></details>' : '';
   const showWeek = page.leagueSection !== "leaders" && (page.leagueSection !== "stats" || page.statScope === "week");
   const picker = !showWeek ? "" : '<label>查看週次<select id="league-week"' + (page.running ? ' disabled' : '') + '>' + weeks.map(row =>
     '<option value="' + row.key + '"' + (row.key === week.key ? " selected" : "") + '>' + row.label + '</option>').join("") + '</select></label>';
@@ -262,6 +264,7 @@ export function leagueDashboard(save, pool, plan, page, weeks, week, stats) {
     + '<progress id="season-progress" value="' + save.played.length + '" max="162" aria-label="例行賽進度"></progress>'
     + '<p class="meta" id="season-status" role="status">' + (page.running ? page.pausing ? '等本場存檔後暫停' : '準備比賽…' : save.played.length + ' / 162 場戰報已儲存'
       + (league.postGames.length ? ' · ' + league.postGames.length + ' 場季後賽戰報' : '')) + '</p></section>'
+    + settingsSummary(save, page.running)
     + '<div class="buttons season-controls">' + controls
     + button("調整陣容", "view", { data: 'data-view="lineup"', disabled: page.running })
     + (save.played.length && !page.running ? button("下載球季結果", "download-season") : "")

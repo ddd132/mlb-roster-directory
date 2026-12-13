@@ -7,7 +7,7 @@ import { positionBadge } from "./report-ui.js";
 import { matchesPlayer, roleLabel } from "./draft.js";
 import { taipeiTime } from "../mlb.js";
 import { GM_QUOTAS } from "./gm.js";
-import { ARENA_RIVAL, DIVISIONS } from "./league-schedule.js";
+import { ARENA_RIVAL } from "./league-schedule.js";
 import { fieldTeam, positionWarnings } from "./lineup.js";
 import { button, draftStatsButton, html, labelFor, names, panel, positionDisplay, positionName, sectionTabs, sideName, table } from "./view.js";
 
@@ -101,13 +101,9 @@ export function home({ snapshot, archive, history, seed, ready, refreshing, publ
       + '<label>比賽模式<select name="mode" id="game-mode"><option value="league">31 隊擴編聯賽</option><option value="duel">雙隊對戰</option></select></label>'
       + '<div id="league-options" class="form-grid">'
       + '<label>球員歸屬<select name="ownership"><option value="expansion">擴編抽血</option><option value="parallel">平行宇宙</option></select></label>'
-      + '<label>賽程<select name="schedule" id="league-schedule-mode"><option value="balanced">獨立球隊 · 平衡賽程</option><option value="division">指定分區</option></select></label>'
-      + '<label id="league-division-option" hidden>分區<select name="division">' + DIVISIONS.map(key => intOption(key,
-        (key.startsWith("AL") ? "美聯" : "國聯") + ({ East: "東區", Central: "中區", West: "西區" }[key.split(" ")[1]]))).join("") + '</select></label>'
-      + '<label>主場得分 PF<input type="number" name="homePF" min="80" max="125" value="100"></label>'
       + '<p class="meta wide">採擴編抽血時，選中的球員會從原隊移出。</p>'
       + '</div>' + button("換一個種子", "seed", { cls: "btn-small" }) + '</div></details>'
-      + '<button class="btn btn-primary home-start" type="submit"' + (!ready || refreshing ? " disabled" : "") + '>進入選秀大廳</button>'
+      + '<div id="basic-preview"></div><button class="btn btn-primary home-start" type="submit"' + (!ready || refreshing ? " disabled" : "") + '>進入選秀大廳</button>'
       + '</form><p class="help">相同名單快照、種子、陣容與選擇可重現賽季。進度儲存在這台裝置。</p>', "pick-panel"))
     + modePanel("arena", arenaHome(cards, drafts.length > 0, results, ready && !refreshing, publicCards))
     + modePanel("ranked", panel("排位賽", '<p class="meta">讓所有已存陣容一鍵模擬 1,000 或 2,000 個球季。</p><div class="buttons">'

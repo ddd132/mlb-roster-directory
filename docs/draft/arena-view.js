@@ -59,7 +59,7 @@ export function arenaHome(cards, hasDrafts, results, ready, publicCards = []) {
     + '<label>第 32 隊名稱<input name="name" value="我的挑戰者" maxlength="24" required autocomplete="off"></label>'
     + '<label hidden>選擇第 32 隊（你的操作隊伍）<select id="arena-challenger" name="challenger" disabled required>'
     + '<option value="">選擇另一支已選滿 40 人的隊伍</option>' + choices + '</select></label>'
-    + '<div class="buttons"><button type="submit" class="btn btn-primary" disabled>開始第 32 隊選秀</button></div></form>';
+    + '<div class="arena-preview"></div><div class="buttons"><button type="submit" class="btn btn-primary" disabled>開始第 32 隊選秀</button></div></form>';
   const ladder = arenaStandings(results);
   const board = '<details class="subpanel"><summary>擂台積分榜</summary>' + (ladder.length
     ? table(["陣容", "Elo", "交手勝率", "球季", "冠軍", "每場得分", "每場失分"], ladder.map(row => [
