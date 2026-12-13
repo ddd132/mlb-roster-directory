@@ -143,6 +143,7 @@ export function leagueOpening(save, pool, plan, hand, section) {
     + (save.arena ? ' · 第 31 隊 ' + html(save.arena.rival.name) : '') + '</p></section>'
     + settingsSummary(save)
     + '<div class="buttons season-controls">' + controls
+    + button("微調 40 人名單", "edit-roster", { data: 'aria-haspopup="dialog"' })
     + (save.phase === "lineup" ? button("編輯開季 26 人", "edit-opening-roster") : "")
     + button("全聯盟推演", "view", { data: 'data-view="forecast"' }) + '</div>'
     + sectionTabs("opening", [

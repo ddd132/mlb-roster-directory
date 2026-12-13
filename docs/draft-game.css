@@ -851,12 +851,11 @@ dialog::backdrop { background: #1e2f4475; backdrop-filter: blur(3px); }
 .broadcast-final strong span { color: #ADC0B8; font-size: .6em; }
 .broadcast-lines { max-width: 100%; overflow: auto; border: 1px solid #ffffff30; border-radius: 10px; background: #ffffff0b; scrollbar-width: thin; }
 .broadcast-lines table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: .75rem; }
-.broadcast-lines :is(td, th) { text-align: center; border-color: #ffffff20; color: #F4F5EA; background: transparent; padding: .5rem .12rem; }
+.broadcast-lines :is(td, th) { text-align: center; border-color: #ffffff20; color: #F4F5EA; padding: .5rem .12rem; }
 .broadcast-lines thead th { color: #BFCFC8; font-size: .69rem; }
 .broadcast-lines th:first-child { width: 22%; text-align: left; padding-left: .5rem; }
 .broadcast-lines tbody th span { display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
-.broadcast-lines tbody tr:nth-child(even) { background: transparent; }
-.broadcast-lines tr > th:first-child { background: #28394b; }
+.broadcast-lines table :is(thead, tbody, tr, th, td) { background: #28394b; }
 .broadcast-lines td.report-total { color: #F3D69A; font-weight: 800; }
 .report-tabs { position: sticky; top: 43px; z-index: 2; }
 .report-tabs button { font-size: .9rem; }
@@ -988,3 +987,11 @@ dialog::backdrop { background: #1e2f4475; backdrop-filter: blur(3px); }
   #basic-form fieldset { padding: .75rem; }
   #basic-form .btn { min-height: 44px; }
 }
+
+#roster-edit .draft-candidate { grid-template-columns: 2rem minmax(0, 1fr) auto; }
+#roster-edit .draft-candidate b { white-space: normal; }
+#roster-edit .draft-candidate > span { color: var(--grass-dark); font-size: .85rem; font-weight: 700; }
+#roster-edit .draft-candidate > small { background: #eef0e8; text-align: center; border-radius: 6px; padding: .25rem 0; }
+#roster-edit .meta { font-size: .8rem; font-weight: 500; overflow-wrap: anywhere; }
+#roster-edit [role="status"] { margin-top: .8rem; }
+#roster-edit [role="alert"]:empty { display: none; }

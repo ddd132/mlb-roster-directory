@@ -73,6 +73,7 @@ export function rosterView(group, cards, selected, ready, publicCards = []) {
     + '</div><section class="panel"><div class="panel-head"><h1 id="roster-title" tabindex="-1">' + html(card.name) + '</h1>'
     + button("改名", "rename-roster", { cls: "btn-small", data: 'aria-haspopup="dialog"' }) + '</div>'
     + '<div class="buttons">' + button(rosterReplaySource(group) ? "重跑球季" : "開始球季", "roster-replay", { cls: "btn-primary" })
+    + button("微調 40 人名單", "edit-roster", { data: 'aria-haspopup="dialog"' })
     + button("查看 40 人名單", "arena-card", { data: 'data-id="' + html(card.id) + '" aria-haspopup="dialog"' })
     + rosterDownloadButton(card.id) + '</div>'
     + (card.lineupAdjusted ? '<p class="help roster-lineup-note">匯入時已依目前的守位與投手資格調整舊排陣。</p>' : '')
@@ -331,6 +332,7 @@ export function lineupView(save, pool, schedule, section) {
   return '<section class="scoreboard"><h1>球隊與陣容</h1><p class="meta">安排 ' + sideName(save, 0)
     + ' 的九人打序、五人輪值與替補。每場會依健康、負荷與比分調度。</p></section>'
     + (editable ? '<div class="buttons season-controls">' + button("確認陣容，進入球季", "start-season", { cls: "btn-primary" })
+      + button("微調 40 人名單", "edit-roster", { data: 'aria-haspopup="dialog"' })
       + button("球季與系列賽推演", "view", { data: 'data-view="forecast"' })
       + button("自動排陣", "auto-lineup") + "</div>" : "")
     + sectionTabs("duel", [

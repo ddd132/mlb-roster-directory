@@ -1,3 +1,4 @@
+import { bindRosterEdit } from "./roster-edit.js";
 import { settingsPanel, settingsSummary } from "./basic-settings.js";
 import { fetchLiveRoster, fetchPerson, fetchSnapshot, normalizePerson, readLastRoster, rememberRoster } from "../mlb.js";
 import { loadArchive } from "../history-data.js";
@@ -762,6 +763,42 @@ async function replay() {
   else await beginSeason();
 }
 
+async function editRoster() {
+  const group = page.view === "roster" ? findRoster(page.rosterId) : null;
+  const original = group ? group.records.find(row => row.save.id === group.card.id)?.save : save;
+  const card = group ? group.card : rosterCard(save);
+  const source = group ? await loadPool(card.poolKey) : pool;
+  if (!source || !card) throw new Error("找不到這套陣容的開局名單。");
+  showModal("微調 40 人名單", '<div id="roster-edit"></div>', "取消", false, "edit");
+  rosterCardPool = source;
+  bindRosterEdit(dialog.querySelector("#roster-edit"), card, source, original, async game => {
+    dialog.inert = true;
+    const preventClose = event => event.preventDefault();
+    dialog.addEventListener("cancel", preventClose);
+    try {
+      const created = await writeSave(game, { cards: [rosterCard(game)] });
+      try {
+        await refreshLocalSaves();
+        await prepareSave(created, source);
+      } catch (error) {
+        dialog.close();
+        if (findRoster(game.id)) openRoster(game.id);
+        announce("新陣容已儲存，開季陣容載入失敗。" + error.message, "error");
+        return;
+      }
+      page.rosterId = game.id;
+      page.rosterTab = game.arena ? "matches" : "seasons";
+      dialog.close();
+      moveTo("lineup");
+      announce("已另存「" + game.name + "」。原陣容與戰績已保留。"
+        + (card.config.openingRoster && !game.configs[0].openingRoster ? "換人影響登錄資格，請重新確認自動安排的 26 人名單。" : ""));
+    } finally {
+      dialog.inert = false;
+      dialog.removeEventListener("cancel", preventClose);
+    }
+  });
+}
+
 async function rosterReplay() {
   const group = findRoster(page.rosterId);
   const original = rosterReplaySource(group);
@@ -1373,6 +1410,7 @@ const actions = {
     document.querySelector('.roster-tabs [aria-current="page"]')?.focus({ preventScroll: true });
   },
   "roster-replay": rosterReplay,
+  "edit-roster": editRoster,
   "arena-card": async el => {
     const id = el.dataset.id;
     const card = id ? findRoster(id)?.card : rosterCard(save);
