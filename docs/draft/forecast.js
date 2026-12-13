@@ -1,6 +1,6 @@
 import { makeSchedule } from "./draft.js";
 import { BASELINE, FORECAST_VERSION, prepareTalent } from "./forecast-talent.js";
-import { activeRoster, catcherValue, chooseStarter, planHitting, planPitching, rosterBlueprint, trialRoster, workload } from "./forecast-roster.js";
+import { RUN_ENV, activeRoster, catcherValue, chooseStarter, planHitting, planPitching, rosterBlueprint, trialRoster, workload } from "./forecast-roster.js";
 import { clamp, seeded, shuffle } from "./model.js";
 
 export const FORECAST_TRIALS = 1000;
@@ -111,7 +111,7 @@ function trialSeason(blueprint, schedule, seed, playoffDates, threshold, trace) 
   }
   const base = pythagenpat(total.rs, total.ra);
   const leverageFip = team.highOuts ? team.highFipSum / team.highOuts : null;
-  const leverage = leverageFip === null ? 0 : clamp((BASELINE.fip - leverageFip) * 1.65 * Math.min(1, team.highOuts / 270), -2.5, 3);
+  const leverage = leverageFip === null ? 0 : clamp((RUN_ENV.era - leverageFip) * 1.65 * Math.min(1, team.highOuts / 270), -2.5, 3);
   const pythWins = base * BASELINE.games;
   const adjustedWins = clamp(pythWins + leverage, 1.62, 160.38);
   const bias = scoringBias(total.rs / BASELINE.games, total.ra / BASELINE.games, adjustedWins / BASELINE.games);

@@ -3,7 +3,7 @@ import { POSITIONS, centeredAdjustment, clamp, shrink } from "./model.js";
 const fieldPositions = POSITIONS.slice(0, -1);
 const outfield = ["LF", "CF", "RF"];
 const infield = ["2B", "3B", "SS"];
-const FIELDING_RULES_VERSION = 6;
+const FIELDING_RULES_VERSION = 7;
 export const isOutfield = position => outfield.includes(position);
 export const rangeRunValue = position => isOutfield(position) ? 0.90 : 0.75;
 const defaultErrorRate = 0.02;
@@ -37,15 +37,24 @@ function contactDifficulty(meanHit, roll) {
 // Per ball in play, before the contested-play multiplier. Reference is the
 // opportunity mix of the 30 packaged clubs, excluding the expansion roster.
 const reference = {
-  // [range + positioning, spread, receiving error, outfield arm]
-  "1B": [0.00240, 2.8, 0.0057], "2B": [0.00500, 2.7, 0.0135],
-  "3B": [0.00660, 2.6, 0.0352], SS: [0.00400, 2.7, 0.0256],
-  LF: [0.00310, 2.8, 0.0105, 0.0042], CF: [0.00430, 2.6, 0.0072, 0.0009],
-  RF: [0.00300, 2.8, 0.0124, 0.0036],
+  // [combined center, slope, receiving error, outfield arm, per-BIP limit]
+  "1B": [0.00250, 1.10, 0.0057, 0, 0.032],
+  "2B": [0.00500, 1.95, 0.0135, 0, 0.038],
+  "3B": [0.00640, 1.85, 0.0352, 0, 0.044],
+  SS:   [0.00400, 1.95, 0.0256, 0, 0.034],
+  LF:   [0.00345, 1.45, 0.0105, 0.0042, 0.032],
+  CF:   [0.00485, 1.90, 0.0072, 0.0009, 0.026],
+  RF:   [0.00335, 1.45, 0.0124, 0.0036, 0.032],
 };
 
+export function fieldingSignal(skill) {
+  const [center, width, , , limit] = reference[skill.zone] ?? [0, 1, 0, 0, 0.044];
+  const signal = ((skill.range ?? 0) + (skill.positioning ?? 0) - center) * width;
+  return clamp(signal, -limit, limit);
+}
+
 export function fieldingPlay(meanHit, popup, skill, roll) {
-  const [center, width, averageError, averageArm = 0] = reference[skill.zone] ?? [0, 1];
+  const [, , averageError, averageArm = 0] = reference[skill.zone] ?? [0, 1];
   const infield = groundPositions.includes(skill.zone);
   const throwRate = infield && !popup ? 0.024 : 0;
   const handling = skill.zone === "P" || skill.zone === "C";
@@ -54,9 +63,11 @@ export function fieldingPlay(meanHit, popup, skill, roll) {
   const neutralError = neutralReceive + (1 - neutralReceive) * throwRate;
   const errorRate = receive + (1 - receive) * throwRate;
   const neutral = popup ? { hit: meanHit, difficulty: "內野高飛球", contest: false } : contactDifficulty(meanHit, roll);
-  const position = popup || !skill.positioning ? neutral : contactDifficulty(clamp(meanHit - skill.positioning * width, 0.06, 0.74), roll);
-  const signal = clamp((skill.range - center) * width, -0.115, 0.115);
-  const range = popup ? signal * 0.12 : position.contest ? signal / contestedShare : 0;
+  const signal = fieldingSignal(skill);
+  // Legacy profiles without a zone describe positioning as a difficulty shift.
+  const position = !skill.zone && skill.positioning && !popup
+    ? contactDifficulty(clamp(meanHit - signal, 0.06, 0.74), roll) : neutral;
+  const range = position !== neutral ? 0 : popup ? signal * 0.12 : neutral.contest ? signal / contestedShare : 0;
   return { difficulty: neutral.difficulty, neutralHit: neutral.hit, neutralError, errorRate, receive,
     arm: (skill.arm ?? 0) - averageArm,
     hit: clamp(position.hit - range, 0.001, 0.999), outExpected: (1 - position.hit) * (1 - neutralError) };
@@ -123,7 +134,9 @@ function skillFor(player, pos, years, neutralError) {
   }
   const { errors, chances } = player.defense[pos];
   const errorRate = fit === "recorded" ? shrink(errors ?? NaN, chances, neutralError) : neutralError + (shift[fit] ?? 0) * 0.23;
-  if (pos === "C") return { errorRate, neutralError, range: 0, arm: 0, dp: 0, framing: clamp(range / (rangeSample + 1050), -0.008, 0.008),
+  // ABS removes some favorable calls. Center on the observed catching opportunity mix.
+  if (pos === "C") return { errorRate, neutralError, range: 0, arm: 0, dp: 0,
+    framing: clamp(0.00045 + 1.85 * (range / (rangeSample + 1050) - 0.00026), -0.008, 0.008),
     throwing: clamp(arm / (armSample + 1050), -0.004, 0.004),
     blocking: clamp(doublePlay / (armSample + 1050), -0.003, 0.003) };
   // Keep a partial season at one position from projecting as a full season at the same rate.
@@ -222,6 +235,12 @@ export function fieldingValue(player, position) {
 
 export function fieldingRuns(line, position, player) {
   if (position === "DH") return 0;
+  // The scorer already priced each play, including popups, ARM, DP and CAT.
+  // Preserve the projection only for appearances predating play tracking.
+  if (Number.isFinite(line.DRS)) {
+    const missing = Math.max(0, (line.G ?? 0) - (line.Tracked ?? line.G ?? 0));
+    return line.DRS + (missing ? fieldingValue(player, position) * missing / 162 : 0);
+  }
   if (line.O == null) return fieldingValue(player, position) * ((line.GS ?? 0) + 0.29 * ((line.G ?? 0) - (line.GS ?? 0))) / 162;
   return (line.OAA ?? 0) * rangeRunValue(position) + (line.ARM ?? 0) + (line.DP ?? 0) + (line.CAT ?? 0)
     + fieldingValue(player, position) * Math.max(0, (line.G ?? 0) - (line.Tracked ?? 0)) / 162;

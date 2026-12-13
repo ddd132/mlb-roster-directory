@@ -74,7 +74,7 @@ function divisionFixtures(fixtures, teams, division, random) {
 
 function spreadFixtures(fixtures, ids, random) {
   let best;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 10; attempt++) {
     const rounds = [];
     const remaining = new Map(ids.map(id => [id, 0]));
     for (const { home, away } of fixtures) {
@@ -101,9 +101,87 @@ function spreadFixtures(fixtures, ids, random) {
       pending = later;
     }
     if (!best || rounds.length < best.length) best = rounds;
-    if (best.length <= 57) break;
+    if (best.length <= 58) break;
   }
   return best;
+}
+
+// Two rounds form cycles and open paths. Only path endpoints have a bye.
+function openPaths(a, b, ids) {
+  const links = new Map(ids.map(id => [id, []]));
+  for (const edge of [...a, ...b]) {
+    links.get(edge.home).push(edge);
+    links.get(edge.away).push(edge);
+  }
+  const seen = new Set(), paths = [];
+  for (const [id, edges] of links) {
+    if (edges.length !== 1 || seen.has(id)) continue;
+    let current = id, previous;
+    const path = [];
+    while (true) {
+      seen.add(current);
+      const edge = links.get(current).find(item => item !== previous);
+      if (!edge) break;
+      path.push(edge);
+      current = edge.home === current ? edge.away : edge.home;
+      previous = edge;
+    }
+    paths.push(path);
+  }
+  return paths;
+}
+
+// Balance into 58 matchings of 14 or 15 series by flipping alternating
+// paths. This preserves every opponent, venue and division quota.
+function compactRounds(fixtures, ids, random) {
+  const rounds = spreadFixtures(fixtures, ids, random);
+  if (rounds.length > 58) return null;
+  while (rounds.length < 58) rounds.push([]);
+  for (;;) {
+    rounds.sort((a, b) => b.length - a.length);
+    const large = rounds[0], small = rounds.at(-1);
+    if (large.length - small.length <= 1) return rounds;
+    const path = openPaths(large, small, ids).find(p => p.length % 2 && large.includes(p[0]));
+    for (const edge of path) {
+      const [from, to] = large.includes(edge) ? [large, small] : [small, large];
+      from.splice(from.indexOf(edge), 1);
+      to.push(edge);
+    }
+  }
+}
+
+function orderedRounds(fixtures, ids, random) {
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const rounds = compactRounds(fixtures, ids, random);
+    if (!rounds) continue;
+    const idle = new Map(rounds.map(round => [round, ids.filter(id =>
+      !round.some(m => m.home === id || m.away === id))]));
+    const separate = (a, b) => !a || !idle.get(a).some(id => idle.get(b).includes(id));
+    const ordered = [];
+    let previous;
+    while (rounds.length) {
+      const i = rounds.findIndex(r => separate(previous, r));
+      if (i < 0) break;
+      const [a] = rounds.splice(i, 1);
+      // Preserve the original tie-break between eligible rounds without
+      // changing the order of games within either series.
+      let best, size = Infinity;
+      for (const b of rounds) {
+        if (!separate(a, b)) continue;
+        const length = openPaths(a, b, ids).flat().length;
+        if (length < size) {
+          best = b;
+          size = length;
+        }
+      }
+      if (!best) break;
+      ordered.push(a, best);
+      previous = best;
+      rounds.splice(rounds.indexOf(best), 1);
+    }
+    if (ordered.length === 58) return ordered;
+  }
+  throw new Error("無法排定不連續輪空的 31 隊賽程");
 }
 
 export const gameDate = (year, day) => new Date(Date.UTC(year, 2, 26 + day)).toISOString().slice(0, 10);
@@ -112,16 +190,14 @@ export function makeLeagueSchedule(teams, seed, year, options) {
   const random = seeded(seed + "|expansion-schedule");
   const ids = shuffle([EXPANSION_TEAM, ...teams.map(team => team.id)], random);
   if (ids.length !== SIZE || new Set(ids).size !== SIZE) throw new Error("擴編聯賽需要 31 支不同球隊");
-  let rounds = balancedRounds(ids, random);
-  if (options.schedule === "division") {
-    const fixtures = divisionFixtures(rounds.flat(), teams, options.division, random);
-    rounds = spreadFixtures(fixtures, ids, random);
-  }
+  const draw = balancedRounds(ids, random).flat();
+  const fixtures = options.schedule === "division" ? divisionFixtures(draw, teams, options.division, random) : draw;
+  const rounds = orderedRounds(fixtures, ids, random);
   const days = [], playerSchedule = [];
   const totals = new Map(ids.map(id => [id, [0, 0]]));
   let series = 0;
   for (const [index, round] of rounds.entries()) {
-    const firstDay = index * SERIES_GAMES + Math.floor(index / 5);
+    const firstDay = index * SERIES_GAMES + Math.floor(index / 4);
     const rows = round.map(match => ({ home: match.home, away: match.away, series: ++series }));
     for (let i = 0; i < SERIES_GAMES; i++) {
       const day = firstDay + i, date = gameDate(year, day);
@@ -133,7 +209,7 @@ export function makeLeagueSchedule(teams, seed, year, options) {
         if (match.home !== EXPANSION_TEAM && match.away !== EXPANSION_TEAM) continue;
         const home = match.home === EXPANSION_TEAM;
         playerSchedule.push({ number: playerSchedule.length + 1, day, date, home: home ? 0 : 1,
-          opponent: home ? match.away : match.home, series: match.series, seriesGame: i + 1 });
+          opponent: home ? match.away : match.home, series: match.series, seriesGame: match.game });
       }
     }
   }
@@ -207,7 +283,7 @@ export function makeArenaSchedule(teams, seed, year) {
   const homeCounts = new Map(ids.map(id => [id, 0]));
   let series = 0;
   for (const [index, round] of ordered.entries()) {
-    const firstDay = index * SERIES_GAMES + Math.floor(index / 5);
+    const firstDay = index * SERIES_GAMES + Math.floor(index * 23 / 53) + (index >= 32 ? 2 : 0);
     const fixtures = round.map(([home, away]) => ({ home, away, series: ++series }));
     for (let i = 0; i < SERIES_GAMES; i++) {
       const day = firstDay + i, date = gameDate(year, day);

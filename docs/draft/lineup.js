@@ -173,6 +173,7 @@ function lineupWithCallups(players, preferred, pool, scheduled, side, eligible, 
   while (gap) {
     const recruit = recruitForGap(lineup, pool, scheduled, side, eligible, reasons,
       player => !players.some(row => row.id === player.id));
+    if (!recruit && scoring.emergency) return scoring.emergency(lineup);
     if (!recruit) throw new Error((scheduled.clubs?.[side].name ?? "本隊") + "缺少可用的 " + gap.position + "，且已用盡合資格的新秀");
     players = players.concat(recruit);
     lineup = bestLineup(players, preferred, eligible, scoring);
@@ -285,11 +286,29 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
   if (manual && injuredStarter) {
     // Lock both the player and the slot, including DH. Solve only the empty positions.
     const locked = new Set(battingPlan.filter(slot => hitters.some(player =>
-      player.id === slot.id && eligible(player, slot.position))).map(slot => slot.id));
+      player.id === slot.id && canBatAt(player, slot.position))).map(slot => slot.id));
     const gaps = battingPlan.filter(slot => !locked.has(slot.id));
     const choices = hitters.filter(player => !locked.has(player.id));
+    const availableForGap = player => !locked.has(player.id) && well(usage, scheduled.day, player.id);
+    const emergency = partial => {
+      const taken = new Set(partial.map(slot => slot.id));
+      const unused = player => availableForGap(player) && !taken.has(player.id) && !activePitch.has(player.id);
+      for (const slot of partial) {
+        if (slot.id != null) continue;
+        // Exhaust natural fits before an emergency position change.
+        const fits = player => unused(player) && canBatAt(player, slot.position);
+        const sub = choices.find(fits) ?? rankedCallup(pool, scheduled, side, slot.position, reasons, fits)
+          ?? choices.find(unused) ?? rankedCallup(pool, scheduled, side, "DH", reasons, unused)
+          ?? healthy.find(unused);
+        if (!sub) throw new Error("可出賽球員與可徵召新秀合計不足九人");
+        taken.add(sub.id);
+        slot.id = sub.id;
+        reasons[sub.id] = "傷兵緊急補位 · " + slot.position;
+      }
+      return partial;
+    };
     const replacements = gaps.length ? lineupWithCallups(choices, gaps, pool, scheduled, side,
-      (player, position) => !locked.has(player.id) && eligible(player, position), reasons, scoring) : [];
+      (player, position) => availableForGap(player) && eligible(player, position), reasons, { ...scoring, emergency }) : [];
     lineup = battingPlan.map(slot => locked.has(slot.id) ? { ...slot }
       : replacements.find(row => row.position === slot.position));
   } else if (manual) {

@@ -2,6 +2,8 @@ import { catcherLimits, catcherRest } from "./lineup.js";
 import { POSITIONS, clamp } from "./model.js";
 import { BASELINE, gameInjuryChance, injuryRecovery, leagueInjuryRisk, replacement } from "./forecast-talent.js";
 
+// Local to forecasts. Do not change the talent priors used in live games.
+export const RUN_ENV = { runs: 4.45, era: 4.15 };
 const FIELD_ORDER = ["C", "SS", "CF", "2B", "3B", "RF", "LF", "1B", "DH"];
 const BAT_ORDER = [1, 0, 3, 2, 4, 5, 6, 7, 8];
 const PLAYER_TEAM = 13;
@@ -141,7 +143,8 @@ export function trialRoster(blueprint, random, regularEnd, playoffDates = []) {
       bat: { ...model.bat, vs: model.bat.vs.map(x => clamp(x + batDelta, 0.21, 0.48)) },
       pitch: { ...model.pitch, fip: clamp(model.pitch.fip + pitchDelta, 1.85, 7.15),
         ra9: clamp(model.pitch.ra9 + pitchDelta * BASELINE.runsPerEarned, 1.95, 7.75) },
-      illness: illness.calendar, seasonLimit, reliefLimit, catcherLimit, catcherGames,
+      illness: illness.calendar, seasonLimit, reliefLimit,
+      catcherLimit: Math.min(3000, catcherLimit), catcherGames: Math.min(115, catcherGames),
       recentPitch: -20, priorPitch: -20, lastStart: -20, recentOuts: 0, consecutive: 0,
       pitched: 0, reliefOuts: 0, catching: 0, caughtGames: 0, lastBat: -20, startsInRow: 0,
       starts: 0, relief: 0, pa: [0, 0], defenseOuts: {}, ilGames: 0,
@@ -215,9 +218,10 @@ export function chooseStarter(team, active, day, number, postseason = false) {
 export function planHitting(team, active, hand, pa, fieldOuts, day, close, postseason = false) {
   const rested = card => !catcherRest(card, { catchDays: card.catchDays, caught: card.caughtGames,
     catcherOuts: card.catching }, day, postseason);
-  const haveBackup = team.lists[hand].C.some(card => active.active.has(card.id) && positionReady(card, "C") && rested(card));
+  const room = card => postseason || (card.caughtGames < card.catcherGames && card.catching + fieldOuts <= card.catcherLimit);
+  const haveBackup = team.lists[hand].C.some(card => active.active.has(card.id) && positionReady(card, "C") && room(card) && rested(card));
   const rawLine = chooseFielders(team.lists[hand], hand, team.blueprint.config.lineup, (card, position) =>
-    active.active.has(card.id) && (position !== "C" || !haveBackup || rested(card)));
+    active.active.has(card.id) && (position !== "C" || (room(card) && (!haveBackup || rested(card)))));
   const occupied = new Set(rawLine.map(slot => slot.card.id));
   const other = team.bench.filter(card => active.active.has(card.id) && !occupied.has(card.id));
   let wraa = 0, bs = 0, defense = 0, defenseLoss = 0, pinch = 0, replacementPA = 0;
@@ -263,7 +267,7 @@ export function planHitting(team, active, hand, pa, fieldOuts, day, close, posts
   const top = rawLine.slice(0, 3).reduce((sum, { card }) => sum + card.bat.vs[hand], 0) / 3;
   const next = rawLine.slice(3, 6).reduce((sum, { card }) => sum + card.bat.woba, 0) / 3;
   const order = clamp((top - 0.315) * 0.60 + (next - 0.315) * 0.43, -0.057, 0.057);
-  const base = BASELINE.runs * BASELINE.games * pa / BASELINE.pa;
+  const base = RUN_ENV.runs * BASELINE.games * pa / BASELINE.pa;
   team.replacementPA += replacementPA;
   return { base, wraa, bs, order, rs: Math.max(1.0, base + wraa + bs + order),
     defense, defenseLoss, catcher, evidence, replacementPA };
@@ -353,6 +357,7 @@ export function planPitching(team, active, start, outs, day, hitterHand, high, r
   team.startingOuts += startOuts;
   team.bullpenOuts += outs - startOuts;
   team.replacementOuts += replacementOuts;
+  allowed += (RUN_ENV.runs - BASELINE.runs) * outs / 27;
   return { allowed, startOuts, pitchOuts: outs, bullpenOuts: outs - startOuts, penTax, evidence, replacementOuts };
 }
 
