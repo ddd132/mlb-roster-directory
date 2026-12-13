@@ -47,6 +47,17 @@ function reportPage(title, subtitle, body) {
     + '.table-wrap{width:100%;overflow-x:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}'
     + 'th,td{text-align:left;padding:.42rem .55rem;white-space:nowrap;border-bottom:1px solid #dae4ed}'
     + 'th{background:#eaf1f8}tbody tr:nth-child(even){background:#f5f8fb}ul{padding-left:1.35rem}'
+    + 'thead{--layer:3}thead th{position:sticky;top:0;z-index:2}tbody tr{background:white}'
+    + 'tr>:first-child,[aria-label^="球員"] tr>:nth-child(-n+3){position:sticky;left:0;z-index:var(--layer,1);box-shadow:inset -1px 0 rgba(0,0,0,.09),4px 0 8px -4px rgba(0,0,0,.12)}'
+    + 'tbody td:first-child,[aria-label^="球員"] tbody td:nth-child(-n+3){background:inherit}'
+    + '[aria-label^="球員"]{--stage:76px;--club:150px}'
+    + '[aria-label^="球員"] tr>:nth-child(-n+2){box-sizing:border-box;width:var(--stage);min-width:var(--stage);box-shadow:none;white-space:normal}'
+    + '[aria-label^="球員"] tr>:nth-child(2){left:var(--stage);width:var(--club);min-width:var(--club)}'
+    + '[aria-label^="球員"] tr>:nth-child(3){left:calc(var(--stage) + var(--club))}'
+    + '@media screen and (max-width:640px){tr>:first-child{box-sizing:border-box;max-width:140px;padding-inline:5px;white-space:normal;word-break:keep-all;overflow-wrap:break-word}'
+    + '[aria-label^="球員"]{--stage:44px;--club:64px}'
+    + '[aria-label^="球員"] tr>:nth-child(-n+2){padding-inline:3px;font-size:12px;word-break:normal;overflow-wrap:anywhere}'
+    + '[aria-label^="球員"] tr>:nth-child(3){box-sizing:border-box;width:132px;min-width:132px;padding-inline:5px;white-space:normal}}'
     + '@media print{body{background:white}main{width:100%}header{color:#172b40;background:white}table{font-size:9pt}}'
     + '</style></head><body><main><header><h1>' + html(title) + '</h1><p>' + html(subtitle) + '</p></header>' + body + '</main></body></html>';
 }

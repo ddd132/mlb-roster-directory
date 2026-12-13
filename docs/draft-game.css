@@ -662,6 +662,60 @@ table { font-size: .875rem; }
 th, td { border-bottom-color: #EEEBE4; padding: .65rem .7rem; }
 thead th { background: #EEF0E8; color: #465D50; }
 tbody tr:nth-child(even) { background: #FAFAF7; }
+/* Use the same widths for the columns before a player and their sticky offsets. */
+table { isolation: isolate; --edge: inset -1px 0 rgb(0 0 0 / 9%), 4px 0 8px -4px rgb(0 0 0 / 12%); }
+thead { --frozen-layer: 3; }
+thead th { position: sticky; top: 0; z-index: 2; }
+tbody tr { background-color: white; }
+tbody tr > :first-child { background-color: inherit; }
+tr > :is(th, td):first-child {
+  position: sticky; left: 0; z-index: var(--frozen-layer, 1); box-shadow: var(--edge);
+}
+:is(.league-leaders, [aria-label="實際出賽打序"], [aria-label="比賽過程"], [aria-label="當場用掉的投球局數"],
+    [aria-label="當場左右投打序"], :where([aria-label^="球員"][aria-label$="成績"])) {
+  --prefix: 76px;
+  & tr > :first-child {
+    width: var(--prefix); min-width: var(--prefix); white-space: normal; overflow-wrap: anywhere; box-shadow: none;
+  }
+  & tr > :nth-child(2) {
+    position: sticky; left: var(--prefix); z-index: var(--frozen-layer, 1); box-shadow: var(--edge);
+  }
+  & tbody tr > :nth-child(2) { background-color: inherit; }
+}
+:is([aria-label="當場左右投打序"], [aria-label^="球員"][aria-label$="成績"]) {
+  --middle: 140px;
+  & tr > :nth-child(2) {
+    width: var(--middle); min-width: var(--middle); white-space: normal; overflow-wrap: anywhere; box-shadow: none;
+  }
+  & tr > :nth-child(3) {
+    position: sticky; left: calc(var(--prefix) + var(--middle)); z-index: var(--frozen-layer, 1); box-shadow: var(--edge);
+  }
+  & tbody tr > :nth-child(3) { background-color: inherit; }
+}
+@media (max-width: 640px) {
+  .table-wrap tr > :first-child { max-width: 140px; padding-inline: .4rem; }
+  :where(.table-wrap) td:first-child { white-space: normal; overflow-wrap: break-word; word-break: keep-all; }
+  .table-wrap td:first-child .btn[data-action="player"] {
+    max-width: 100%; padding-inline: .35rem; letter-spacing: -.015em; white-space: normal;
+  }
+  :is(.league-leaders, [aria-label="實際出賽打序"]) { --prefix: 46px; }
+  :is([aria-label="當場用掉的投球局數"], [aria-label="比賽過程"]) tr > :first-child { word-break: normal; }
+  :is([aria-label="當場左右投打序"], [aria-label^="球員"][aria-label$="成績"]) {
+    --prefix: 44px; --middle: 64px;
+    & tr > :nth-child(-n+2) { padding-inline: 3px; font-size: 12px; word-break: normal; overflow-wrap: anywhere; }
+  }
+  .table-wrap[aria-label="當場左右投打序"] { --prefix: 64px; --middle: 44px; }
+  :is(#season-player-results, .roster-stats-table, [aria-label$="打擊"], [aria-label$="投球"],
+      [aria-label$="單場打擊成績"], [aria-label$="單場投球成績"], [aria-label$="40 人名單"],
+      [aria-label$="當場出賽狀態"], [aria-label="全隊整季 WAR"], [aria-label$="候選"], [aria-label="傷兵分布"],
+      [aria-label^="80 人估計出賽名單"], [aria-label="逐場投球分配"], [aria-label="牛棚疲勞"], [aria-label="捕手負荷"],
+      [aria-label="開季主力累計"], [aria-label="備用與遞補球員累計"], [aria-label="局數上限進度"]) tr > :first-child,
+  :is(.league-leaders, [aria-label="實際出賽打序"], [aria-label="比賽過程"], [aria-label="當場用掉的投球局數"]) tr > :nth-child(2),
+  :is([aria-label="當場左右投打序"], [aria-label^="球員"][aria-label$="成績"]) tr > :nth-child(3) {
+    width: 132px; min-width: 132px; max-width: 132px; padding-inline: .4rem;
+    white-space: normal; overflow-wrap: anywhere; word-break: normal;
+  }
+}
 .league-leaders td:nth-child(3), .league-leaders th:nth-child(3) { background: var(--blue-soft); }
 :is(.panel, .subpanel) > .table-wrap { margin-top: .55rem; }
 .numbers-grid > div, .forecast-metrics > div { background: #F3F4ED; border: 1px solid #EBEDE3; border-radius: 11px; }
@@ -796,12 +850,13 @@ dialog::backdrop { background: #1e2f4475; backdrop-filter: blur(3px); }
 .broadcast-final strong { display: flex; align-items: center; gap: .45rem; white-space: nowrap; font: 800 clamp(2.5rem, 6vw, 4rem)/1.2 Barlow, Inter, sans-serif; font-variant-numeric: tabular-nums; }
 .broadcast-final strong span { color: #ADC0B8; font-size: .6em; }
 .broadcast-lines { max-width: 100%; overflow: auto; border: 1px solid #ffffff30; border-radius: 10px; background: #ffffff0b; scrollbar-width: thin; }
-.broadcast-lines table { width: 100%; table-layout: fixed; font-size: .75rem; }
+.broadcast-lines table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: .75rem; }
 .broadcast-lines :is(td, th) { text-align: center; border-color: #ffffff20; color: #F4F5EA; background: transparent; padding: .5rem .12rem; }
 .broadcast-lines thead th { color: #BFCFC8; font-size: .69rem; }
 .broadcast-lines th:first-child { width: 22%; text-align: left; padding-left: .5rem; }
 .broadcast-lines tbody th span { display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .broadcast-lines tbody tr:nth-child(even) { background: transparent; }
+.broadcast-lines tr > th:first-child { background: #28394b; }
 .broadcast-lines td.report-total { color: #F3D69A; font-weight: 800; }
 .report-tabs { position: sticky; top: 43px; z-index: 2; }
 .report-tabs button { font-size: .9rem; }

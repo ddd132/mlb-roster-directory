@@ -41,6 +41,38 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
+/* Freeze through the player column. A season can span several team rows. */
+table { isolation: isolate; }
+:is(table, .tr-table-wrap, .career-table) thead tr th { position: sticky; top: 0; z-index: 2; }
+.team-detail-table thead th { background: var(--navy); }
+tbody tr { background-color: var(--surface); }
+.cmp-values :is(thead th, tbody tr) { background-color: #f9fbfd; }
+tr > th:first-child, table:not(.stats-table) tr > td:first-child,
+:is(.leader-table, .minor-rankings) tr > :nth-child(2) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  box-shadow: inset -1px 0 rgb(0 0 0 / 9%), 4px 0 8px -4px rgb(0 0 0 / 12%);
+}
+tbody tr > :first-child, :is(.leader-table, .minor-rankings) tbody tr > :nth-child(2) { background-color: inherit; }
+table thead tr > th:first-child, :is(.leader-table, .minor-rankings) thead tr > th:nth-child(2),
+.stats-table thead .year-cell { z-index: 3; }
+:is(.leader-table, .minor-rankings) { --rank-width: 62px; }
+:is(.leader-table, .minor-rankings) tr > :first-child {
+  width: var(--rank-width); min-width: var(--rank-width); padding-inline: 5px; box-shadow: none;
+}
+:is(.leader-table, .minor-rankings) tr > :nth-child(2) { left: var(--rank-width); }
+#history-results, .standings-ranks > section, #standings-results, .cmp-detail { overflow-x: auto; }
+table:is(.history-table, .standings-table) { overflow: clip; }
+@media (max-width: 640px) {
+  :is(.leader-table, .minor-rankings) { --rank-width: 46px; }
+  :is(.leader-table, .minor-rankings) tr > :nth-child(2), .team-detail-table tr > :first-child { min-width: 132px; }
+  :is(.leader-table, .minor-rankings) tr > :nth-child(2),
+  :is(.team-detail-table, .cmp-values, .history-table[aria-label="歷史出賽名單"]) tr > :first-child {
+    width: 140px; max-width: 140px; padding-inline: 6px; overflow-wrap: anywhere;
+  }
+}
+
 html { scroll-behavior: smooth; }
 body { margin: 0; min-width: 300px; }
 a { color: inherit; }
