@@ -51,7 +51,7 @@ const Progress=(()=>{
    }
   }catch(e){state('無法啟用自動存檔，離開前請匯出存檔。','bad')}
  }
- function write(world,target){
+ function write(world,target,unchanged){
   const r=world.season.byTeam[world.me];
   const data={at:Date.now(),team:world.me,record:r.w+' 勝 '+r.l+' 敗',date:world.phase==='winter'?world.year+' 休季':O.date(world.year,world.day),rev:id()};
   const json=JSON.stringify(world);
@@ -62,25 +62,26 @@ const Progress=(()=>{
    const index=tx.objectStore(meta),snap=tx.objectStore(body);
    // Queue all writes before yielding. Explicit commit lets the browser
    // finish even if the page closes before the first callback is delivered.
-   const result={...data,previous:target?{...target,previous:null}:null};
+   const result={...data,previous:unchanged?target.previous:target?{...target,previous:null}:null};
    snap.put({rev:data.rev,json},data.rev);
    index.put(result,data.rev);
    if(target)index.delete(target.rev);
-   if(target?.previous)snap.delete(target.previous.rev);
+   if(unchanged)snap.delete(target.rev);
+   if(target?.previous&&!unchanged)snap.delete(target.previous.rev);
    tx.oncomplete=()=>ok(result);
    tx.onabort=()=>no(tx.error||Error('aborted'));
    tx.commit?.()
   })
  }
- async function save(fresh=false,manual=false){
+ async function save(fresh=false,manual=false,resuming=false){
   if(pending)return;
   if(fresh)active=null;
-  const target=active;
+  const target=active,unchanged=target&&(resuming||(manual&&!dirty));
   dirty=true;pending=true;state('儲存中，請稍候…','busy');
   $('saveNow').disabled=true;
   try{
    if(!db)await open();
-   active=await write(w,target);dirty=false;
+   active=await write(w,target,unchanged);dirty=false;
    const msg=manual?'已儲存':'已自動儲存';
    state(msg+'　'+code(active.team)+' '+active.date+'　·　'+stamp(active),'ok')
   }catch(e){state('尚未儲存。'+message(e),'bad')}
@@ -113,7 +114,7 @@ const Progress=(()=>{
  function accept(){
   if(!preview)return;
   const {value,entry}=preview;preview=null;active=entry;
-  w=value;candidate=null;undo=null;resetStats();view='roster';close();save();jump('A');render();window.scrollTo(0,0)
+  w=value;candidate=null;undo=null;resetStats();view='roster';close();save(false,false,true);jump('A');render();window.scrollTo(0,0)
  }
  $('saveNow').onclick=()=>{if(!working)save(false,true)};
  $('localList').onclick=menu;

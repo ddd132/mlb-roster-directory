@@ -1,5 +1,6 @@
 'use strict';
 const Office=(()=>{
+const A=typeof require==='function'?require('./amateur'):Amateur;
 const D=typeof require==='function'?require('./career'):Dynasty;
 const R=Math.round,cap=(x,a,b)=>Math.min(b,Math.max(a,x));
 const mins=[109,109,150,170,200,200,200,200,300,300,316,327,380,390,400,400,414,480,490,500,507.5,507.5,535,545,555,563.5,570.5,700,720,740,760,780];
@@ -50,7 +51,7 @@ function start(data,me='LAN',seed=28){
   w.teams[t].budget=R(Math.max(cost*1.13,data.teamPay[t]*1.08)/10000)*10000;
   w.teams[t].policy=cost>34000000?'win':cost<23000000?'build':'balance'
  }
- w.teams[me].policy='balance';M.init(w);Season.init(w);note(w,'接任 '+w.teams[me].name+' 總經理。5 月 15 日前將登錄人數從 28 人調至 25 人。');return w
+ w.teams[me].policy='balance';M.init(w);Season.init(w);A.init(w,min);note(w,'接任 '+w.teams[me].name+' 總經理。5 月 15 日前將登錄人數從 28 人調至 25 人。');return w
 }
 function canDown(w,p){
  if(p.r5)return 'Rule 5 球員不得直接下放';
@@ -138,8 +139,9 @@ function settle(w,p){
 function advance(w,days,data){
  check(w.phase==='season','休季請先完成球員保護與合約');
  check(Number.isInteger(days)&&days>0&&days<=200,'推進天數不合法');
+ check(!A.gate(w),'請先到「選秀與簽約」完成本次招募。');
  const y=w.year,r=rules(y,w.day);let count=0;
- while(count<days&&w.day<r.len){
+ while(count<days&&w.day<r.len&&!A.gate(w)){
   const now=rules(y,w.day),next=rules(y,w.day+1),a=info(w);
   if(w.day===0&&club(w).some(p=>p.s==='R'&&canDown(w,p)))throw Error('有預備球員不能直接下放，請先登錄、交易或 DFA');
   if(a.n>now.limit||a.pitch>now.pitch){if(count)break;throw Error('先完成縮編或下放超額投手')}
@@ -169,6 +171,7 @@ function advance(w,days,data){
    if(info(w).n>next.limit){note(w,'登錄上限降至 '+next.limit+' 人，須先完成縮編。');break}
   }
  }
+ if(A.gate(w))M.mail(w,A.gate(w)==='draft'?'選秀日到了':'國際業餘簽約開放','請至「選秀與簽約」決定人選，也可委託球探處理。','球探總監');
  if(w.day===r.len)winter(w,data);
  return count
 }
@@ -185,7 +188,7 @@ function winter(w,data){
   const mlb=Season.line(w.season,p);
   const l=p.active||mlb?7:p.t==='FA'?0:cap(Math.min(p.level,6)+(p.grade>=49?1:0),1,6);
   const staff=M.coaching(w,p,l);
-  const row=D.advance(p.career,data.model,{gmLevel:l,gmShare:l===7?p.active/len:1,...staff,mlb:l===7?(mlb||{role:p.r,n:0,k:0,bb:0,hr:0,h:0,sb:0,cs:0,ch:0,errors:0}):null,missed:w.season.injuries[p.id]||0});
+  const row=D.advance(p.career,data.model,{gmLevel:l,gmShare:l===7?p.active/len:p.entry?.year===y?Math.max(.05,1-p.entry.day/len):1,...staff,mlb:l===7?(mlb||{role:p.r,n:0,k:0,bb:0,hr:0,h:0,sb:0,cs:0,ch:0,errors:0}):null,missed:w.season.injuries[p.id]||0});
   p.orgDays=null;
   p.last={...row.lines[0],days:row.days,season:y,mlb:l===7};p.grade=row.report[0].overall;p.grades=row.report[0].grades;
   if(row.l)p.level=row.l;p.career.history=[];p.age++;
@@ -289,7 +292,8 @@ function newYear(w,data){
   p.ext=null;p.arb=null;p.super=false;
   if(forty(p))p.s='R'
  }
- w.year++;w.day=0;w.phase='season';Season.rollover(w);M.renew(w);
+ const nextOrder=Season.order(w.season).reverse();
+ w.year++;w.day=0;w.phase='season';Season.rollover(w);M.renew(w);A.init(w,min,nextOrder);
  const seen=new Set(w.ps.map(p=>p.id));
  for(const [pid,name,t,age,pos,layer] of data.intake[y]||[]){
   if(seen.has(pid))continue;seen.add(pid);
@@ -319,6 +323,7 @@ function doAction(w,d,x){
  if(['down','up','protect','dfa','waive','nontender','arb','trade'].includes(x.op))check(mine,'無此球員權利');
  check(!w.dismissed||x.op==='job','已解除 GM 職務，請先接受新球團聘書');
  switch(x.op){
+ case 'amateur':A.run(w,d,x.action,{make,check,note,min,D,M});return;
  case 'job':M.join(w,x.team);return;
  case 'staff':M.hire(w,x.role,x.candidate);return;
  case 'alloc':M.allocate(w,x.alloc);return;
@@ -370,6 +375,7 @@ function doAction(w,d,x){
 }
 function validate(w){
  M.validate(w);
+ check(w.recruit?.year===w.year&&w.recruit.order.length===28&&new Set(w.recruit.order).size===28&&w.recruit.order.every(t=>w.teams[t]&&w.recruit.spent[t]>=0&&w.recruit.spent[t]<=w.recruit.cap),'招募資料不完整');
  check(w.v===6&&w.season?.year===w.year&&Array.isArray(w.season.results)&&w.archive&&Season.teams.every(t=>w.season.byTeam[t]?.stats)&&w.teams[w.me]&&new Set(w.ps.map(p=>p.id)).size===w.ps.length,'存檔或 ID 錯誤');
  for(const p of w.ps){
   check((p.s==='F'?p.t==='FA':p.s==='X'?p.t==='RET':!!w.teams[p.t])&&status[p.s],'歸屬不一致');
@@ -392,6 +398,7 @@ function migrate(raw){
   Season.init(w);
   M.mail(w,'已啟用逐場戰績','保留原有名單與合約。舊檔缺少逐場比分，戰績及個人數據從讀檔日開始累計。')
  }
+ if(!w.recruit)A.init(w,min);
  validate(w);return w
 }
 return {M,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,market,ask,canDown,value,deal,validate,commit,date,status,codes,arbitration,min}

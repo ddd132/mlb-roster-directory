@@ -1,0 +1,16 @@
+.tools8{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-bottom:14px}
+.tools8>*{width:100%;min-width:0}
+.rules8 summary{color:#096553;font-weight:700;cursor:pointer}
+.rules8 p{margin-top:10px}
+.recruit8 .grid6 td:first-child{min-width:165px}
+.recruit8 .team6{font-weight:700}
+@media(max-width:740px){
+ .tools8{grid-template-columns:1fr 1.2fr;gap:7px}
+ .tools8 input{grid-column:1/-1}
+ .recruit8{padding:10px}
+ .recruitNav{display:grid;grid-template-columns:1fr 1.35fr 1fr;gap:5px;width:100%}
+ .recruitNav button{padding:9px 3px;font-size:14px}
+ .recruit8 .grid6 td:first-child{min-width:119px}
+ .recruit8 .grid6 th,.recruit8 .grid6 td{padding:9px 6px}
+ #staffNav button{letter-spacing:-.2px}
+}

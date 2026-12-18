@@ -1,0 +1,147 @@
+'use strict';
+const Amateur=(()=>{
+ const opening='CAL SDN SEA CHN OAK FLO TEX COL ML4 PIT DET SLN MIN PHI BOS SFN TOR NYN KCA LAN BAL HOU CLE CHA ATL NYA MON CIN'.split(' ');
+ const limit=(x,a=20,b=80)=>Math.max(a,Math.min(b,Math.round(x)));
+ const thousand=n=>Math.max(1000,Math.round(n/1000)*1000);
+ function roll(n){
+  n=Math.imul(n^(n>>>16),0x7feb352d);n=Math.imul(n^(n>>>15),0x846ca68b);return ((n^(n>>>16))>>>0)/4294967296
+ }
+ function init(w,min,order){
+  const old=w.archive?.[w.year-1];
+  const teams=order||(old?Season.order(JSON.parse(old)).reverse():opening.slice());
+  const ended=w.phase==='winter';
+  const late=w.year===2020;
+  w.recruit={year:w.year,order:teams,rounds:late?5:20,draftDay:late?8:w.year===1995?37:65,intlDay:late?30:w.year===1995?68:95,
+   picks:[],signed:[],draftDone:ended,intlDone:ended,opened:false,cap:thousand(min(w.year)*8),spent:Object.fromEntries(teams.map(t=>[t,0]))}
+ }
+ function gate(w){
+  const a=w.recruit;
+  if(w.phase!=='season')return '';
+  if(!a.draftDone)return w.day>=a.draftDay?'draft':'';
+  return !a.intlDone&&w.day>=a.intlDay?'intl':''
+ }
+ function fictional(y){
+  const positions=['P','SS','C','P','CF','P','2B','3B','P','1B','P','OF'];
+  return [0,1].map(k=>Array.from({length:k?360:850},(_,i)=>{
+   const id=100000000+(y-2027)*2000+1000*k+i;
+   return [id,'模擬新秀 '+y+'-'+(k?'I':'D')+(i+1),Math.floor(roll(id)*5)+(k?16:18),positions[Math.floor(roll(id+33)*positions.length)],'??',k?'模擬':i+1,0]
+  }))
+ }
+ function prospect(w,r,intl){
+  const [id,name,age0,pos0,hands,source,verified]=r;
+  const key=id^Math.imul(w.seed,31415)^w.year,rand=n=>roll(key+17*n);
+  const age=age0||(intl?18:21),pos=pos0==='?'?['RF','LF','SS','P','C','P'][Math.floor(rand(1)*6)]:pos0;
+  const rank=intl?rand(2)**3:Math.exp(-source/172);
+  const potential=limit(42+rank*17+12*(rand(3)-.5)+9*(rand(4)-.5)+Math.max(0,19-age)*.65);
+  const current=limit(potential-10-Math.max(0,22-age)*1.55+rand(5)*6-3,23,56);
+  const ask=thousand(w.recruit.cap*Math.min(.73,.009*Math.pow(1.17,potential-40)*(.78+rand(6)*.42)));
+  return {id,name,age,pos,hands,source,verified,intl,estimated:!age0||pos0==='?',potential,current,ask,key}
+ }
+ function pool(w,d,kind){
+  const data=d.classes?.[w.year]||(w.year>2026?fictional(w.year):null);
+  if(!data)throw Error('本屆名單尚未載入，請重新開啟選秀與簽約。');
+  const intl=kind==='intl',seen=new Set(w.ps.map(p=>p.id)),list=[];
+  for(const r of data[+intl]){
+   if(seen.has(r[0]))continue;
+   seen.add(r[0]);list.push(prospect(w,r,intl))
+  }
+  return list
+ }
+ function report(w,p,t=w.me){
+  const b=w.teams[t].board,sc=b.team.scout;
+  const spread=limit(10-(sc?.skill||25)*.065-(b.alloc.scout-100)*.016-(sc?.style===2?1:0)+(p.age<19?2:0),3,13);
+  const jitter=n=>(roll(p.key+opening.indexOf(t)*353+n)-.5)*spread*2;
+  return {now:limit(p.current+jitter(7)*.7),future:limit(p.potential+jitter(8)),spread}
+ }
+ function run(w,d,x,api){
+  const {make,check,note,min,D,M}=api,a=w.recruit,kind=gate(w);
+  check(kind&&x.market===kind,'目前不在此招募期間');
+  const intl=kind==='intl',list=pool(w,d,kind),poolMap=new Map(list.map(p=>[p.id,p]));
+  const chosen=[],owner=w.me,scale=min(w.year);
+  function sign(p,t,price,pick=0){
+   check(poolMap.delete(p.id),'球員已被簽下');
+   if(intl){
+    check(a.spent[t]+price<=a.cap,'國際簽約金超出額度');a.spent[t]+=price;a.signed.push(p.id)
+   }else a.picks.push(p.id);
+   const role=p.pos==='P'?'P':'B';
+   const q={pid:p.id,name:p.name,org:t,age:p.age-1,role,pos:p.pos,level:p.age>=21?2:1,start:w.year,sv:0,rate:0,opt:3,basis:kind,src:'scouting',
+    starts:role==='P'&&roll(p.key+26)>.38?.83:.12,run:0,steal:0,vol:0,ch3:0,run_n:0,total:0,def:0,quality:0,ml_k:0,ml_bb:0,ml_hr:0,ml_safe:0};
+   const rookie=make(q,d.model,w.seed),c=rookie.career,u=c.units[0];
+   c.year=w.year-1;c.age=p.age-1;rookie.firstAge=p.age;rookie.age=p.age;
+   for(let i=0;i<u.v.length;i++){
+    if(role==='P'&&i>=4&&i<=5)continue;
+    const tool=14*(roll(p.key+51+i)-.5);
+    u.v[i]=limit(p.current+tool);u.mu[i]=u.v[i];u.ceiling[i]=limit(Math.max(u.v[i],p.potential+tool))
+   }
+   const rep=D.scout(c,1)[0];rookie.grade=rep.overall;rookie.grades=rep.grades;
+   rookie.entry={year:w.year,day:w.day,team:t,kind,pick,price,hands:p.hands,source:p.source,verified:!!p.verified,estimated:p.estimated};
+   w.ps.push(rookie);
+   if(t===owner)chosen.push(p.name)
+  }
+  const needs={};
+  for(const t of a.order)needs[t]={};
+  for(const p of w.ps)if(needs[p.t]&&p.age<25&&p.s==='M')needs[p.t][p.pos]=(needs[p.t][p.pos]||0)+1;
+  const value=(p,t)=>{
+   const s=report(w,p,t),policy=w.teams[t].policy;
+   const pref=policy==='win'?.56:policy==='build'?.18:.34;
+   return s.now*pref+s.future*(1-pref)+4/(1+(needs[t][p.pos]||0))+roll(p.key+3*opening.indexOf(t))*2
+  };
+  let result='';
+  if(!intl){
+   const target=a.rounds*a.order.length;
+   check(['open','pick','auto'].includes(x.op),'無效選秀操作');
+   if(x.op==='open')check(!a.opened,'選秀已經開始');
+   if(x.op==='pick')check(a.opened&&a.order[a.picks.length%a.order.length]===owner&&poolMap.has(x.id),'尚未輪到你或該球員已被選走');
+   a.opened=true;
+   const queues={};let manual=x.op==='pick';
+   while(a.picks.length<target&&poolMap.size){
+    const n=a.picks.length,t=a.order[n%a.order.length];let p;
+    if(t===owner&&manual){p=poolMap.get(x.id);manual=false}
+    else if(t===owner&&x.op!=='auto')break;
+    else{
+     if(!queues[t])queues[t]=list.map(p=>[value(p,t),p]).sort((a,b)=>a[0]-b[0]);
+     do{p=queues[t].pop()[1]}while(!poolMap.has(p.id))
+    }
+    sign(p,t,thousand(scale*(.12+14*Math.exp(-n/45))),n+1)
+   }
+   a.draftDone=a.picks.length>=target||!poolMap.size;
+   result=(chosen.length?'選入 '+chosen.slice(0,3).join('、')+(chosen.length>3?' 等 '+chosen.length+' 人':'')+'。':'')+(a.draftDone?'本屆選秀完成。':'輪到你，第 '+(a.picks.length+1)+' 順位。')
+  }else{
+   check(['bid','auto','pass'].includes(x.op),'無效簽約操作');
+   const offer=(p,t)=>{
+    const remaining=a.cap-a.spent[t],score=value(p,t);
+    const price=thousand(p.ask*(.83+.34*roll(p.key+opening.indexOf(t)*113)+.007*(score-50)));
+    return price>=p.ask&&price<=remaining?price:0
+   };
+   if(x.op==='bid'){
+    const p=poolMap.get(x.id);
+    check(p&&Number.isSafeInteger(x.pay)&&x.pay>=p.ask&&x.pay<=a.cap-a.spent[owner],'報價須達開價，且不可超過剩餘額度');
+    let high=x.pay,t=owner;
+    for(const team of a.order)if(team!==owner){
+     const price=offer(p,team);if(price>high){high=price;t=team}
+    }
+    sign(p,t,high);result=p.name+' 以 $'+high.toLocaleString('en-US')+' 加入 '+w.teams[t].name+'。'
+   }else{
+    const teams=a.order.filter(t=>x.op==='auto'||t!==owner);
+    const queues=teams.map(t=>list.map(p=>[value(p,t),p]).sort((a,b)=>a[0]-b[0]));
+    let left=true;
+    while(left&&poolMap.size){
+     left=false;
+     for(const [i,t] of teams.entries()){
+      while(queues[i].length){
+       const p=queues[i].pop()[1];if(!poolMap.has(p.id))continue;
+       const price=offer(p,t);if(!price)continue;
+       sign(p,t,price);left=true;break
+      }
+     }
+    }
+    a.intlDone=true;result='國際市場關閉，本次新增 '+chosen.length+' 名國際新秀。'
+   }
+   if(!poolMap.size)a.intlDone=true
+  }
+  note(w,result);
+  if(intl?a.intlDone:a.draftDone)M.mail(w,intl?'國際業餘簽約結束':'新人選秀結束',result+' 已簽新秀可在農場及招募紀錄查看。','球探總監')
+ }
+ return {init,gate,pool,run,report}
+})();
+if(typeof module==='object')module.exports=Amateur;
