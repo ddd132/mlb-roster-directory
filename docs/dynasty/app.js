@@ -1,5 +1,6 @@
 const O=Office,$=id=>document.getElementById(id),esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),money=n=>(n<0?'−':'')+'$'+Math.abs(n).toLocaleString('en-US'),short=n=>(n<0?'−':'')+'$'+(Math.abs(n)/1000000).toFixed(2)+'M';
 const line=(k,v)=>'<div class="line"><span>'+esc(k)+'</span><b>'+esc(v)+'</b></div>',btn=(k,v,cl='')=>'<button class="'+cl+'" data-c="'+k+'">'+esc(v)+'</button>',sel=(arr,id)=>'<select id="'+id+'">'+arr.map(([v,n])=>'<option value="'+esc(v)+'">'+esc(n)+'</option>').join('')+'</select>';
+let imported=null;
 let w,d,tab='A',page=0,current,candidate,undo=null;
 const tabs={A:'一軍',R:'40 人',M:'農場',C:'合約',F:'自由市場',T:'交易',W:'讓渡',V:'Rule 5'};
 const policy={win:'即戰力優先',balance:'均衡經營',build:'重建養成'};
@@ -90,7 +91,7 @@ function preview(x,prepared){
  modal('確認球團決定',(x.op==='clock'?resultPreview(a):'')+'<p>'+esc(news[0]?.[1]||'預覽完成')+'</p>'+(x.op==='arb'?'<p class="muted">預覽採公開模型估算，確認後才會記入合約。</p>':'')+'<div class="summary">'+change('大聯盟登錄',prior.n,next.n)+change('40 人名單',prior.n40,next.n40)+change('年度薪資',money(prior.pay),money(next.pay))+change('可動用餘額',money(prior.free),money(next.free))+change('下季預估支出',money(before.pay),money(after.pay))+'</div>'+(additions.length?'<p>登錄球員　'+esc(additions.join('、'))+'</p>':'')+(next.free<0?'<p class="warn">預算超支 '+money(-next.free)+'，額外簽約將受到限制。</p>':'')+(drop.length?'<p>下放球員　'+esc(drop.join('、'))+'</p>':'')+'<p class="muted">'+esc(policyNote)+'</p><div class="actions">'+btn('yes','確認執行','go')+btn('cancel','取消')+'</div>')
 }
 function startover(){
- modal('接管歷史球團','<p>從 1995 年 4 月 25 日開始，你決定人事、名單與預算。老闆會在信箱交代本季目標。</p><label>選擇球隊'+sel(Object.entries(d.teams),'team')+'</label><p class="warn">建立新世界會取代目前畫面，請先匯出要保留的存檔。</p>'+btn('restart','接任總經理','go'));$('team').value=w.me
+ modal('接管歷史球團','<p>從 1995 年 4 月 25 日開始，你決定人事、名單與預算。老闆會在信箱交代本季目標。</p><label>選擇球隊'+sel(Object.entries(d.teams),'team')+'</label><p class="warn">新球團會另建存檔，原有存檔保留在「我的存檔」。</p>'+btn('restart','接任總經理','go'));$('team').value=w.me
 }
 function plan(){
  const m=w.teams[w.me];modal('球團經營方針','<label>人事優先順序'+sel(Object.entries(policy),'style')+'</label><p class="muted">即戰力優先會保留較高層級者，重建養成傾向留下年輕球員。方針會改變縮編建議。</p><label>本季養成與照護預算'+sel([[0,'維持現況'],[2,'教練與照護 '+money(O.min(w.year)*2)],[5,'加強設施、教練和照護 '+money(O.min(w.year)*5)]],'invest')+'</label><p class="muted">訓練由教練團安排。升級影響本季養成及復健，下一季重新編列。</p>'+btn('strategy','預覽預算','go'));$('style').value=m.policy;$('invest').value=m.dev/O.min(w.year)
@@ -98,13 +99,19 @@ function plan(){
 function jump(k){tab=k;page=0;$('q').value='';$('role').value='';draw()}
 function cmd(k){
  if(working)return;
+ if(Progress.pending&&['yes','restart','undo','localConfirm'].includes(k))return;
+ if(k.startsWith('local-'))return Progress.choose(k.slice(6));
+ if(k==='localConfirm')return Progress.accept();
  if(k.startsWith('s-'))return statsCommand(k);
  if(k.startsWith('z-'))return staffCmd(k);
  if(k==='cancel'){candidate=null;close();return}
  if(k==='yes'){const switchTeam=w.me!==candidate.me||w.dismissed,finish=!winter()&&candidate.phase==='winter';
- undo=w;w=candidate;if(undo.year!==w.year||switchTeam||undo.day>w.day)resetStats();candidate=null;close();if(switchTeam){view='roster';jump('A')}else if(finish)view='owner';else if(undo.phase==='winter'&&!winter())view='roster';render();if(finish||switchTeam)window.scrollTo(0,0);return}
- if(k==='restart'){resetStats();view='roster';w=O.start(d,$('team').value);undo=null;close();jump('A');render();return}
- if(k==='undo'){if(undo){w=undo;undo=null;resetStats();render()}return}
+ const fresh=imported===candidate;
+ undo=fresh?null:w;w=candidate;imported=null;Progress.save(fresh);
+ if(fresh){resetStats();view='roster';candidate=null;close();jump('A');render();window.scrollTo(0,0);return}
+ if(undo.year!==w.year||switchTeam||undo.day>w.day)resetStats();candidate=null;close();if(switchTeam){view='roster';jump('A')}else if(finish)view='owner';else if(undo.phase==='winter'&&!winter())view='roster';render();if(finish||switchTeam)window.scrollTo(0,0);return}
+ if(k==='restart'){resetStats();view='roster';w=O.start(d,$('team').value);Progress.save(true);undo=null;close();jump('A');render();return}
+ if(k==='undo'){if(undo){w=undo;undo=null;Progress.save();resetStats();render()}return}
  if(k==='plan')return plan();
  if(k==='log')return modal('球團異動紀錄',w.log.map(([dt,t])=>'<div class="log"><small>'+esc(dt)+'</small>'+esc(t)+'</div>').join(''));
  if(k.startsWith('tab'))return jump(k.slice(3));
@@ -123,7 +130,7 @@ function problem(e){if(!$('dlg').open)modal('無法執行','');$('error').textCo
 document.addEventListener('click',e=>{const b=e.target.closest('[data-c]'),row=e.target.closest('tr[data-id]');if(!b&&!row)return;try{cmd(b?b.dataset.c:'p'+row.dataset.id)}catch(err){problem(err)}});
 $('close').onclick=close;
 $('new').onclick=startover;
-$('help').onclick=()=>modal('總經理的權限與規則','<h3>你負責人事與經營</h3><p>先到「老闆考核」查看目標，再到「教練與主管」調整人選和部門經費。你決定登錄、40 人保護、交易、自由市場與資源配置。教練團負責球員的出賽機會及訓練，老闆依球團規模設定年度預算。每次推進依日程逐場模擬。請到「戰績與賽程」看比分，或從「球員數據」切換投打與守備。1995 年每隊 144 場、2020 年 60 場，其餘球季 162 場。固定採 1995 年分區與聯盟內模擬賽程，兩聯盟均用 DH，暫無季後賽。歷史投打慣用手與球種不足處用模型估計，傷缺或守位不足時由球團內部臨時遞補，不改變合約與正式登錄。</p><h3>開局與推進</h3><p>先檢視 28 人，於 5 月 15 日完成縮編。選擇權看累計下放天數，1995 年一般召回需等 10 天。DFA 期限 10 天，讓渡窗口簡化為 2 天。其他球團在第 5 天起每 30 天檢視預備名單，想申領時可逐日推進。</p><h3>年資與休季</h3><p>年資 2.100 表示兩年又 100 天。172 天算一年，通常滿三年可仲裁，六年可進入自由市場。可在季末前延長合約。未手動處理的受控合約採估算年薪。選進的 Rule 5 球員須整季留在一軍，至少有 90 天登錄。</p><h3>資料界線</h3><p>開局有 28 隊，往後維持同一批球團。歷史歸屬、合約年限、年資與選擇權含估計。球員在資料首次出賽年度結束後補入，養成由遊戲決定。金額採年度承諾，不依交易日拆帳。沒有精確傷兵名單或完整勞資協議例外。此版僅有歷史接管入口。</p><p>存檔只在此裝置手動匯出、匯入，網頁重開將回到預設開局。</p>');
+$('help').onclick=()=>modal('總經理的權限與規則','<h3>你負責人事與經營</h3><p>先到「老闆考核」查看目標，再到「教練與主管」調整人選和部門經費。你決定登錄、40 人保護、交易、自由市場與資源配置。教練團負責球員的出賽機會及訓練，老闆依球團規模設定年度預算。每次推進依日程逐場模擬。請到「戰績與賽程」看比分，或從「球員數據」切換投打與守備。1995 年每隊 144 場、2020 年 60 場，其餘球季 162 場。固定採 1995 年分區與聯盟內模擬賽程，兩聯盟均用 DH，暫無季後賽。歷史投打慣用手與球種不足處用模型估計，傷缺或守位不足時由球團內部臨時遞補，不改變合約與正式登錄。</p><h3>開局與推進</h3><p>先檢視 28 人，於 5 月 15 日完成縮編。選擇權看累計下放天數，1995 年一般召回需等 10 天。DFA 期限 10 天，讓渡窗口簡化為 2 天。其他球團在第 5 天起每 30 天檢視預備名單，想申領時可逐日推進。</p><h3>年資與休季</h3><p>年資 2.100 表示兩年又 100 天。172 天算一年，通常滿三年可仲裁，六年可進入自由市場。可在季末前延長合約。未手動處理的受控合約採估算年薪。選進的 Rule 5 球員須整季留在一軍，至少有 90 天登錄。</p><h3>資料界線</h3><p>開局有 28 隊，往後維持同一批球團。歷史歸屬、合約年限、年資與選擇權含估計。球員在資料首次出賽年度結束後補入，養成由遊戲決定。金額採年度承諾，不依交易日拆帳。沒有精確傷兵名單或完整勞資協議例外。此版僅有歷史接管入口。</p><p>確認操作後自動存到此瀏覽器。重開網頁會接續最近進度，也能在「我的存檔」切換。換裝置前請匯出備份。</p>');
 for(const k of ['q','order','role','other'])$(k).oninput=()=>{page=0;draw()};
 $('save').onclick=async()=>{try{const raw=new Blob([JSON.stringify(w)],{type:'application/json'});
  const zip=typeof CompressionStream==='function'&&typeof DecompressionStream==='function';
@@ -133,5 +140,5 @@ $('restore').onclick=()=>$('load').click();
 $('load').onchange=async()=>{try{const file=$('load').files[0];if(!file)return;const buf=await file.arrayBuffer();if(new Uint8Array(buf)[0]===31&&typeof DecompressionStream!=='function')throw Error('這份舊存檔有壓縮。請用支援 gzip 的新版 Safari 或 Chrome 讀取。');
  const input=new Uint8Array(buf)[0]===31?await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text():new TextDecoder().decode(buf);
  const raw=JSON.parse(input);const a=O.migrate(raw);if(!Object.keys(a.teams).every(t=>Object.hasOwn(d.teams,t))||!Object.hasOwn(d.teams,a.me)||!a.ps.every(p=>Number.isSafeInteger(p.id)&&Number.isInteger(p.age)&&Number.isInteger(p.grade)&&Number.isInteger(p.opts))||!Number.isSafeInteger(a.year)||!Number.isSafeInteger(a.day))throw Error('存檔格式不正確');
- candidate=a;modal('讀取存檔','<p>'+esc(teamName(a.me))+'　'+a.year+' 年　'+esc(a.phase==='winter'?'休季':'球季中')+'</p>'+(raw.v===5?'<p>舊存檔沒有逐場比分，戰績將從接續日開始計算。</p>':raw.v===4?'<p>將保留原有名單、合約與進度，加入管理階層。季中接手當季僅試評。</p>':'')+btn('yes','確認讀取','go'))
+ imported=candidate=a;modal('讀取存檔','<p>'+esc(teamName(a.me))+'　'+a.year+' 年　'+esc(a.phase==='winter'?'休季':'球季中')+'</p>'+(raw.v===5?'<p>舊存檔沒有逐場比分，戰績將從接續日開始計算。</p>':raw.v===4?'<p>將保留原有名單、合約與進度，加入管理階層。季中接手當季僅試評。</p>':'')+btn('yes','確認讀取','go'))
  }catch(e){problem(e)}finally{$('load').value=''}};

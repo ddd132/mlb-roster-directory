@@ -1,0 +1,14 @@
+#progressLine{background:#e0f2ed;border:1px solid #b8dcd3;border-radius:10px;padding:9px 14px;margin-bottom:9px;color:#125949;gap:6px}
+#progressLine[data-state=bad]{background:#fff1db;color:#822d15;border-color:#e7aa61}
+#progressLine[data-state=busy]{background:#fffae8;color:#6b501f}
+#progressText{font-size:14px;font-weight:650}
+#progressLine button{padding:7px 12px}
+.saveEntry{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0;padding:14px 0;border-top:1px solid #c5d5d6}
+.saveEntry small{margin-top:5px;display:block}
+.saveEntry button{flex-shrink:0}
+@media(max-width:740px){
+ #progressLine{padding:9px 11px}
+ #progressLine .actions{width:100%;display:grid;grid-template-columns:1fr 1fr}
+ #progressText{font-size:13px}
+ .saveEntry{flex-wrap:wrap}
+}

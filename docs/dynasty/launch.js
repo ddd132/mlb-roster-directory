@@ -27,7 +27,8 @@ async function startLeague(){
     }));
     if(total!==5694||Object.keys(meta.teams).length!==28)throw Error('開季資料不完整');
     d={...meta,players:parts.flat(),intake:{}};
-    w=O.start(d);
+    status.textContent='正在接續最近進度…';
+    w=await Progress.resume()||O.start(d);
     O.validate(w);
     render();
     document.body.classList.remove('starting');

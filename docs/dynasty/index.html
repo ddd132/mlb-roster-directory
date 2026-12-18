@@ -5,13 +5,15 @@
 <link rel="icon" href="../pwa-icon-192.png">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="scoreboard.css?v=6">
+<link rel="stylesheet" href="progress.css?v=7">
 <script defer src="career.js?v=6"></script>
 <script defer src="management.js?v=6"></script>
 <script defer src="office.js?v=6"></script>
-<script defer src="app.js?v=6"></script>
+<script defer src="app.js?v=7"></script>
 <script defer src="staff-ui.js?v=6"></script>
 <script defer src="scoreboard.js?v=6"></script>
-<script defer src="launch.js?v=6"></script>
+<script defer src="progress.js?v=7"></script>
+<script defer src="launch.js?v=7"></script>
 </head>
 <body class="starting">
 <header><section><div><a href="../draft-game.html">‹ 返回文字選秀對戰</a><h1>王朝模式｜總經理辦公室</h1></div><div class="actions" id="controls"><button id="new">接管球團</button><button id="save">匯出存檔</button><button id="restore">讀取存檔</button><button id="help">規則</button></div></section></header>
@@ -24,12 +26,12 @@
  <a href="./" id="retry">重新載入</a>
 </section>
 <div id="busy" role="status" hidden><span id="busy-label">正在處理…</span></div>
-<div id="game"><nav id="staffNav" aria-label="總經理辦公室"></nav><div id="top"></div>
+<div id="game"><section class="flex" id="progressLine"><span id="progressText" role="status" aria-live="polite">正在檢查本機存檔…</span><div class="actions"><button id="saveNow" class="go">立即儲存</button><button id="localList">我的存檔</button></div></section><nav id="staffNav" aria-label="總經理辦公室"></nav><div id="top"></div>
 <section id="orgview" hidden></section><div class="cols"><section class="panel"><div class="flex"><h3 id="title">球員名單</h3><span class="muted" id="num"></span></div><nav id="tabs"></nav>
 <div class="flex" id="tools"><input type="search" placeholder="搜尋姓名或 ID" id="q"><div class="actions" id="filters"><select id="role" aria-label="角色"><option value="">投打全部</option><option value="P">投手</option><option value="B">野手</option></select><select id="order" aria-label="排序"><option value="grade">球探評分</option><option value="pay">年薪高低</option><option value="age">年齡小到大</option><option value="opts">剩餘選擇權</option><option value="sv">年資長短</option></select><select id="other" aria-label="其他球團" hidden></select></div></div>
 <div class="muted" id="guide" style="margin-top:10px"></div><div class="scroll" id="scroll"><table id="table"></table></div>
 <div class="flex" id="pages" style="margin-top:10px"></div></section><aside id="side"></aside></div>
-<footer>1995 歷史開局　·　內建球團 AI　·　老闆與職員均為虛構人物　·　資產歸屬、年資、薪資及選擇權含推估。名單由遊戲配置，非官方開幕登錄。離開前請匯出存檔。</footer></div></main>
+<footer>1995 歷史開局　·　內建球團 AI　·　老闆與職員均為虛構人物　·　資產歸屬、年資、薪資及選擇權含推估。名單由遊戲配置，非官方開幕登錄。進度保存在本機瀏覽器，建議定期匯出備份。</footer></div></main>
 <dialog id="dlg"><div class="flex"><h2 id="subject"></h2><button class="close" id="close" aria-label="關閉">×</button></div><div id="body"></div><div id="error" role="alert"></div></dialog>
 <input type="file" id="load" accept=".gz,.json,.gm">
 </body></html>
