@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>MLB 王朝｜總經理辦公室</title>
+<meta name="theme-color" content="#102f40">
+<link rel="icon" href="../pwa-icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script defer src="career.js"></script>
+<script defer src="management.js"></script>
+<script defer src="office.js"></script>
+<script defer src="app.js"></script>
+<script defer src="staff-ui.js"></script>
+<script defer src="launch.js"></script>
+</head>
+<body class="starting">
+<header><section><div><a href="../draft-game.html">‹ 返回文字選秀對戰</a><h1>王朝模式｜總經理辦公室</h1></div><div class="actions" id="controls"><button id="new">接管球團</button><button id="save">匯出存檔</button><button id="restore">讀取存檔</button><button id="help">規則</button></div></section></header>
+<main>
+<section class="panel" id="launch" role="status">
+ <div class="head">DYNASTY　/　1995</div>
+ <h2>總經理上任</h2>
+ <p id="progress">正在啟動王朝模式…</p>
+ <p id="hint">如果畫面沒有更新，請用 Safari 或 Chrome 開啟網站，並允許 JavaScript 執行。</p>
+ <a href="./" id="retry">重新載入</a>
+</section>
+<div id="busy" role="status" hidden><span id="busy-label">正在處理…</span></div>
+<div id="game"><nav id="staffNav" aria-label="總經理辦公室"></nav><div id="top"></div>
+<section id="orgview" hidden></section><div class="cols"><section class="panel"><div class="flex"><h3 id="title">球員名單</h3><span class="muted" id="num"></span></div><nav id="tabs"></nav>
+<div class="flex" id="tools"><input type="search" placeholder="搜尋姓名或 ID" id="q"><div class="actions" id="filters"><select id="role" aria-label="角色"><option value="">投打全部</option><option value="P">投手</option><option value="B">野手</option></select><select id="order" aria-label="排序"><option value="grade">球探評分</option><option value="pay">年薪高低</option><option value="age">年齡小到大</option><option value="opts">剩餘選擇權</option><option value="sv">年資長短</option></select><select id="other" aria-label="其他球團" hidden></select></div></div>
+<div class="muted" id="guide" style="margin-top:10px"></div><div class="scroll" id="scroll"><table id="table"></table></div>
+<div class="flex" id="pages" style="margin-top:10px"></div></section><aside id="side"></aside></div>
+<footer>1995 歷史開局　·　內建球團 AI　·　老闆與職員均為虛構人物　·　資產歸屬、年資、薪資及選擇權含推估。名單由遊戲配置，非官方開幕登錄。離開前請匯出存檔。</footer></div></main>
+<dialog id="dlg"><div class="flex"><h2 id="subject"></h2><button class="close" id="close" aria-label="關閉">×</button></div><div id="body"></div><div id="error" role="alert"></div></dialog>
+<input type="file" id="load" accept=".gz,.json,.gm">
+</body></html>

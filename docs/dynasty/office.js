@@ -1,0 +1,393 @@
+'use strict';
+const Office=(()=>{
+const D=typeof require==='function'?require('./career'):Dynasty;
+const R=Math.round,cap=(x,a,b)=>Math.min(b,Math.max(a,x));
+const mins=[109,109,150,170,200,200,200,200,300,300,316,327,380,390,400,400,414,480,490,500,507.5,507.5,535,545,555,563.5,570.5,700,720,740,760,780];
+const min=y=>y<=2026?mins[y-1995]*1000:R(780000*1.03**(y-2026));
+const club=(w,t=w.me)=>w.ps.filter(p=>p.t===t),live=p=>p.s==='A',forty=p=>['A','R'].includes(p.s);
+const by=(w,id)=>w.ps.find(p=>p.id===Number(id)),check=(ok,reason)=>{if(!ok)throw Error(reason)};
+const status={A:'大聯盟',R:'40 人預備',M:'農場',F:'自由球員',D:'指定讓渡',W:'讓渡中',X:'退休'};
+const codes={LAN:'LAD',NYA:'NYY',NYN:'NYM',CHN:'CHC',CHA:'CWS',SFN:'SF',SDN:'SD',SLN:'STL',KCA:'KC',ML4:'MIL',FLO:'FLA'};
+function date(y,d){return new Date(Date.UTC(y,y===1995?3:y===2020?6:2,(y===1995?25:y===2020?23:29)+d)).toISOString().slice(0,10)}
+function rules(y,d=0){
+ const day=date(y,d).slice(5),sep=day>='09-01';
+ const len=y===1995?160:y===2020?67:187;
+ return {len,limit:y===2020?(d<14?30:28):y===1995&&d<20?28:y<2020?(sep?40:25):(sep?28:26),pitch:y>=2022?(sep?14:13):40,
+ dfa:y<2017?10:7,recall:y>=2022?15:10,fee:y>=2016?100000:50000,super:y<2012?.17:.22,sign:y>=2006?4:3,min:min(y)}
+}
+function eligible(p,y){return p.s==='M'&&y-p.start+1>=rules(y).sign+(p.firstAge<=18?1:0)}
+function sort(a,b){return b.grade-a.grade||b.level-a.level||a.id-b.id}
+function service(p){return Math.floor(p.sv/172)+'.'+String(p.sv%172).padStart(3,'0')}
+function market(p,y){return R(min(y)*cap(2.35*Math.exp((p.grade-46)*.147)*cap(1+(30-p.age)*.023,.65,1.13),1,46)/1000)*1000}
+function salary(p,y){return p.sv>=1032?market(p,y):p.sv>=516||p.super?Math.max(min(y),R(Math.max(p.pay*.86,market(p,y)*cap(.45+(p.sv/172-3)*.18,.33,.9))/1000)*1000):min(y)}
+function decision(p){return p.years>1?'保障合約':p.sv>=1032?'可成為 FA':p.super?'Super Two':p.sv>=516?'薪資仲裁':'球團控制'}
+function make(q,m,seed){
+ let s=D.create(q,m,seed);const rep=D.scout(s,1)[0];
+ return {id:q.pid,name:q.name,pos:q.pos,r:q.role,t:q.org,s:q.org==='FA'?'F':'M',basis:q.basis,src:q.src,age:q.age+1,level:q.level,start:q.start,firstAge:q.age-(1994-q.start),sv:q.sv,opts:q.opt,initial:q.rate,pay:0,years:0,grade:rep.overall,grades:rep.grades,vol:q.total,used:false,md:0,active:0,recall:0,times:0,super:false,career:s,priorTeam:null}
+}
+function info(w,t=w.me){
+ const a=club(w,t),team=w.teams[t],r=rules(w.year,w.day),act=a.filter(live),pitch=act.filter(p=>p.r==='P').length;
+ const sums=Array.from({length:4},(_,i)=>a.reduce((v,p)=>v+(i>0&&p.ext&&p.ext.years>=i?p.ext.pay:p.years>i?p.pay:0),0)+(team.dead[i]||0));
+ return {n:act.length,n40:a.filter(forty).length,pitch,limit:r.limit,pitchLimit:r.pitch,pay:sums[0],sums,budget:team.budget,free:team.budget-sums[0]-team.dev-team.fees,dev:team.dev,fees:team.fees}
+}
+const note=(w,msg)=>{w.log.unshift([w.phase==='winter'?w.year+' 冬季':date(w.year,w.day),msg]);w.log.length=Math.min(w.log.length,300)};
+const M=(typeof require==='function'?require('./management'):management)({D,R,cap,min,club,info,note,check,rules});
+function select(p,w){p.s='R';p.pay=p.pay||min(w.year);p.years=p.years||1}
+function start(data,me='LAN',seed=28){
+ const w={v:5,me,year:1995,day:0,phase:'season',teams:{},log:[],ps:[],seed,history:[]};
+ for(const [t,name] of Object.entries(data.teams))w.teams[t]={name,dead:Array(10).fill(0),dev:0,fees:0,budget:0,policy:'balance'};
+ check(w.teams[me],'未知球團');
+ w.ps=data.players.map(p=>make(p,data.model,seed));
+ for(const t of Object.keys(w.teams)){
+  const a=club(w,t);
+  const rank=p=>(p.sv>=860?125:0)+(p.initial>min(w.year)?78:0)+(p.level===7?41:0)+(p.basis==='rights'?12:0)+p.grade+p.level*3+Math.log1p(p.vol);
+  a.sort((a,b)=>rank(b)-rank(a));
+  const active=[...a.filter(p=>p.r==='P').slice(0,13),...a.filter(p=>p.r==='B').slice(0,15)];
+  for(const p of active)p.s='A';
+  for(const p of a.filter(p=>!live(p)&&p.sv<860&&p.opts>0).slice(0,10))p.s='R';
+  for(const p of a)if(forty(p)||p.initial>109000){p.pay=Math.max(109000,p.initial||salary(p,1995));p.years=1}
+  const cost=info(w,t).pay;
+  w.teams[t].budget=R(Math.max(cost*1.13,data.teamPay[t]*1.08)/10000)*10000;
+  w.teams[t].policy=cost>34000000?'win':cost<23000000?'build':'balance'
+ }
+ w.teams[me].policy='balance';M.init(w);note(w,'接任 '+w.teams[me].name+' 總經理。5 月 15 日前將登錄人數從 28 人調至 25 人。');return w
+}
+function canDown(w,p){
+ if(p.r5)return 'Rule 5 球員不得直接下放';
+ if(p.sv>=860)return '五年年資球員未同意下放';
+ if(!p.used&&p.opts<=0)return '選擇權已用完，須先通過讓渡';
+ if(w.year>=2022&&p.times>=5)return '本季已下放五次';
+ return ''
+}
+function send(w,p){
+ const reason=canDown(w,p);check(!reason,reason);
+ p.s='R';p.times++;p.recall=w.day+(p.r==='P'?rules(w.year).recall:10)
+}
+function ready(w,p){return !p.recall||w.day>=p.recall}
+function fill(w,t,limit,allowNew=true){
+ const a=club(w,t),r=rules(w.year,w.day);
+ let act=a.filter(live),n=act.length,np=act.filter(p=>p.r==='P').length,n40=a.filter(forty).length;
+ const pool=a.filter(p=>p.s==='R'&&ready(w,p)||allowNew&&p.s==='M').sort((a,b)=>(b.s==='R')-(a.s==='R')||sort(a,b));
+ for(const p of pool){
+  if(n>=limit)break;if(p.r==='P'&&np>=r.pitch||p.s==='M'&&n40===40)continue;
+  if(p.s==='M'){if(info(w,t).free<min(w.year)&&t===w.me){if(n>=24)continue;note(w,'最低編制例外，補入 '+p.name+' 並保留預算赤字')}select(p,w);n40++}
+  p.s='A';n++;np+=+(p.r==='P')
+ }
+}
+function trim(w,t,n){
+ const merit=p=>M.assignment(w,t,p)+(w.teams[t].policy==='win'?p.level*2:w.teams[t].policy==='build'?Math.min(7,28-p.age):0);
+ const a=club(w,t).filter(live).sort((a,b)=>merit(a)-merit(b)||a.sv-b.sv);
+ let count=a.length,pitch=a.filter(p=>p.r==='P').length;
+ const lim=rules(w.year,w.day).pitch;
+ for(const p of a){
+  if(count<=n&&pitch<=lim)break;
+  if(canDown(w,p)||pitch>lim&&p.r!=='P'||p.pos==='C'&&a.filter(q=>live(q)&&q.pos==='C').length<=1)continue;
+  send(w,p);count--;pitch-=+(p.r==='P');if(t===w.me)note(w,p.name+' 下放至小聯盟')
+ }
+ return count<=n&&pitch<=lim
+}
+function value(w,p,t){return M.breakdown(w,p,t).total}
+function deal(w,p,q){
+ const t=q.t;
+ check(p.t===w.me&&w.teams[t]&&t!==w.me,'交易球隊錯誤');
+ check(!p.r5&&!q.r5&&['A','R','M'].includes(p.s)&&['A','R','M'].includes(q.s),'球員有限制');
+ check(w.phase==='winter'||date(w.year,w.day).slice(5)<='07-31','已過遊戲交易截止日');
+ for(const [from,to] of [[p,q],[q,p]]){
+  const c=info(w,from.t);check(future(w,from.t).free+nextPay(from,w)>=nextPay(to,w)||nextPay(to,w)<=nextPay(from,w),'交易會超出下季薪資預算');
+  check(c.free+from.pay>=to.pay||to.pay<=from.pay,'接手方本年度預算不足');
+  check(c.n40-forty(from)+forty(to)<=40,'交易會超過 40 人');
+  check(c.n-live(from)+live(to)<=c.limit||w.phase==='winter','交易會超過登錄上限');
+  check(c.pitch-(live(from)&&from.r==='P')+(live(to)&&to.r==='P')<=c.pitchLimit||w.phase==='winter','投手超額')
+ }
+ const receive=M.breakdown(w,p,t),give=M.breakdown(w,q,t),a=receive.total,b=give.total;
+ const margin=1+Math.floor(M.board(w,t).gm.caution/25);
+ const protect=live(q)&&q.pos==='C'&&club(w,t).filter(u=>u.pos==='C'&&live(u)).length===1&&!(live(p)&&p.pos==='C');
+ const reasons=['戰力','年齡及控制年限','守位需求','薪資成本','長約風險'].map((label,i)=>({label,delta:receive.part[i]-give.part[i]}));
+ return {a,b,margin,yes:!protect&&a>=b+margin,reasons,protect}
+}
+function waive(w,p){p.s='W';p.due=w.day+2}
+function outright(w,p){
+ const old=p.t;
+ if(p.r5){
+  const back=p.r5.from,fee=R(p.r5.fee/2);p.t=back;p.s='M';p.r5=null;p.years=0;p.pay=0;
+  w.teams[old].fees-=fee;w.teams[back].fees+=fee;
+  if([old,back].includes(w.me))note(w,p.name+' 通過讓渡，退回原球團');return
+ }
+ if(p.outright||p.sv>=516){
+  const team=w.teams[old];if(p.sv>=860){for(let i=0;i<p.years;i++)team.dead[i]+=p.pay;if(p.ext)for(let i=1;i<=p.ext.years;i++)team.dead[i]+=p.ext.pay}p.ext=null;
+  p.t='FA';p.s='F';p.years=0;p.pay=0
+ }else{p.s='M';p.outright=true}
+ if(old===w.me)note(w,p.name+(p.s==='F'?' 選擇自由球員市場':' 通過讓渡並移出 40 人名單'))
+}
+function claim(w,p,to){
+ check(p.s==='W'&&p.t!==to,'無法申領');
+ const c=info(w,to);check(c.n40<40&&c.free>=p.pay,'沒有 40 人空間或預算');
+ const must=p.r5||p.sv>=860||(!p.opts&&!p.used);
+ if(must)check(c.n<c.limit&&(p.r!=='P'||c.pitch<c.pitchLimit),'申領需要大聯盟空位');
+ p.t=to;p.s=must?'A':'R';p.due=null;p.recall=0
+}
+function settle(w,p){
+ const old=p.t;
+ const teams=Object.keys(w.teams).filter(t=>t!==w.me&&t!==old).sort((a,b)=>w.teams[a].budget-w.teams[b].budget);
+ for(const t of teams){
+  if(p.grade<51||value(w,p,t)<48)continue;
+  try{claim(w,p,t);if(old===w.me)note(w,p.name+' 被 '+t+' 申領，合約轉移');return}catch{}
+ }
+ outright(w,p)
+}
+function advance(w,days,data){
+ check(w.phase==='season','休季請先完成球員保護與合約');
+ check(Number.isInteger(days)&&days>0&&days<=200,'推進天數不合法');
+ const y=w.year,r=rules(y,w.day);let count=0;
+ while(count<days&&w.day<r.len){
+  const now=rules(y,w.day),next=rules(y,w.day+1),a=info(w);
+  if(w.day===0&&club(w).some(p=>p.s==='R'&&canDown(w,p)))throw Error('有預備球員不能直接下放，請先登錄、交易或 DFA');
+  if(a.n>now.limit||a.pitch>now.pitch){if(count)break;throw Error('先完成縮編或下放超額投手')}
+  if(a.n<Math.min(24,now.limit)){if(count)break;throw Error('登錄不足 24 人，請先補人')}
+  M.tick(w);
+  for(const p of w.ps){
+   if(p.s==='A'){M.recordDay(w,p);p.active++;if(p.r5)p.r5.days++}
+   if(p.s==='R'){p.md++;if(p.md===20&&!p.used){p.opts=Math.max(0,p.opts-1);p.used=true}}
+  }
+  w.day++;count++;M.bulletin(w);
+  for(const p of w.ps){
+   if(p.s==='D'&&w.day>=p.due)waive(w,p);
+   if(p.s==='W'&&w.day>=p.due)settle(w,p)
+  }
+  if(w.day%30===5&&w.day+2<r.len){
+   const others=Object.keys(w.teams).filter(t=>t!==w.me);
+   for(let i=0;i<3;i++){
+    const other=others[(Math.floor(w.day/30)*3+i+w.year)%others.length];
+    const pool=club(w,other).filter(p=>p.s==='R'&&!p.r5&&!p.ext).sort((a,b)=>a.grade-b.grade);
+    const p=pool[0];if(p&&p.grade<52){waive(w,p);note(w,other+' 將 '+p.name+' 放上讓渡名單')}
+   }
+
+  }
+  if(next.limit<now.limit){
+   for(const t in w.teams)if(t!==w.me)trim(w,t,next.limit);
+   if(info(w).n>next.limit){note(w,'登錄上限降至 '+next.limit+' 人，須先完成縮編。');break}
+  }
+ }
+ if(w.day===r.len)winter(w,data);
+ return count
+}
+function winter(w,data){
+ const y=w.year,len=rules(y).len;w.phase='winter';
+ const snapshot=Object.fromEntries(Object.keys(w.teams).map(t=>[t,M.goals(w,t)])),expenses=info(w);
+ for(const p of w.ps){
+  if(p.s==='X')continue;
+  if(p.s==='D'||p.s==='W')settle(w,p);
+  const credit=p.active+(p.md<20?p.md:0);
+  p.credit=Math.min(172,R(credit*(y===2020||y===1995?172/len:1)));
+  p.sv+=p.credit;p.super=false;
+  if(p.r5&&p.r5.days>=90)p.r5=null;
+  const l=p.active?7:p.t==='FA'?0:cap(Math.min(p.level,6)+(p.grade>=49?1:0),1,6);
+  const staff=M.coaching(w,p,l);
+  const row=D.advance(p.career,data.model,{gmLevel:l,gmShare:l===7?p.active/len:1,...staff});
+  M.collect(w,p,row);p.orgDays=null;
+  p.last={...row.lines[0],days:row.days,season:y};p.grade=row.report[0].overall;p.grades=row.report[0].grades;
+  if(row.l)p.level=row.l;p.career.history=[];p.age++;
+  if(row.retired){
+   if(p.t===w.me)note(w,p.name+' 宣布退休');
+   p.s='X';p.t='RET';p.pay=0;p.years=0;p.r5=null;p.ext=null
+  }
+ }
+ M.review(w,snapshot);
+ const sup=w.ps.filter(p=>p.s!=='X'&&p.sv>=344&&p.sv<516&&p.credit>=86).sort((a,b)=>b.sv-a.sv);
+ sup.slice(0,R(sup.length*rules(y).super)).forEach(p=>p.super=true);
+ const t=expenses;w.history.push({year:y,spend:t.pay+t.dev+t.fees,club:w.me,budget:t.budget});
+ for(const p of w.ps)if(w.teams[p.t]&&p.years===1&&p.sv>=1032&&!p.r5&&!p.ext){
+  if(p.t===w.me)note(w,p.name+' 合約期滿，進入自由市場');
+  p.t='FA';p.s='F';p.pay=0;p.years=0;p.arb=null;
+ }
+ note(w,'球季結束。請處理薪資仲裁、續約及 Rule 5 保護。')
+}
+function nextPay(p,w){
+ if(p.ext)return p.ext.pay;
+ if(p.years>1)return p.pay;
+ if(p.arb!=null)return p.arb;
+ if(!forty(p))return 0;
+ return salary(p,w.year+1)
+}
+function future(w,t=w.me){
+ const b=w.teams[t],budget=R(b.budget*b.board.factor*cap(min(w.year+1)/min(w.year),1.025,1.14)/10000)*10000;
+ const pay=club(w,t).reduce((a,p)=>a+nextPay(p,w),b.dead[1]);
+ return {budget,pay,free:budget-pay}
+}
+function ask(p,w,years,fa=false){
+ const y=w.year+(fa&&w.phase==='season'?0:1);
+ const val=market(p,y),ctrl=cap(6-p.sv/172,0,years);
+ return Math.max(min(y),R((fa?val*.94:(val*(years-ctrl)+salary(p,y)*ctrl)/years)*(.98+.02*years)/1000)*1000)
+}
+function canSign(w,p,years,amount){
+ const fa=p.t==='FA';
+ check(fa||p.t===w.me&&forty(p)&&p.years===1&&!p.ext&&p.arb==null,'無法提出新合約');
+ check(Number.isInteger(years)&&years>0&&years<=7&&Number.isSafeInteger(amount)&&amount>0,'合約限 1～7 年及整數年薪');
+ check(M.board(w).trust>=45||years<=3,'老闆信任低於 45，僅授權三年內合約');
+ const price=ask(p,w,years,fa);check(amount>=price,'經紀人最低要求 $'+price.toLocaleString('en-US'));
+ const i=info(w);if(fa)check(i.n40<40,'需要 40 人名單空位');
+ if(fa&&w.phase==='season')check(i.free>=amount,'本年度預算不足');
+ if(w.phase==='winter'||!fa||years>1)check(future(w).free+(fa?0:nextPay(p,w))>=amount,'下一季預算不足，先減少薪資承諾');
+}
+function arbitration(w,p,bid){
+ check(w.phase==='winter'&&p.t===w.me&&forty(p)&&p.years===1&&!p.ext&&p.arb==null&&(p.super||p.sv>=516)&&p.sv<1032,'沒有可仲裁的合約');
+ const expected=salary(p,w.year+1),demand=R(expected*1.12/1000)*1000;
+ check(Number.isSafeInteger(bid)&&bid>=min(w.year+1)&&bid<=demand,'請提出底薪至球員報價間的年薪');
+ const neutral=expected*(.94+((p.id*17+w.year*11)%13)/100);
+ return Math.abs(bid-neutral)<=Math.abs(demand-neutral)?bid:demand
+}
+function r5(w,p,t){
+ const c=info(w,t),old=p.t,fee=rules(w.year).fee;
+ check(w.phase==='winter'&&!w.teams[t].picked&&w.teams[old]&&old!==t&&eligible(p,w.year),'目前無法透過 Rule 5 選進');
+ check(c.n40<40&&c.free>=fee&&future(w,t).free>=min(w.year+1),'沒有名額或選秀預算');
+ p.t=t;p.s='R';p.r5={from:old,fee,days:0};p.years=1;p.pay=0;p.arb=min(w.year+1);
+ w.teams[t].picked=true;w.teams[t].fees+=fee;w.teams[old].fees-=fee;
+ if([old,t].includes(w.me))note(w,t+' 在 Rule 5 選入 '+old+' 的 '+p.name)
+}
+function newYear(w,data){
+ check(w.phase==='winter','尚未進入休季');
+ const y=w.year;
+ for(const t in w.teams)if(t!==w.me){
+  const a=club(w,t),needs=a.filter(p=>eligible(p,y)).sort(sort);
+  let room=39-a.filter(forty).length;
+  for(const p of needs)if(room>0&&p.grade>=51){select(p,w);room--}
+ }
+ // AI teams weigh veterans against cost and available roster spots before Rule 5.
+ const available=w.ps.filter(p=>p.s==='F'&&p.age<39).sort(sort);
+ for(const t of Object.keys(w.teams).filter(t=>t!==w.me).sort((a,b)=>w.teams[b].budget-w.teams[a].budget)){
+  const team=w.teams[t],a=club(w,t),count=a.filter(forty).length;
+  let room=Math.max(0,Math.min(38-count,team.policy==='build'?3:team.policy==='win'?9:6));
+  let free=future(w,t).free;
+  const bm=M.board(w,t).gm;
+  const rank=p=>M.report(w,p,t).overall+Math.max(0,27-p.age)*bm.youth/130+(team.policy==='build'?Math.max(0,30-p.age):team.policy==='win'?p.level:0)-ask(p,w,1,true)/min(w.year)*(.07+bm.frugal/380);
+  for(const p of available.filter(p=>p.t==='FA'&&p.grade>=44).sort((a,b)=>rank(b)-rank(a))){
+   if(room<1)break;
+   const salary=ask(p,w,1,true);if(salary>free)continue;
+   p.t=t;p.s='R';p.years=1;p.pay=0;p.ext={pay:salary,years:team.policy==='win'&&p.grade>=53?3:1};
+   free-=salary;room--
+  }
+ }
+ const taken=new Set();
+ const pool=w.ps.filter(p=>w.teams[p.t]&&eligible(p,y)&&p.grade>=49).sort(sort);
+ for(const t of Object.keys(w.teams).sort((a,b)=>w.teams[a].budget-w.teams[b].budget)){
+  if(t===w.me||info(w,t).n40>=40)continue;
+  const p=pool.find(p=>!taken.has(p.id)&&p.t!==t);
+  if(p)try{r5(w,p,t);taken.add(p.id)}catch{}
+ }
+ for(const t in w.teams){
+  const team=w.teams[t];team.budget=future(w,t).budget;
+  team.dead.shift();team.dead.push(0);team.dev=0;team.fees=0;team.picked=false
+ }
+ for(const p of w.ps){
+  if(p.s==='X')continue;
+  p.active=p.md=p.times=p.recall=0;p.used=false;
+  if(!w.teams[p.t])continue;
+  const pay=nextPay(p,w);
+  p.years=p.ext?p.ext.years:p.years>1?p.years-1:pay>0?1:0;p.pay=pay;
+  p.ext=null;p.arb=null;p.super=false;
+  if(forty(p))p.s='R'
+ }
+ w.year++;w.day=0;w.phase='season';M.renew(w);
+ const seen=new Set(w.ps.map(p=>p.id));
+ for(const [pid,name,t,age,pos,layer] of data.intake[y]||[]){
+  if(seen.has(pid))continue;seen.add(pid);
+  const role=pos==='P'||pos==='?'&&pid%2===0?'P':'B';
+  const lv=({Rk:1,'A-':2,A:3,'A+':4,AA:5,AAA:6,MLB:6})[layer]||1;
+  const p=make({pid,name,org:t,age:age-1,role,pos:role==='P'?'P':pos,level:lv,start:y,sv:0,rate:0,opt:3,basis:'intake',src:'prior',starts:role==='P'?.5:0,run:0,steal:0,vol:0,ch3:0,run_n:0,total:0,def:0,quality:0,ml_k:0,ml_bb:0,ml_hr:0,ml_safe:0},data.model,w.seed);
+  p.career.year=y;p.age=age+1;p.career.age=age;p.firstAge=age;
+  w.ps.push(p)
+ }
+ const lim=rules(w.year).limit;
+ for(const t in w.teams){
+  const a=club(w,t).filter(forty);
+  a.sort((a,b)=>Number(!!b.r5)-Number(!!a.r5)||Number(!!canDown(w,b))-Number(!!canDown(w,a))||M.assignment(w,t,b)-M.assignment(w,t,a)||sort(a,b));
+  let num=0,np=0;
+  for(const p of a){
+   if(num>=lim||p.r==='P'&&np>=rules(w.year).pitch)continue;
+   p.s='A';num++;np+=+(p.r==='P')
+  }
+  fill(w,t,lim);
+  for(const p of a)if(p.s==='R'&&canDown(w,p)){if(t!==w.me){p.s='W';p.due=2}else note(w,p.name+' 無法直接下放，請在推進前決定去留')}
+ }
+ note(w,'新球季開始。教練團已排出建議登錄名單，請確認薪資與名額。')
+}
+function doAction(w,d,x){
+ const p=by(w,x.id),t=w.me,c=info(w),r=rules(w.year,w.day);
+ let msg='',mine=p?.t===t;
+ if(['down','up','protect','dfa','waive','nontender','arb','trade'].includes(x.op))check(mine,'無此球員權利');
+ check(!w.dismissed||x.op==='job','已解除 GM 職務，請先接受新球團聘書');
+ switch(x.op){
+ case 'job':M.join(w,x.team);return;
+ case 'staff':M.hire(w,x.role,x.candidate);return;
+ case 'alloc':M.allocate(w,x.alloc);return;
+ case 'clock':{const n=advance(w,x.days,d);msg='推進 '+n+' 天';break}
+ case 'next':newYear(w,d);return;
+ case 'strategy':{
+  check(['win','balance','build'].includes(x.policy),'方針無效');
+  check([0,2,5].includes(x.cost)&&(x.cost===0||x.cost*r.min<=c.free+c.dev),'預算不足');
+  check(w.phase==='season','請於球季期間調整');w.teams[t].policy=x.policy;w.teams[t].dev=x.cost*r.min;
+  msg='更新經營方針與養成預算';break}
+ case 'trim':{
+  check(w.phase==='season','不在球季');const target=w.year===1995&&w.day<=20?25:r.limit;
+  check(trim(w,t,target),'沒有足夠可下放球員，須先交易或 DFA');msg='完成縮編至 '+target+' 人';break}
+ case 'fill':check(w.phase==='season','不在球季');fill(w,t,r.limit,c.n<24);msg='補入可用人選，低於 24 人時可依底薪補人';break;
+ case 'up':
+  check(w.phase==='season'&&['M','R'].includes(p.s),'不符合登錄條件');
+  check(ready(w,p),'尚須等待 '+(p.recall-w.day)+' 天');
+  check(c.n<r.limit&&(p.r!=='P'||c.pitch<r.pitch),'大聯盟名額已滿');
+  if(p.s==='M'){check(c.n40<40&&c.free>=Math.max(0,r.min-p.pay),'缺少名額或薪資');select(p,w)}
+  p.s='A';msg='升上大聯盟';break;
+ case 'down':check(w.phase==='season'&&live(p),'沒有登錄');send(w,p);msg='下放至小聯盟';break;
+ case 'protect':
+  check(w.phase==='winter'||!canDown(w,p),'此球員需直接升上大聯盟');check(p.s==='M'&&c.n40<40,'缺少 40 人空位或已受保護');
+  check(c.free>=Math.max(0,r.min-p.pay),'預算不足');select(p,w);msg='加入 40 人名單';break;
+ case 'dfa':check(w.phase==='season'&&forty(p),'本版僅在球季中處理 DFA');p.s='D';p.due=w.day+r.dfa;msg='DFA，期限 '+date(w.year,p.due);break;
+ case 'waive':check(p.s==='D','尚未 DFA');waive(w,p);msg='進入兩日讓渡期';break;
+ case 'claim':claim(w,p,t);msg='申領成功，承接合約';break;
+ case 'sign':{
+  canSign(w,p,x.years,x.pay);
+  if(p.t==='FA'){
+   p.t=t;p.s='R';p.recall=0;
+   if(w.phase==='season'&&(p.sv>=860||!p.opts)){
+    check(c.n<c.limit&&(p.r!=='P'||c.pitch<c.pitchLimit),'此球員需要大聯盟空位');p.s='A'
+   }
+   if(w.phase==='season'){p.pay=x.pay;p.years=x.years}
+   else {p.pay=0;p.years=1;p.ext={pay:x.pay,years:x.years}}
+  }else p.ext={pay:x.pay,years:x.years};
+  msg='簽下 '+x.years+' 年，年薪 $'+x.pay.toLocaleString('en-US');break}
+ case 'arb':p.arb=arbitration(w,p,x.pay);msg='仲裁結果 $'+p.arb.toLocaleString('en-US');break;
+ case 'nontender':check(w.phase==='winter'&&forty(p)&&p.years===1&&!p.ext&&!p.r5&&p.arb==null,'不符合不續約資格');p.t='FA';p.s='F';p.pay=0;p.years=0;p.arb=null;msg='不提出合約，進入自由市場';break;
+ case 'draft':r5(w,p,t);return;
+ case 'trade':{
+  const q=by(w,x.other),vote=deal(w,p,q);
+  check(vote.yes,'對方拒絕，請提高籌碼');
+  p.t=q.t;q.t=t;msg='送往 '+p.t+'，換回 '+q.name;break}
+ default:throw Error('未知操作')
+ }
+ note(w,(p?p.name+'　':'')+msg)
+}
+function validate(w){
+ M.validate(w);
+ check(w.v===5&&w.teams[w.me]&&new Set(w.ps.map(p=>p.id)).size===w.ps.length,'存檔或 ID 錯誤');
+ for(const p of w.ps){
+  check((p.s==='F'?p.t==='FA':p.s==='X'?p.t==='RET':!!w.teams[p.t])&&status[p.s],'歸屬不一致');
+  check(Number.isFinite(p.pay)&&p.pay>=0&&p.opts>=0&&p.sv>=0&&Number.isFinite(p.grade),'球員狀態異常');
+  if(p.r5)check(w.phase==='winter'||w.day===0||['A','D','W'].includes(p.s),'Rule 5 限制違反')
+ }
+ for(const t in w.teams)check(info(w,t).n40<=40,'40 人名單超限')
+ return true
+}
+function copyWorld(world){
+ return typeof structuredClone==='function'?structuredClone(world):JSON.parse(JSON.stringify(world))
+}
+function commit(w,d,x){
+ const next=copyWorld(w);doAction(next,d,x);validate(next);return next
+}
+function migrate(raw){
+ const w=copyWorld(raw);
+ if(w.v===4)M.init(w,true);
+ validate(w);return w
+}
+return {M,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,market,ask,canDown,value,deal,validate,commit,date,status,codes,arbitration,min}
+})();
+if(typeof module==='object')module.exports=Office;
