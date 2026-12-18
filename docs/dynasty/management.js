@@ -52,7 +52,7 @@ function management({D,R,cap,min,club,info,note,check,rules}){
  const aims={contend:'即戰力',develop:'新人養成',cash:'財務紀律'};
  function welcome(w){
   const b=board(w),o=b.owner;
-  mail(w,'本季委託 · '+aims[o.aim],'一軍投打綜合排名目標為前 '+o.rank+' 名。請讓 25 歲以下球員取得至少 '+o.youth+'% 的一軍登錄人日，並將球員及養成支出控制在預算的 '+o.limit+'% 內。董事會另編列人事與部門專款，由你分配。',o.name)
+  mail(w,'本季委託 · '+aims[o.aim],'例行賽勝率排名目標為前 '+o.rank+' 名。請讓 25 歲以下球員取得至少 '+o.youth+'% 的一軍登錄人日，並將球員及養成支出控制在預算的 '+o.limit+'% 內。董事會另編列人事與部門專款，由你分配。',o.name)
  }
  function init(w,legacy=false){
   w.v=5;w.inbox=[];w.jobs=[];w.tenure=[];w.dismissed=false;
@@ -184,16 +184,6 @@ function management({D,R,cap,min,club,info,note,check,rules}){
   const b=board(w),g=goals(w),o=b.owner;
   mail(w,'第 '+w.day+' 天 · 經營進度','年輕球員登錄占 '+g.youth+'%（目標 '+o.youth+'%），預算使用 '+g.cost+'%（上限 '+o.limit+'%）。'+(g.youth<o.youth?'請與總教練檢查可升上一軍的年輕人選。':g.cost>o.limit?'請壓低新增的薪資承諾。':'目前達到兩項要求，季末會再評估全聯盟相對表現。'),o.name)
  }
- // Measured player lines, credited by days at each club. No wins or standings are generated.
- function collect(w,p,row){
-  const line=row.lines[0];if(row.l!==7||!p.active||!line.n)return;
-  for(const [t,days] of Object.entries(p.orgDays||{})){
-   const s=board(w,t).season,share=days/p.active,key=p.r;
-   const v=(line.h+.72*line.bb+1.14*line.hr-.16*line.k)*share;
-   s[key+'points']=(s[key+'points']||0)+v;
-   s[key+'n']=(s[key+'n']||0)+line.n*share;
-  }
- }
  function verdict(b,rank,g){
   const o=b.owner,weights={contend:[55,20,25],develop:[25,50,25],cash:[25,20,55]}[o.aim];
   const part=[cap(85+(o.rank-rank)*4.5,0,100),cap(85+(g.youth-o.youth)*4,0,100),cap(85+(o.limit-g.cost)*3,0,100)];
@@ -206,18 +196,16 @@ function management({D,R,cap,min,club,info,note,check,rules}){
  }
  function review(w,snapshot={}){
   healthReport(w);
-  const clubs=Object.keys(w.teams);
-  const score=t=>{const s=board(w,t).season;return ((s.Bpoints||0)+90)/((s.Bn||0)+300)-((s.Ppoints||0)+90)/((s.Pn||0)+300)};
-  clubs.sort((a,b)=>score(b)-score(a)||a.localeCompare(b));
+  const clubs=Season.order(w.season);
   for(const [i,t] of clubs.entries()){
    const b=board(w,t),g=snapshot[t]||goals(w,t);g.youth=g.youth??0;
-   const result={year:w.year,gm:w.me===t?'你':b.gm.name,...verdict(b,i+1,g)};
+   const result={year:w.year,record:[w.season.byTeam[t].w,w.season.byTeam[t].l],gm:w.me===t?'你':b.gm.name,...verdict(b,i+1,g)};
    b.record.push(result);b.trust=result.trust;b.warnings=result.warnings;
    b.factor=cap(1+(b.trust-65)*.001+(b.owner.spend-60)*.0005,.935,1.055);
    b.partial=false;
    const change=result.fired?'解除職務':result.partial?'接手試評':b.warnings?'改善通知':'年度考核';
    if(t===w.me){
-    const body='投打排名第 '+result.rank+' 名，青年登錄 '+g.youth+'%，支出 '+g.cost+'%。考核 '+result.overall+' 分，信任 '+result.before+' → '+result.trust+'。'+(result.fired?'連續 '+result.warnings+' 季未達標，董事會決定更換總經理。':result.partial?'本季不調整信任。':result.warnings?'連續 '+b.warnings+' 季低於 62 分，請優先改善最弱的項目。':'本季考核已結束，下一季預算將反映信任與老闆的投資意願。');
+    const body='勝率排名第 '+result.rank+' 名，青年登錄 '+g.youth+'%，支出 '+g.cost+'%。考核 '+result.overall+' 分，信任 '+result.before+' → '+result.trust+'。'+(result.fired?'連續 '+result.warnings+' 季未達標，董事會決定更換總經理。':result.partial?'本季不調整信任。':result.warnings?'連續 '+b.warnings+' 季低於 62 分，請優先改善最弱的項目。':'本季考核已結束，下一季預算將反映信任與老闆的投資意願。');
     mail(w,change,body,b.owner.name);note(w,body);
     if(result.fired){
      w.dismissed=true;w.jobs=clubs.filter(k=>k!==t).reverse().slice(0,3);
@@ -250,6 +238,6 @@ function management({D,R,cap,min,club,info,note,check,rules}){
   }
   welcome(w)
  }
- return {roles,keys,departments,unit,board,init,budget,hire,allocate,validate,report,context,tick,recordDay,coaching,assignment,breakdown,goals,bulletin,collect,verdict,review,renew,join,aims,mail}
+ return {roles,keys,departments,unit,board,init,budget,hire,allocate,validate,report,context,tick,recordDay,coaching,assignment,breakdown,goals,bulletin,verdict,review,renew,join,aims,mail}
 }
 if(typeof module==='object')module.exports=management;

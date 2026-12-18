@@ -1,6 +1,6 @@
 const M=O.M;
 let view='roster',peer='NYA';
-const nav5={roster:'球員名單',staff:'教練與主管',owner:'老闆考核',league:'聯盟 GM',mail:'信箱'};
+const nav5={roster:'球員名單',stand:'戰績與賽程',stats:'球員數據',staff:'教練與主管',owner:'老闆考核',league:'聯盟 GM',mail:'信箱'};
 const jobDesc={
  manager:'影響一軍出賽負荷、縮編建議和下一季開幕名單。',
  hit:'安排野手的訓練重心，影響打擊能力成長。',
@@ -13,15 +13,15 @@ const dollars=n=>money(Math.round(n*M.unit(w)));
 const bar5=n=>'<div class="track"><i style="width:'+Math.min(100,Math.max(0,n))+'%"></i></div>';
 function render5(){
  const b=M.board(w),o=b.owner;
- if(w.dismissed)view='jobs';else if(view==='jobs')view='owner';
- $('staffNav').innerHTML=w.dismissed?'':Object.entries(nav5).map(([k,v])=>btn('z-nav-'+k,v,k===view?'active':'')).join('');
+ if(w.dismissed){if(!['stand','stats'].includes(view))view='jobs'}else if(view==='jobs')view='owner';
+ $('staffNav').innerHTML=Object.entries(w.dismissed?{jobs:'聘書',stand:nav5.stand,stats:nav5.stats}:nav5).map(([k,v])=>btn('z-nav-'+k,v,k===view?'active':'')).join('');
  document.querySelector('.cols').hidden=view!=='roster';
  document.querySelector('#top .kpis').hidden=view!=='roster';
  document.querySelector('#top .task').hidden=view!=='roster';
  $('top').hidden=w.dismissed;
  $('orgview').hidden=view==='roster';
  $('side').insertAdjacentHTML('afterbegin','<section class="panel"><div class="head">董事會 · '+M.aims[o.aim]+'</div><h3>'+esc(o.name)+'</h3>'+line('老闆信任',b.trust+' / 100')+bar5(b.trust)+line('職員到任',Object.values(b.team).filter(Boolean).length+' / 6')+btn('z-nav-owner','查看年度目標')+'</section>');
- $('orgview').innerHTML=({staff:staff5,owner:owner5,league:league5,mail:mail5,jobs:jobs5,roster:()=>''})[view]();
+ $('orgview').innerHTML=({stand:statsPage,stats:statsPage,staff:staff5,owner:owner5,league:league5,mail:mail5,jobs:jobs5,roster:()=>''})[view]();
  if(view==='league'){$('peer').value=peer;$('peer').onchange=()=>{peer=$('peer').value;render()}}
 }
 function staff5(){
@@ -47,8 +47,8 @@ function owner5(){
  const b=M.board(w),o=b.owner,r=b.record.at(-1),g=winter()&&r?r:M.goals(w),review=winter()&&r;
  const metric=(label,value,goal,ok)=>'<article class="panel"><div class="flex"><span class="head">'+label+'</span><small>'+(ok==null?'待結算':ok?'達標':'待改善')+'</small></div><b class="num5">'+esc(value)+'</b><small>'+goal+'</small></article>';
  return '<div class="brief flex"><div><small>球團老闆　/　'+M.aims[o.aim]+'</small><h2>'+esc(o.name)+'</h2><p>任期內連續 '+b.warnings+' 次警告　·　'+(b.trust<45?'合約上限 3 年':'合約上限 7 年')+'</p></div><div><small>老闆信任</small><h2>'+b.trust+' / 100</h2>'+bar5(b.trust)+'</div></div><div class="flex"><h3>'+w.year+' 年'+(review?'度結果':'度目標')+'</h3><small>指標依老闆偏好加權</small></div><div class="sgrid">'+
- metric('一軍投打綜合排名',review?'第 '+r.rank+' 名':'季末公布','全聯盟前 '+o.rank+' 名',review?r.rank<=o.rank:null)+metric('25 歲以下登錄占比',g.youth==null?'尚無紀錄':g.youth+'%','至少 '+o.youth+'%',g.youth==null?null:g.youth>=o.youth)+metric('球員與養成預算',g.cost+'%','不超過 '+o.limit+'%',g.cost<=o.limit)+'</div>'+
- '<div class="swide"><section class="panel"><h3>年度考核紀錄</h3>'+(b.record.length?b.record.slice().reverse().map(x=>'<div class="btns5"><div class="flex"><b>'+x.year+'　'+esc(x.gm)+'　'+x.overall+' 分</b><span class="pill">'+(x.partial?'試評':x.fired?'解職':x.warnings?'警告':'留任')+'</span></div>'+line('投打排名 / 青年登錄 / 支出','#'+x.rank+'　'+x.youth+'%　'+x.cost+'%')+line('信任',x.before+' → '+x.trust)+'</div>').join(''):'<p class="desc5">季末會依球員的模擬成績計算排名。青年占比依實際一軍登錄人日計算。支出含薪資、養成和選秀淨費用。</p>')+btn('z-nav-mail','查看信件')+'</section><section class="panel"><h3>老闆怎麼評分</h3>'+['投打表現','青年登錄','控制支出'].map((v,i)=>line(v,M.verdict(b,1,{cost:0,youth:0}).weights[i]+'%')).join('')+'<p class="desc5">投打排名比較各隊的安打、保送、全壘打及三振表現。目前尚無逐場勝負。</p><hr>'+line('下季球員預算估計',money(O.future(w).budget))+'<p class="desc5">低於 62 分會收到警告。信任低於 45 時，新約最多 3 年。連續 '+Math.max(2,o.patience)+' 季以上警告且信任低於 36，將遭解僱。信任也影響下季預算。</p></section></div>'
+ metric('例行賽勝率排名',review?'第 '+r.rank+' 名':'季末公布','全聯盟前 '+o.rank+' 名',review?r.rank<=o.rank:null)+metric('25 歲以下登錄占比',g.youth==null?'尚無紀錄':g.youth+'%','至少 '+o.youth+'%',g.youth==null?null:g.youth>=o.youth)+metric('球員與養成預算',g.cost+'%','不超過 '+o.limit+'%',g.cost<=o.limit)+'</div>'+
+ '<div class="swide"><section class="panel"><h3>年度考核紀錄</h3>'+(b.record.length?b.record.slice().reverse().map(x=>'<div class="btns5"><div class="flex"><b>'+x.year+'　'+esc(x.gm)+'　'+x.overall+' 分</b><span class="pill">'+(x.partial?'試評':x.fired?'解職':x.warnings?'警告':'留任')+'</span></div>'+line('排名 / 青年登錄 / 支出','#'+x.rank+'　'+x.youth+'%　'+x.cost+'%')+line('信任',x.before+' → '+x.trust)+'</div>').join(''):'<p class="desc5">季末依全聯盟例行賽勝率計算排名。青年占比依實際一軍登錄人日計算。支出含薪資、養成和選秀淨費用。</p>')+btn('z-nav-mail','查看信件')+'</section><section class="panel"><h3>老闆怎麼評分</h3>'+['勝率排名','青年登錄','控制支出'].map((v,i)=>line(v,M.verdict(b,1,{cost:0,youth:0}).weights[i]+'%')).join('')+'<p class="desc5">依全聯盟勝率評分，同勝率時依得失分差、球隊代碼排序。舊版的考核紀錄沿用當年的投打排名。</p><hr>'+line('下季球員預算估計',money(O.future(w).budget))+'<p class="desc5">低於 62 分會收到警告。信任低於 45 時，新約最多 3 年。連續 '+Math.max(2,o.patience)+' 季以上警告且信任低於 36，將遭解僱。信任也影響下季預算。</p></section></div>'
 }
 function league5(){
  const teams=Object.entries(w.teams).filter(([t])=>t!==w.me);
@@ -62,12 +62,12 @@ function jobs5(){
  const b=M.board(w);
  return '<div class="brief"><small>'+w.year+' 休季　/　人事異動</small><h2>'+esc(teamName(w.me))+' 已解除你的 GM 職務</h2><p>'+esc(w.inbox.find(m=>m.title==='解除職務')?.text)+'</p></div><h3>選擇新球團，延續目前的聯盟</h3><div class="sgrid">'+w.jobs.map((t,i)=>{
  const o=M.board(w,t).owner;
- return '<article class="panel staffcard"><span class="head">'+M.aims[o.aim]+'</span><h3>'+esc(teamName(t))+'</h3>'+line('老闆',o.name)+line('投打排名目標','前 '+o.rank+' 名')+line('青年登錄目標',o.youth+'%')+line('下季預估餘額',short(O.future(w,t).free))+'<hr>'+btn('z-job-'+i,'檢視聘書','go')+'</article>'
+ return '<article class="panel staffcard"><span class="head">'+M.aims[o.aim]+'</span><h3>'+esc(teamName(t))+'</h3>'+line('老闆',o.name)+line('勝率排名目標','前 '+o.rank+' 名')+line('青年登錄目標',o.youth+'%')+line('下季預估餘額',short(O.future(w,t).free))+'<hr>'+btn('z-job-'+i,'檢視聘書','go')+'</article>'
  }).join('')+'</div>'
 }
 function staffCmd(k){
  const [,act,key,index]=k.split('-');
- if(act==='nav'){view=key;render();window.scrollTo(0,0);return}
+ if(act==='nav'){resetStats();view=key;render();window.scrollTo(0,0);return}
  if(act==='trade'){view='roster';jump('T');render();$('other').value=peer;draw();return}
  if(act==='pool')return pool5(key);
  if(act==='budget')return budget5();

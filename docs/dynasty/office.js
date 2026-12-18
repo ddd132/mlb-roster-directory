@@ -50,7 +50,7 @@ function start(data,me='LAN',seed=28){
   w.teams[t].budget=R(Math.max(cost*1.13,data.teamPay[t]*1.08)/10000)*10000;
   w.teams[t].policy=cost>34000000?'win':cost<23000000?'build':'balance'
  }
- w.teams[me].policy='balance';M.init(w);note(w,'接任 '+w.teams[me].name+' 總經理。5 月 15 日前將登錄人數從 28 人調至 25 人。');return w
+ w.teams[me].policy='balance';M.init(w);Season.init(w);note(w,'接任 '+w.teams[me].name+' 總經理。5 月 15 日前將登錄人數從 28 人調至 25 人。');return w
 }
 function canDown(w,p){
  if(p.r5)return 'Rule 5 球員不得直接下放';
@@ -144,12 +144,13 @@ function advance(w,days,data){
   if(w.day===0&&club(w).some(p=>p.s==='R'&&canDown(w,p)))throw Error('有預備球員不能直接下放，請先登錄、交易或 DFA');
   if(a.n>now.limit||a.pitch>now.pitch){if(count)break;throw Error('先完成縮編或下放超額投手')}
   if(a.n<Math.min(24,now.limit)){if(count)break;throw Error('登錄不足 24 人，請先補人')}
+  Season.playDay(w,data,D,r.len);
   M.tick(w);
   for(const p of w.ps){
    if(p.s==='A'){M.recordDay(w,p);p.active++;if(p.r5)p.r5.days++}
    if(p.s==='R'){p.md++;if(p.md===20&&!p.used){p.opts=Math.max(0,p.opts-1);p.used=true}}
   }
-  w.day++;count++;M.bulletin(w);
+  w.day++;count++;M.bulletin(w);if(data.progress)data.progress(w.day,r.len);
   for(const p of w.ps){
    if(p.s==='D'&&w.day>=p.due)waive(w,p);
    if(p.s==='W'&&w.day>=p.due)settle(w,p)
@@ -181,11 +182,12 @@ function winter(w,data){
   p.credit=Math.min(172,R(credit*(y===2020||y===1995?172/len:1)));
   p.sv+=p.credit;p.super=false;
   if(p.r5&&p.r5.days>=90)p.r5=null;
-  const l=p.active?7:p.t==='FA'?0:cap(Math.min(p.level,6)+(p.grade>=49?1:0),1,6);
+  const mlb=Season.line(w.season,p);
+  const l=p.active||mlb?7:p.t==='FA'?0:cap(Math.min(p.level,6)+(p.grade>=49?1:0),1,6);
   const staff=M.coaching(w,p,l);
-  const row=D.advance(p.career,data.model,{gmLevel:l,gmShare:l===7?p.active/len:1,...staff});
-  M.collect(w,p,row);p.orgDays=null;
-  p.last={...row.lines[0],days:row.days,season:y};p.grade=row.report[0].overall;p.grades=row.report[0].grades;
+  const row=D.advance(p.career,data.model,{gmLevel:l,gmShare:l===7?p.active/len:1,...staff,mlb:l===7?(mlb||{role:p.r,n:0,k:0,bb:0,hr:0,h:0,sb:0,cs:0,ch:0,errors:0}):null,missed:w.season.injuries[p.id]||0});
+  p.orgDays=null;
+  p.last={...row.lines[0],days:row.days,season:y,mlb:l===7};p.grade=row.report[0].overall;p.grades=row.report[0].grades;
   if(row.l)p.level=row.l;p.career.history=[];p.age++;
   if(row.retired){
    if(p.t===w.me)note(w,p.name+' 宣布退休');
@@ -287,7 +289,7 @@ function newYear(w,data){
   p.ext=null;p.arb=null;p.super=false;
   if(forty(p))p.s='R'
  }
- w.year++;w.day=0;w.phase='season';M.renew(w);
+ w.year++;w.day=0;w.phase='season';Season.rollover(w);M.renew(w);
  const seen=new Set(w.ps.map(p=>p.id));
  for(const [pid,name,t,age,pos,layer] of data.intake[y]||[]){
   if(seen.has(pid))continue;seen.add(pid);
@@ -368,7 +370,7 @@ function doAction(w,d,x){
 }
 function validate(w){
  M.validate(w);
- check(w.v===5&&w.teams[w.me]&&new Set(w.ps.map(p=>p.id)).size===w.ps.length,'存檔或 ID 錯誤');
+ check(w.v===6&&w.season?.year===w.year&&Array.isArray(w.season.results)&&w.archive&&Season.teams.every(t=>w.season.byTeam[t]?.stats)&&w.teams[w.me]&&new Set(w.ps.map(p=>p.id)).size===w.ps.length,'存檔或 ID 錯誤');
  for(const p of w.ps){
   check((p.s==='F'?p.t==='FA':p.s==='X'?p.t==='RET':!!w.teams[p.t])&&status[p.s],'歸屬不一致');
   check(Number.isFinite(p.pay)&&p.pay>=0&&p.opts>=0&&p.sv>=0&&Number.isFinite(p.grade),'球員狀態異常');
@@ -386,6 +388,10 @@ function commit(w,d,x){
 function migrate(raw){
  const w=copyWorld(raw);
  if(w.v===4)M.init(w,true);
+ if(w.v===5){
+  Season.init(w);
+  M.mail(w,'已啟用逐場戰績','保留原有名單與合約。舊檔缺少逐場比分，戰績及個人數據從讀檔日開始累計。')
+ }
  validate(w);return w
 }
 return {M,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,market,ask,canDown,value,deal,validate,commit,date,status,codes,arbitration,min}

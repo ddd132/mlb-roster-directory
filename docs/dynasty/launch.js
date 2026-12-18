@@ -15,6 +15,7 @@ async function startLeague(){
   try {
     if(typeof Office==='undefined'||typeof render5!=='function'||typeof render!=='function')throw Error('遊戲程式載入不完整');
     status.textContent='讀取 1995 年聯盟資料…';
+    globalThis.Season=await import('./season.js?v=6');
     const {columns,counts,...meta}=await dataFile('league');
     let total=0;
     const parts=await Promise.all(counts.map(async(count,i)=>{
@@ -58,7 +59,8 @@ async function simulate(action){
       }
       d.intake=data
     }
-    preview(action)
+    const result=await calculate(action);
+    preview(action,result)
   }catch(err){problem(err)}
   finally{
     $('busy').hidden=true;
@@ -68,3 +70,21 @@ async function simulate(action){
   }
 }
 startLeague();
+
+async function calculate(action){
+ if(action.op!=='clock'||typeof Worker==='undefined'||!globalThis.structuredClone)return O.commit(w,d,action);
+ const end=Math.min(w.day+action.days,O.rules(w.year).len);
+ let worker;
+ try{
+  worker=new Worker('./simulate.js?v=6');
+  return await new Promise((resolve,reject)=>{
+   worker.onerror=e=>{e.preventDefault();resolve(null)};
+   worker.onmessage=({data})=>{
+    if(data.failed)return reject(Error(data.failed));
+    if(data.day!=null){$('busy-label').textContent='模擬賽事中　'+data.day+' / '+end+' 天';return}
+    resolve(data.world)
+   };
+   worker.postMessage({world:w,model:d.model,action})
+  })
+ }finally{worker?.terminate()}
+}

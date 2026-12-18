@@ -108,10 +108,10 @@ function advance(s,m,options={}){
  const c={...config,...options},load=C(c.load,.55,1.2),coach=C(c.coach,-1,1),fac=C(c.facility,-1,1),rehab=C(c.rehab,0,1);
  const key=s.key^Math.imul(s.year+1,12820163),health=rng(key^42117),event=rng(key^831217),old=s.last,age=s.age;
  let l=options.gmLevel ?? pick(chances(s,m),rng(key^99231));
- if(s.il>=182)l=0;
+ if(s.il>=182&&!c.mlb)l=0;
  const pause=s.year===2019&&l===0,yr=s.year+1,injury=[],multi=s.units.length===2;
  const scale=yr===1995?144/162:yr===2020?60/162:1;
- let carry=s.il,days=0,major=false;
+ let carry=c.mlb?c.missed:s.il,days=0,major=carry>=65;
  const pitcher=s.units.find(u=>u.r==='P');
  const recovery=pitcher?C(1-(pitcher.v[5]-50)*.012,.65,1.35):1;
  const risk=(multi||s.units[0].r==='P'?.012:.008)*s.fragility*(1+Math.max(0,age-29)*.039)*load**2*(1-.18*rehab)*(multi?1.24:1);
@@ -119,14 +119,14 @@ function advance(s,m,options={}){
  for(let w=0;w<26;w++){
   const mo=Math.floor(w*6/26);capacity[mo]+=7;
   const ticket=health(),sev=health(),len=health();
-  if(l&&carry===0&&ticket<risk*scale){
+  if(!c.mlb&&l&&carry===0&&ticket<risk*scale){
    carry=R((sev<.68?4+len*12:sev<.91?17+len*44:70+len*320)*(1-.14*rehab)*recovery);
    if(carry>=65)major=true;injury.push([w+1,carry])
   }
   const miss=Math.min(7,carry);carry-=miss;days+=miss;months[mo]+=7-miss
  }
  s.il=Math.max(0,carry-183);
- if(days===182)l=0;
+ if(days===182&&!c.mlb)l=0;
  const e=event(),change=e<.032?1:e>.963?-1:0,lines=[],tags=[];
  if(change&&l)tags.push(change>0?'突破':'低潮');
  if(injury.length)tags.push(major?'重傷':'傷停');
@@ -141,8 +141,8 @@ function advance(s,m,options={}){
   const usage=C((l===7?.65:.84)+.022*(grade-target)+.16*Z(f),.09,1);
   const part=newcomer?.02+.88*f()**2.4:s.debutY&&yr-s.debutY<=2?.55:s.debutY&&yr-s.debutY===3?.8:1,opportunity=Math.min(1,load*usage)*part*(multi&&pitch?.74:1);
   const planned=l?vol*opportunity*scale*(options.gmShare??1)*(l===1||l===2?.55:1):0;
-  const n=l?Math.max(1,R(planned*(1-days/182))):0;
-  const practice=Math.sqrt(opportunity)*(.48+.52*fit);
+  const n=c.mlb?c.mlb.n:l?Math.max(1,R(planned*(1-days/182))):0;
+  const practice=Math.sqrt(c.mlb?Math.min(1,n/vol):opportunity)*(.48+.52*fit);
   const band=[23,26,29,32,35].filter(x=>age>x).length,delta=m[r].age[band];
   const avg=v.map(()=>0);
   for(let j=0;j<6;j++){
@@ -161,7 +161,7 @@ function advance(s,m,options={}){
     avg[i]+=v[i]/6
    }
   }
-  const line=play({...u,v:avg},m,l,n,games);
+  const line=c.mlb||play({...u,v:avg},m,l,n,games);
   u.vol=.65*u.vol+n;u.field=.7*u.field+line.ch;u.runN=.7*u.runN+n*.24;
   lines.push({...line,planned})
  });
