@@ -1,5 +1,5 @@
 'use strict';
-importScripts('./career.js?v=6','./management.js?v=6','./amateur.js?v=8','./office.js?v=8');
+importScripts('./career.js?v=6','./management.js?v=6','./amateur.js?v=8','./office.js?v=9');
 self.onmessage=async({data:{world,model,action}})=>{
  try {
   self.Season=await import('./season.js?v=8');

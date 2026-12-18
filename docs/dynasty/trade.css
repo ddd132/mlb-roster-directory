@@ -1,0 +1,44 @@
+#tradeDesk{min-width:0;display:grid;gap:12px;margin-top:12px}
+#tradeDesk:not([hidden])~:is(#tools,#guide,#scroll,#pages){display:none}
+#tradeDesk :is(button,input,select){min-height:38px}
+#tradeDesk small{display:block;font-size:12px;line-height:1.45;font-weight:500}
+.target9,.pair9,.switch9,.filter9{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.target9{grid-template-columns:minmax(0,1.4fr) 1fr;align-items:end}
+.target9>div{padding-bottom:3px;text-align:right}
+.target9 select,.filter9 input,.filter9 select{width:100%}
+.pair9 section{background:#eef4f7;border:1px solid #d4e0e5;border-top:3px solid #426178;border-radius:10px;padding:11px;display:flex;flex-direction:column;gap:7px}
+.pair9 section+section{background:#edf8f3;border-color:#bcded3;border-top-color:#087765}
+.pair9 .flex{font-size:14px;gap:4px}
+.pair9 .flex>b{font-size:13px}
+.sum9{margin-top:auto;font-size:13px;color:#34505d;padding-top:4px}
+.chip9{display:grid;grid-template-columns:minmax(0,1fr) 30px;align-items:center;border-top:1px solid #123e501a;padding-top:6px}
+.chip9 button,.person9{background:transparent;border:0;text-align:left;padding:0;font-size:14px;overflow-wrap:anywhere;color:#0a6159}
+.chip9 button:last-child{text-align:center;font-size:21px;color:#8e462c}
+.chip9 button:hover,.person9:hover{text-decoration:underline}
+.guide9,.review9{font-size:14px;padding:11px 14px;background:#fffaed;border-radius:9px;border:1px solid #efdfbb;color:#72521e}
+.guide9{background:#f1f5f6;color:#455f6d;border-color:transparent}
+.review9.good9{background:#f1faf6;color:#0e6253;border-color:#c0e1d5}
+.review9 summary{padding-top:8px;cursor:pointer;font-weight:650;font-size:13px}
+.review9 h3{font-size:15px;margin-top:11px}
+.review9 label,.review9 p{display:block;margin-top:8px}
+.filter9{grid-template-columns:1.4fr repeat(3,1fr);margin-top:9px}
+.count9{min-height:36px;margin-bottom:6px}
+#list9{max-height:58vh;overflow:auto}
+.row9{display:grid;align-items:center;gap:12px;grid-template-columns:minmax(0,1fr) 64px 115px 85px;padding:10px 8px;border-top:1px solid #dbe5e5}
+.row9.picked9{background:#ecf8f3}
+.row9 .grade9,.row9 .cost9{text-align:right;font-size:14px}
+#tradeDesk .row9 button:last-child{padding:6px 4px}
+#tradeDesk .count9 button{min-height:30px}
+@media(max-width:750px){
+ .target9,.filter9{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .target9{grid-template-columns:minmax(0,1fr)}
+ .target9>div{display:flex;justify-content:space-between;align-items:center;gap:5px;font-size:14px}
+ .pair9,.switch9{gap:7px}
+ .pair9 section{padding:8px}
+ .pair9 .flex,.chip9 button,.sum9,.switch9 button{font-size:13px}
+ .row9{grid-template-columns:minmax(0,1fr) 32px 78px 59px;gap:5px;padding:9px 0}
+ .row9 .cost9,.row9 .grade9,.person9,#tradeDesk .row9 button:last-child{font-size:13px}
+ #tradeDesk .row9 small{font-size:11px}
+ #tradeDesk .count9 button{min-height:30px}
+}
+@media(max-width:369px){.grade9{display:none}.row9{grid-template-columns:minmax(0,1fr) 76px 57px}.switch9 button{padding:6px 2px}}

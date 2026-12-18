@@ -77,7 +77,7 @@ async function calculate(action){
  const end=Math.min(w.day+action.days,O.rules(w.year).len);
  let worker;
  try{
-  worker=new Worker('./simulate.js?v=8');
+  worker=new Worker('./simulate.js?v=9');
   return await new Promise((resolve,reject)=>{
    worker.onerror=e=>{e.preventDefault();resolve(null)};
    worker.onmessage=({data})=>{

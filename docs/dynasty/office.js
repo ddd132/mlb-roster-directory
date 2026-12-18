@@ -88,23 +88,112 @@ function trim(w,t,n){
  return count<=n&&pitch<=lim
 }
 function value(w,p,t){return M.breakdown(w,p,t).total}
-function deal(w,p,q){
- const t=q.t;
- check(p.t===w.me&&w.teams[t]&&t!==w.me,'交易球隊錯誤');
- check(!p.r5&&!q.r5&&['A','R','M'].includes(p.s)&&['A','R','M'].includes(q.s),'球員有限制');
- check(w.phase==='winter'||date(w.year,w.day).slice(5)<='07-31','已過遊戲交易截止日');
- for(const [from,to] of [[p,q],[q,p]]){
-  const c=info(w,from.t);check(future(w,from.t).free+nextPay(from,w)>=nextPay(to,w)||nextPay(to,w)<=nextPay(from,w),'交易會超出下季薪資預算');
-  check(c.free+from.pay>=to.pay||to.pay<=from.pay,'接手方本年度預算不足');
-  check(c.n40-forty(from)+forty(to)<=40,'交易會超過 40 人');
-  check(c.n-live(from)+live(to)<=c.limit||w.phase==='winter','交易會超過登錄上限');
-  check(c.pitch-(live(from)&&from.r==='P')+(live(to)&&to.r==='P')<=c.pitchLimit||w.phase==='winter','投手超額')
+// Trade-only estimate. Use the negotiating club's scouting report, not hidden ceilings.
+function tradeGrade(w,p,t){
+ const g=M.board(w,t).gm,policy=w.teams[t].policy,grade=M.report(w,p,t).overall;
+ const major=live(p)||p.level===7,level=cap(p.level,1,7),youth=cap(27-p.age,0,10);
+ const production=R(Math.max(0,grade-40)*(major?3.4:2.45)*(major?1:.35+.065*level));
+ const potential=major?0:R(Math.max(0,grade-37+youth*.85)*(policy==='build'?1.12:policy==='win'?.62:.88)*(.7+g.youth/180));
+ const control=R(cap(6-p.sv/172,0,6)*(major?2:1)+youth*(.4+g.youth/130));
+ const core=major&&grade>=55;
+ const premium=core?R((grade-53)*3+(policy==='win'?11:6)):0;
+ const salary=-R((p.pay/min(w.year))*(.13+g.frugal/510)+(p.ext?p.ext.pay/min(w.year)*.13:0));
+ const risk=-R(Math.max(0,(p.ext?.years||p.years)-2)*Math.max(0,p.age-28)*g.caution/100);
+ const part=[production,potential,control,premium,salary,risk];
+ return {grade,core,part,total:part.reduce((sum,x)=>sum+x,0)}
+}
+function packageScore(w,group,t,remain){
+ const items=group.map(p=>({p,...tradeGrade(w,p,t)})).sort((a,b)=>b.total-a.total||a.p.id-b.p.id);
+ const part=Array(8).fill(0),covered=new Set(remain.filter(live).map(p=>p.pos));
+ let weight=1;
+ for(const [i,item] of items.entries()){
+  const {p,total}=item;
+  item.part.forEach((n,k)=>part[k]+=n);
+  const need=live(p)&&!covered.has(p.pos)&&!['?','DH'].includes(p.pos)?R(2+M.board(w,t).gm.need/12):0;
+  if(live(p))covered.add(p.pos);
+  part[6]+=need;
+  // Depth has diminishing returns. Negative contracts keep their full cost.
+  if(i)weight*=i===1?.84:i===2?.72:.6;
+  part[7]-=R(Math.max(0,total+need)*(1-weight))
  }
- const receive=M.breakdown(w,p,t),give=M.breakdown(w,q,t),a=receive.total,b=give.total;
- const margin=1+Math.floor(M.board(w,t).gm.caution/25);
- const protect=live(q)&&q.pos==='C'&&club(w,t).filter(u=>u.pos==='C'&&live(u)).length===1&&!(live(p)&&p.pos==='C');
- const reasons=['戰力','年齡及控制年限','守位需求','薪資成本','長約風險'].map((label,i)=>({label,delta:receive.part[i]-give.part[i]}));
- return {a,b,margin,yes:!protect&&a>=b+margin,reasons,protect}
+ return {items,part,total:part.reduce((sum,x)=>sum+x,0)}
+}
+function planClub(w,t,leaving,arriving,preferred=[]){
+ const here=club(w,t).filter(p=>!leaving.includes(p)),after=here.concat(arriving);
+ const c=info(w,t),next=future(w,t),limits=rules(w.year,w.day);
+ const delta=fn=>arriving.reduce((n,p)=>n+fn(p),0)-leaving.reduce((n,p)=>n+fn(p),0);
+ const free=c.free-delta(p=>p.pay),later=next.free-delta(p=>nextPay(p,w)),n40=after.filter(forty).length;
+ const errors=[],down=[],up=[],active=after.filter(live),pitcher=p=>p.r==='P';
+ let n=active.length,pitch=active.filter(pitcher).length;
+ const fail=s=>errors.push((codes[t]||t)+'　'+s);
+ if(free<Math.min(0,c.free))fail('本季預算不足，還差 $'+(-free).toLocaleString('en-US'));
+ if(later<Math.min(0,next.free))fail('下季預算不足，還差 $'+(-later).toLocaleString('en-US'));
+ if(n40>40)fail('40 人名單多出 '+(n40-40)+' 人，請增加送出的 40 人名單球員或先騰出名額。');
+ const merit=p=>M.assignment(w,t,p);
+ const canMove=here.filter(p=>live(p)&&!canDown(w,p)).sort((a,b)=>merit(a)-merit(b)||a.id-b.id);
+ let catchers=active.filter(p=>p.pos==='C').length;
+ const choices=[];
+ if(w.phase==='season'){
+  while(n>limits.limit||pitch>limits.pitch){
+   const opts=canMove.filter(p=>!down.includes(p)&&(pitch<=limits.pitch||pitcher(p))&&(p.pos!=='C'||catchers>1));
+   if(!opts.length){fail('沒有可合法下放的一軍球員，請調整提案。');break}
+   const p=opts.find(q=>q.id===preferred[down.length])||opts[0];
+   choices.push(opts);down.push(p);n--;pitch-=+pitcher(p);if(p.pos==='C')catchers--
+  }
+  const reserves=after.filter(p=>p.s==='R'&&ready(w,p)&&!p.r5).sort((a,b)=>merit(b)-merit(a)||a.id-b.id);
+  const goal=Math.min(limits.limit,Math.max(24,c.n));
+  while(n<goal){
+   const available=p=>!up.includes(p)&&(!pitcher(p)||pitch<limits.pitch);
+   const p=reserves.find(p=>available(p)&&(!catchers?p.pos==='C':pitch<c.pitch?pitcher(p):!pitcher(p)))||reserves.find(available);
+   if(!p)break;
+   up.push(p);n++;pitch+=+pitcher(p);if(p.pos==='C')catchers++
+  }
+  if(n<24)fail('可立即登錄的人選不足 24 人，請加入一軍或可召回球員。')
+ }
+ const protect=!catchers&&leaving.some(p=>live(p)&&p.pos==='C');
+ if(protect)fail('交易後會失去唯一登錄捕手。');
+ return {t,c,next,free,later,n40,n,pitch,down,up,choices,errors,protect,here}
+}
+function deal(w,give,get,options={}){
+ const ids=new Set(),index=new Map(w.ps.map(p=>[p.id,p]));
+ const resolve=raw=>{
+  const list=Array.isArray(raw)?raw:[raw];
+  check(list.length,'交易雙方都要選擇球員');
+  return list.map(item=>{
+   const id=item?.id??item,p=index.get(id);
+   check(p&&!ids.has(id),'球員不存在或重複加入');
+   ids.add(id);
+   check(!p.r5&&['A','R','M'].includes(p.s),'有球員受到 Rule 5 或名單狀態限制');
+   return p
+  })
+ };
+ const out=resolve(give),incoming=resolve(get),t=incoming[0].t;
+ check(!w.dismissed&&Object.hasOwn(w.teams,t)&&t!==w.me&&(!options.team||options.team===t)&&out.every(p=>p.t===w.me)&&incoming.every(p=>p.t===t),'交易只能包含我方及同一支對手球團的球員');
+ check(w.phase==='winter'||date(w.year,w.day).slice(5)<='07-31','已過遊戲交易截止日，休季再談。');
+ const mine=planClub(w,w.me,out,incoming,options.down),rival=planClub(w,t,incoming,out);
+ const receive=packageScore(w,out,t,rival.here),sendAway=packageScore(w,incoming,t,rival.here);
+ const a=receive.total,b=sendAway.total,margin=1+Math.floor(M.board(w,t).gm.caution/25);
+ const errors=mine.errors.concat(rival.errors);
+ const reasons=['即戰力','新秀潛力','年齡與控制年限','核心球員加值','薪資成本','長約風險','守位需求','多人折價'].map((label,i)=>({label,delta:receive.part[i]-sendAway.part[i]}));
+ const core=sendAway.items.find(i=>i.core);
+ if(core&&receive.items[0].total<core.total*.4)errors.push('對方要求一名主力或高潛力新秀作為交易核心。');
+ return {a,b,margin,yes:!errors.length&&a>=b+margin,errors,reasons,protect:rival.protect,mine,rival,out,incoming,t}
+}
+function executeTrade(w,x){
+ const vote=deal(w,x.give??x.id,x.get??x.other,x);
+ check(vote.yes,vote.errors[0]||'對方拒絕，請提高籌碼');
+ for(const p of vote.out)p.t=vote.t;
+ for(const p of vote.incoming)p.t=w.me;
+ for(const plan of [vote.mine,vote.rival]){
+  for(const p of plan.down)send(w,p);
+  for(const p of plan.up)p.s='A';
+  const actual=info(w,plan.t);
+  check(actual.n===plan.n&&actual.n40===plan.n40&&actual.pitch===plan.pitch&&actual.free===plan.free&&future(w,plan.t).free===plan.later,'交易後名單或預算與預覽不一致')
+ }
+ const names=arr=>arr.map(p=>p.name).join('、');
+ const msg='與 '+w.teams[vote.t].name+' 完成 '+vote.out.length+' 換 '+vote.incoming.length+'，送出 '+names(vote.out)+'，換回 '+names(vote.incoming)+
+  (vote.mine.down.length?'。下放 '+names(vote.mine.down):'')+(vote.mine.up.length?'。升上一軍 '+names(vote.mine.up):'');
+ note(w,msg);M.mail(w,'交易完成',msg,'棒球事務部')
 }
 function waive(w,p){p.s='W';p.due=w.day+2}
 function outright(w,p){
@@ -320,7 +409,7 @@ function newYear(w,data){
 function doAction(w,d,x){
  const p=by(w,x.id),t=w.me,c=info(w),r=rules(w.year,w.day);
  let msg='',mine=p?.t===t;
- if(['down','up','protect','dfa','waive','nontender','arb','trade'].includes(x.op))check(mine,'無此球員權利');
+ if(['down','up','protect','dfa','waive','nontender','arb'].includes(x.op))check(mine,'無此球員權利');
  check(!w.dismissed||x.op==='job','已解除 GM 職務，請先接受新球團聘書');
  switch(x.op){
  case 'amateur':A.run(w,d,x.action,{make,check,note,min,D,M});return;
@@ -365,10 +454,7 @@ function doAction(w,d,x){
  case 'arb':p.arb=arbitration(w,p,x.pay);msg='仲裁結果 $'+p.arb.toLocaleString('en-US');break;
  case 'nontender':check(w.phase==='winter'&&forty(p)&&p.years===1&&!p.ext&&!p.r5&&p.arb==null,'不符合不續約資格');p.t='FA';p.s='F';p.pay=0;p.years=0;p.arb=null;msg='不提出合約，進入自由市場';break;
  case 'draft':r5(w,p,t);return;
- case 'trade':{
-  const q=by(w,x.other),vote=deal(w,p,q);
-  check(vote.yes,'對方拒絕，請提高籌碼');
-  p.t=q.t;q.t=t;msg='送往 '+p.t+'，換回 '+q.name;break}
+ case 'trade':executeTrade(w,x);return;
  default:throw Error('未知操作')
  }
  note(w,(p?p.name+'　':'')+msg)
@@ -401,6 +487,6 @@ function migrate(raw){
  if(!w.recruit)A.init(w,min);
  validate(w);return w
 }
-return {M,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,market,ask,canDown,value,deal,validate,commit,date,status,codes,arbitration,min}
+return {M,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
 })();
 if(typeof module==='object')module.exports=Office;

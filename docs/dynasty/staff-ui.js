@@ -68,7 +68,7 @@ function jobs5(){
 function staffCmd(k){
  const [,act,key,index]=k.split('-');
  if(act==='nav'){resetStats();if(key==='recruit')resetRecruit();view=key;render();window.scrollTo(0,0);return}
- if(act==='trade'){view='roster';jump('T');render();$('other').value=peer;draw();return}
+ if(act==='trade'){view='roster';TradeUI.reset(peer);jump('T');render();$('tabs').scrollIntoView({block:'start'});return}
  if(act==='pool')return pool5(key);
  if(act==='budget')return budget5();
  const x=act==='job'?{op:'job',team:w.jobs[key]}:act==='allocate'?{op:'alloc',alloc:alloc5()}:{op:'staff',role:key,candidate:act==='fire'?null:w.market[key][index].id};
@@ -81,8 +81,4 @@ function staffCmd(k){
   content+='<hr>'+line('管理專款餘額',dollars(M.budget(b).free)+' → '+dollars(M.budget(c).free))
  }
  modal('確認球團決定','<div class="summary">'+content+'</div><div class="actions">'+btn('yes','確認執行','go')+btn('cancel','取消')+'</div>')
-}
-function trade5(z,t){
- const b=M.board(w,t);
- return '<b>'+esc(b.gm.name)+'　·　'+policy[w.teams[t].policy]+'</b>'+line('收到 / 送出',z.a+' / '+z.b)+'<hr>'+z.reasons.map(r=>line(r.label,(r.delta>0?'+':'')+r.delta)).join('')+'<hr>'+line('淨值 / 接受門檻',(z.a-z.b)+' / +'+z.margin)+'<b class="'+(z.yes?'money':'warn')+'">'+(z.protect?'拒絕送出唯一登錄捕手':z.yes?'願意接受這筆交易':'請提高報價')+'</b>'
 }
