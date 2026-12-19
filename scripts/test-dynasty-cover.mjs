@@ -198,3 +198,22 @@ function checkNine(x){
  assert(!x.ps.some(p=>p.t==='BAL'&&p.s==='R'));
  console.log('PASS full active and 40, one transaction frees both slots')
 }
+for(const mode of ['tired','rotation','two missing']){
+ const x=baltimore(),bal=x.ps.filter(p=>p.t==='BAL');
+ for(const p of bal.filter(p=>p.r==='P')){
+  p.years=3;
+  if(p.pos==='RP'){
+   if(mode==='rotation'){p.pos='SP';p.career=structuredClone(p.career);p.career.units[0].mu[4]=55}
+   else x.season.usage[p.id]={pitches:[[174,32]]}
+  }
+ }
+ if(mode==='two missing')x.season.usage[bal[2].id]={until:180};
+ const before=JSON.stringify(x.ps);
+ game(x);
+ const stats=x.season.byTeam.BAL.stats;
+ const bats=bal.filter(p=>stats[p.id]?.bat.G);
+ assert.equal(bats.length,9);
+ assert(bats.every(p=>p.s==='A'&&!stats[p.id].pitch.G));
+ assert.equal(JSON.stringify(x.ps),before);
+ console.log('PASS BAL without a rested reliever: '+mode)
+}

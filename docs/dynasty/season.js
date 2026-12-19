@@ -127,10 +127,18 @@ function prepare(w,t,ctx,depth,register){
   if(hitters.length<9&&gap.position!=='DH'&&promote('DH',p=>canField(p,'DH'),hitters.map(p=>p.id)))return rebuild();
   const id=hitters.filter(p=>!lineup.some(x=>x.id===p.id)).sort((a,b)=>Number(b.position==='?')-Number(a.position==='?'))[0]?.id;
   if(!id&&t!==w.me){
-   // Last resort (including a closed postseason roster): a healthy registered
-   // reliever bats for this game only. Remove him from the pitching pool.
-   const sub=arms.filter(p=>!canStart(p)&&day-(s.usage[p.id]?.lastStart??-10)>=5&&!restingReliever(s.usage[p.id],day))
-    .sort((a,b)=>a.pitching.ability-b.pitching.ability)[0];
+   // Pitching rest limits apply to pitching. Reserve the actual starter
+   // and bullpen depth before borrowing a healthy arm for the batting order.
+   const canPitch=p=>day-(s.usage[p.id]?.lastStart??-10)>=5&&!restingReliever(s.usage[p.id],day);
+   const rotation=arms.filter(canStart).sort((a,b)=>b.pitching.ability-a.pitching.ability);
+   const offset=(r.w+r.l)%Math.max(1,Math.min(5,rotation.length));
+   const turn=rotation.slice(offset,5).concat(rotation.slice(0,offset),rotation.slice(5));
+   const starter=turn.find(p=>canPitch(p)&&pitchingRoom(p,s.usage[p.id],{starter:true})>=3)
+    ||arms.find(p=>!canStart(p)&&canPitch(p)&&pitchingRoom(p,s.usage[p.id],{starter:false,high:true})>=6)
+    ||turn.find(canPitch);
+   const priority=p=>!canPitch(p)?0:canStart(p)?1:2;
+   const sub=arms.filter(p=>p!==starter).sort((a,b)=>priority(a)-priority(b)||
+    recentLoad(s.usage[a.id],day)-recentLoad(s.usage[b.id],day)||a.pitching.ability-b.pitching.ability)[0];
    if(sub&&arms.length>2){
     arms.splice(arms.indexOf(sub),1);
     const rates=convert([.42,.035,.006,.22]);
@@ -139,7 +147,7 @@ function prepare(w,t,ctx,depth,register){
     continue
    }
   }
-  if(!id)throw Error(t+' 無法組成九人打線');
+  if(!id)throw Error(t+' 無法組成九人打線（可用野手 '+hitters.length+'、投手 '+arms.length+'，第 '+day+' 天，v23）');
   const i=hitters.findIndex(p=>p.id===id);
   hitters[i]=pool.players[id]={...hitters[i],fieldPositions:[...hitters[i].fieldPositions,gap.position]};
  }
