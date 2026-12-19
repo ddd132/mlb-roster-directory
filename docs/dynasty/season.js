@@ -52,12 +52,12 @@ function convert(a){
  const [k,bb,hr,safe]=a,contact=Math.max(.2,1-k-bb-.009);
  return {k,bb,hbp:.009,hr:hr/contact,hit:safe/Math.max(.15,contact-hr),double:.216,triple:.027}
 }
-function makePlayer(p,model,D){
+function makePlayer(p,model,D,year,center){
  const u=p.career.units[0],v=u.v,isP=p.r==='P',rng=seeded('hands'+p.id);
  const speed=clamp(27+(v[4]-50)*.15,23,31),pos=!isP&&['SP','RP','P'].includes(p.pos)?'DH':p.pos;
  const ability=clamp(50+((v[0]*.26+v[1]*.22+v[2]*.3+v[3]*.22)-50)*2,5,98);
- const profile={ability,ground:.435,metrics:[0],rates:convert(D.rates(u,model,7)),splits:{}};
- for(const hand of ['R','L'])profile.splits[hand]={rates:convert(D.rates(u,model,7,hand==='R'?.28:-.72))};
+ const profile={ability,ground:.435,metrics:[0],rates:convert(D.rates(u,model,7,0,year,center)),splits:{}};
+ for(const hand of ['R','L'])profile.splits[hand]={rates:convert(D.rates(u,model,7,hand==='R'?.28:-.72,year,center))};
  const sp=u.mu[4]>=49;
  if(isP)profile.stat={gamesStarted:sp?30:0,gamesPitched:sp?31:60,outs:sp?Math.round(clamp(480+(v[4]-52)*7,395,610)):185};
  const fieldPositions=pos==='OF'?['LF','CF','RF']:pos==='IF'?['2B','3B','1B']:pos==='?'?['LF','RF']:[pos];
@@ -67,9 +67,23 @@ function makePlayer(p,model,D){
   baserunning:{eliteSpeed:speed>29,speedFactor:clamp((speed-27)/3,-1,1),sbaRate:clamp(.085*Math.exp((v[4]-50)*.075),.004,.57),sbSuccess:clamp(.726+(v[5]-50)*.009,.4,.94),pitcherFactor:1}};
 }
 function setup(w,d,D){
- const cache=new Map(),pool={players:{},league:convert(d.model.B.env)};
+ const cache=new Map(),pool={players:{},league:convert(D.environment(w.year))};
+ // Recenter the league once a month. Preserve every player-to-player difference.
+ if(!w.season.center||w.day%28===0){
+  const center={};
+  for(const r of ['P','B']){
+   const group=w.ps.filter(p=>p.s==='A'&&p.r===r);
+   const total=[0,0,0,0];let sum=0;
+   for(const p of group){
+    const u=p.career.units[0],weight=r==='P'?(u.mu[4]>=49?1.6:1):clamp(1+(p.grade-50)*.06,.45,1.45);
+    sum+=weight;total.forEach((v,i)=>total[i]+=u.v[i]*weight)
+   }
+   center[r]=total.map(x=>sum?x/sum:50)
+  }
+  w.season.center=center
+ }
  function profile(p){
-  if(!cache.has(p.id))cache.set(p.id,makePlayer(p,d.model,D));
+  if(!cache.has(p.id))cache.set(p.id,makePlayer(p,d.model,D,w.year,w.season.center));
   return pool.players[p.id]=cache.get(p.id)
  }
  const day=w.day,s=w.season,groups=Object.fromEntries(teams.map(t=>[t,[]]));
@@ -153,6 +167,7 @@ function playDay(w,d,D,len){
    row.streak=(row.last.at(-1)===(win?'W':'L')?row.streak||0:0)+1;row.last.push(win?'W':'L');if(row.last.length>10)row.last.shift();
    Object.assign(s.usage,usage[i]);
    const played=sides[i].roster.filter(id=>game.box[id]?.bat.G||game.box[id]?.pitch.G||Object.keys(game.box[id]?.field||{}).length);
+   (rec.played??=[]).push(...played);
    row.stats=addGameTotals(row.stats,game,played);
    for(const id of played){
     const p=ctx.pool.players[id],line=game.box[id];
@@ -163,6 +178,9 @@ function playDay(w,d,D,len){
   }
   for(const injury of game.injuries){
    const id=injury.id;
+   const use=s.usage[id]??={};
+   if(injury.il){use.ilType=injury.il;use.until=Math.max(use.until||0,injury.until)}
+   else if(!use.ilType||use.until===injury.until)delete use.ilType;
    s.injuries[id]=(s.injuries[id]||0)+Math.min(len-day-1,injury.days)
   }
   s.results.push(rec)
@@ -180,10 +198,15 @@ function line(s,p){
  const x=p.r==='P'?total.pitch:total.bat;
  return {role:p.r,n:x.PA??x.BF,k:x.SO,bb:x.BB,hr:x.HR,h:x.H,sb:x.SB||0,cs:x.CS||0,ch:total.ch||0,errors:total.errors||0,armPlays:0}
 }
+function teamERA(row){
+ let outs=0,earned=0;
+ for(const {pitch} of Object.values(row.stats)){outs+=pitch.O;earned+=pitch.ER}
+ return outs?27*earned/outs:null
+}
 function order(s){
  return teams.slice().sort((a,b)=>{
   const x=s.byTeam[a],y=s.byTeam[b];
   return y.w*(x.w+x.l)-x.w*(y.w+y.l)||(y.r-y.ra)-(x.r-x.ra)||a.localeCompare(b)
  })
 }
-export {init,rollover,playDay,schedule,order,line,teams,games,divisions,league,rates,innings,fieldTotals,warEnvironment,playerWar,BAT_KEYS,PITCH_KEYS};
+export {teamERA,init,rollover,playDay,schedule,order,line,teams,games,divisions,league,rates,innings,fieldTotals,warEnvironment,playerWar,BAT_KEYS,PITCH_KEYS};

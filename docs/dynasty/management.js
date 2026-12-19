@@ -111,7 +111,10 @@ function management({D,R,cap,min,club,info,note,check,rules}){
   const precision=cap((score(b,'scout')+(expert?9:0)-27)/27,0,2);
   const id=sc?.id||t;
   const key=p.career.key^Math.floor(roll(id,t)*2147483647);
-  return D.scout({...p.career,key},precision)[0]
+  const r=D.scout({...p.career,key},precision)[0];
+  const ranks=typeof require==='function'?require('./prospects'):Prospects;
+  r.rank=ranks.rank(w.year,p.id);r.potential=ranks.future(r.rank);
+  return r
  }
  function context(w,t){
   const b=board(w,t),tm=w.teams[t],obj={};
@@ -156,7 +159,7 @@ function management({D,R,cap,min,club,info,note,check,rules}){
  }
  function assignment(w,t,p){
   const b=board(w,t),s=b.team.manager?.style;
-  return report(w,p,t).overall+(s===0?p.level*.64:s===2?cap(26-p.age,0,6)*.74:s===1&&p.age>32?-1:0)
+  return report(w,p,t).overall+(p.form||0)*.6+(s===0?p.level*.64:s===2?cap(26-p.age,0,6)*.74:s===1&&p.age>32?-1:0)
  }
  function breakdown(w,p,t){
   const b=board(w,t),g=b.gm,policy=w.teams[t].policy,young=cap(27-p.age,0,10),y=min(w.year);

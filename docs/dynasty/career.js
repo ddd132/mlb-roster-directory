@@ -1,4 +1,4 @@
-/** One player, one evolving save. This kernel has no access to future seasons. */
+const Growth=typeof require==='function'?require('./development'):Development;
 const Dynasty=(()=>{
 'use strict';
 const levels=['無出賽','Rk','A−','A','A+','AA','AAA','MLB'];
@@ -22,7 +22,10 @@ function create(p,m,seed=1){
   const mu=center(q),shared=Z(f),v=mu.map((x,i)=>C(x+(.3*shared+.95*Z(f))*(i<4?2+5/Math.sqrt(1+q.vol/110):i===6&&q.ch3?3:5)));
   return {r:q.role,pos:q.pos,v,mu,initial:rating(mu,q.role),ceiling:v.map(x=>C(x+Math.max(0,27-p.age)*1.3+Math.max(1,6+Z(f)*5),x,80)),strength:q.quality,split:C(2+Z(f)*2,-5,10),vol:q.vol,field:q.ch3,runN:q.run_n}
  };
- return {pid:p.pid,cut:m.y,seed,key,base:p.level,horizons:[p.D1,p.D3,p.D5],debutY:null,year:m.y,age:p.age,l:p.level,last:p.level,prior:!!p.vet,retired:false,away:0,il:0,fragility:Math.exp(.34*Z(f)),maturity:C(24.8+Z(f)*2.15,20,31),learn:C(1+.35*Z(f),.3,1.9),units:[build(p),...(p.alt?[build(p.alt)]:[])],first:p.D1==null?null:[p.D1,p.up_minor,p.same,p.down,p.none],history:[]}
+ const result={pid:p.pid,cut:m.y,seed,key,base:p.level,horizons:[p.D1,p.D3,p.D5],debutY:null,year:m.y,age:p.age,l:p.level,last:p.level,prior:!!p.vet,retired:false,away:0,il:0,fragility:Math.exp(.34*Z(f)),maturity:C(24.8+Z(f)*2.15,20,31),learn:C(1+.35*Z(f),.3,1.9),units:[build(p),...(p.alt?[build(p.alt)]:[])],first:p.D1==null?null:[p.D1,p.up_minor,p.same,p.down,p.none],history:[]};
+ Growth.initialize(result,p);
+ for(const u of result.units)u.initial=rating(u.v,u.r);
+ return result
 }
 function scout(s,quality=0){
  const f=rng(s.key^Math.imul(s.year,2133451)^631);
@@ -31,7 +34,7 @@ function scout(s,quality=0){
   u.v.forEach((x,i)=>{
    const n=i===6?u.field:i===7||i===5&&u.r==='P'?0:i>=4&&u.r==='B'?u.runN:u.vol;
    const q=C(quality,0,2),scale=q<=1?1-.28*q:.72-.26*(q-1);
-   const sigma=(2.1+6/Math.sqrt(1+n/90))*scale;
+   const sigma=(1.55+4/Math.sqrt(1+n/90))*scale;
    const g=C(R(x+Z(f)*sigma));grades.push(g);bands.push([C(R(g-1.28*sigma)),C(R(g+1.28*sigma))])
   });
   return {role:u.r,pos:u.pos,grades,bands,overall:R(rating(grades,u.r))}
@@ -77,10 +80,18 @@ function chances(s,m){
  const sum=a.reduce((v,x)=>v+x,0);
  return a.map(x=>x/sum)
 }
-function rates(u,m,l,split=0){
- const p=m[u.r],v=u.v;
- let a=p.env.map((x,i)=>C(x+(v[i]-50+(i===0?split*u.split:0))*unit[u.r][i]+(l===7?0:p.factor[i]*(1+(6-l)*.27)),[.035,.012,.001,.07][i],[.5,.23,.115,.37][i]));
- const scale=Math.max(1,a.reduce((s,x)=>s+x,0)/.94);return a.map(x=>x/scale)
+function rates(u,m,l,split=0,year=1995,center){
+ const [k,bb,hr,h]=Growth.env(year),pitch=u.r==='P',base=center?.[u.r]||[50,50,50,50];
+ // Work in conditional contact rates before combining odds in draft/model.js.
+ // In particular, a strikeout is never another opportunity for an in-play hit.
+ const ref=l===7?0:50-[0,29,31,34,37,40,44][l];
+ const diff=i=>u.v[i]-base[i]+ref;
+ const so=C(k+(l===7?.005:0)+(diff(0)+split*u.split)*(pitch?.0049:-.0038),.045,.46);
+ const walk=C(bb-(l===7?.0007:0)+diff(1)*(pitch?-.0021:.00245),.023,.2);
+ const contact=1-so-walk-.009,neutral=1-k-bb-.009;
+ const homers=contact*C(hr/neutral*(l===7?.967:1)*Math.exp(diff(2)*(pitch?-.029:.035)),.003,.16);
+ const babip=C(h/(neutral-hr)-(l===7?.007:0)+diff(3)*(pitch?-.00145:.00215)+(pitch?0:diff(0)*.00065),.205,.395);
+ return [so,walk,homers,(contact-homers)*babip]
 }
 function play(u,m,l,n,f){
  let k=0,bb=0,hr=0,safe=0,sb=0,cs=0;
@@ -128,7 +139,7 @@ function advance(s,m,options={}){
  s.il=Math.max(0,carry-183);
  if(days===182&&!c.mlb)l=0;
  const e=event(),change=e<.032?1:e>.963?-1:0,lines=[],tags=[];
- if(change&&l)tags.push(change>0?'突破':'低潮');
+ if(change&&l&&s.pid>=100000000)tags.push(change>0?'突破':'低潮');
  if(injury.length)tags.push(major?'重傷':'傷停');
  if(l===7&&!s.prior)tags.push('初登場');
  else if(l>old)tags.push('升級');else if(l&&l<old)tags.push('降級');
@@ -161,7 +172,8 @@ function advance(s,m,options={}){
     avg[i]+=v[i]/6
    }
   }
-  const line=c.mlb||play({...u,v:avg},m,l,n,games);
+  Growth.grow(s,u,avg,tags,major);
+  const line=c.mlb||c.minor||play({...u,v:avg},m,l,n,games);
   u.vol=.65*u.vol+n;u.field=.7*u.field+line.ch;u.runN=.7*u.runN+n*.24;
   lines.push({...line,planned})
  });
@@ -190,6 +202,6 @@ function batch(p,m,seed,options={},count=300,years=35){
  const curves=stats.map((a,j)=>{a.sort((x,y)=>x-y);return {year:m.y+j+1,active:a.length,mlb:visits[j]/count,grades:[.1,.5,.9].map(q=>a[Math.floor((a.length-1)*q)])}});
  return {count,curves,deb:deb/count,used:used/count,seasons:last/count,retired:retired/count,inj:inj/count}
 }
-return {levels,dim,config,center,create,advance,scout,run,batch,rates,chances};
+return {primaryRole:Growth.primaryRole,environment:Growth.env,levels,dim,config,center,create,advance,scout,run,batch,rates,chances};
 })();
 if(typeof module==='object')module.exports=Dynasty;

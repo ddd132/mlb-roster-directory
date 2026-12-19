@@ -33,10 +33,10 @@ function recruitPage(){
  if(board8==='history')return head+records8();
  const my=a.order.indexOf(w.me)+1,n=a.opened?a.picks.length+1:my;
  const title=done?'本屆已結束':ready?(intl?'開放報價':a.opened?'輪到你選人':'選秀日'):'開放前球探報告';
- const detail=intl?'可用簽約金 '+money(a.cap-a.spent[w.me])+' ／ '+money(a.cap):'每隊 '+a.rounds+' 輪　·　'+(done?'已選 '+a.picks.length+' 人':a.opened?pickLabel(n):'首輪第 '+my+' 順位');
- const intro='<div class="brief flex"><div><small>'+when+'　／　'+title+'</small><h2>'+detail+'</h2><p>'+(intl?'報價達開價才可競標。對手出價更高就會簽走球員，同額由你優先。':'依順位配發簽約金，選中即簽進農場。球探評估會有誤差。')+'</p></div>'+
+ const detail=intl?International.mode(w.year)+' · 單筆可用 '+money(International.remaining(w,w.me)):'每隊 '+a.rounds+' 輪　·　'+(done?'已選 '+a.picks.length+' 人':a.opened?pickLabel(n):'首輪第 '+my+' 順位');
+ const intro=(intl?poolPanel(a,ready):'')+'<div class="brief flex"><div><small>'+when+'　／　'+title+'</small><h2>'+detail+'</h2><p>'+(intl?'報價達開價才可競標。對手出價更高就會簽走球員，同額由你優先。':'依順位配發簽約金，選中即簽進農場。球探評估會有誤差。')+'</p></div>'+
  (done?btn('r-view-history','查看招募紀錄'):!ready&&!current?btn('r-skip','推進至下一次招募'):ready?'<div class="actions">'+(!intl&&!a.opened?btn('r-open','開始選秀'):'')+btn('r-auto',intl?'委託球探簽約':'委託剩餘輪次')+(intl?btn('r-pass','結束報價'):'')+'</div>':'')+'</div>';
- const info='<details class="panel rules8"><summary>名單來源與遊戲規則</summary><p>1995 年首輪依歷史順序每隊取一席，缺席球團補在末尾。之後依上季戰績倒序。每隊每輪一席，2020 年 5 輪，其餘 20 輪。選秀使用當年紀錄，重複入選者一旦已簽約即排除。</p><p>國際市場以首次美職紀錄、年齡、出生地與簽約線索篩選，可能有缺漏或誤分，早年尤其明顯。2027 年起為模擬新秀。能力、潛力、守位、簽約金與日程均含估計。球探預算及人選影響判讀，其他球團依方針與需求選人。</p><p>簽約金為獨立專款，不占一軍薪資。落選或未簽球員若之後有出賽紀錄，可能另以小聯盟合約補入。季末 Rule 5 另外處理。</p></details>';
+ const info='<details class="panel rules8"><summary>名單來源與遊戲規則</summary><p>1995 年首輪依歷史順序每隊取一席，缺席球團補在末尾。之後依上季戰績倒序。每隊每輪一席，2020 年 5 輪，其餘 20 輪。選秀使用當年紀錄，重複入選者一旦已簽約即排除。</p><p>國際市場以首次美職紀錄、年齡、出生地與簽約線索篩選，可能有缺漏或誤分，早年尤其明顯。2027 年起為模擬新秀。能力、潛力、守位、簽約金與日程均含估計。球探預算及人選影響判讀，其他球團依方針與需求選人。</p><p>2012 年前由球隊預算競標，2012–16 年超支另計稅費與後續限制，2017 年起採獨立硬上限。球團額度與開市日含估算。落選或未簽球員若之後有出賽紀錄，可能另以小聯盟合約補入。季末 Rule 5 另外處理。</p></details>';
  if(done)return head+intro+records8(board8)+info;
  if(w.year<=2026&&!d.classes[w.year]){
   if(!error8)queueMicrotask(()=>fetch8(w.year));
@@ -71,14 +71,15 @@ function scout8(id){
  let html='<p>'+esc(p.pos)+'　'+p.age+' 歲　·　打 / 投 '+esc(p.hands.split('').join(' / '))+'　·　#'+id+'</p><div class="summary">'+line('目前能力',p.now+' / 80')+line('球探預估潛力',p.future+'（約 '+Math.max(20,p.future-p.spread)+'–'+Math.min(80,p.future+p.spread)+'）')+line('預計起點',p.age>=21?'短期 A':'新人聯盟')+'</div>';
  if(p.estimated)html+='<p class="muted">年齡或守位含推估。</p>';
  if(p.intl){
-  const cash=a.cap-a.spent[w.me];
-  html+=line('出生地',p.source)+line('開價',money(p.ask))+line('剩餘額度',money(cash))+'<p>'+(p.verified?'有首年簽約線索':'依首次美職紀錄推估')+'。其他球團可能出價競爭，確認後即結算。</p>';
+  const cash=International.remaining(w,w.me);
+  html+=line('出生地',p.source)+line(p.historical?'史實簽約金開價':'推估開價',money(p.ask))+line('剩餘額度',money(cash))+'<p>'+(p.verified?'有首年簽約線索':'依首次美職紀錄推估')+'。其他球團可能出價競爭，確認後即結算。</p>';
   if(open)html+=cash>=p.ask?'<label>簽約金（美元）<input id="bid8" type="number" min="'+p.ask+'" max="'+cash+'" step="1000" value="'+p.ask+'"></label>'+btn('r-bid-'+id,'預覽報價','go'):'<p class="warn">額度不足。</p>'
  }else if(open&&a.opened)html+='<p>'+pickLabel(a.picks.length+1)+'</p>'+btn('r-pick-'+id,'預覽選入','go');
  modal(p.name,html)
 }
 function recruitCmd(k){
  const [,op,v]=k.split('-');
+ if(op==='space')return move({op:'amateur',action:{market:'intl',op:'space',team:$('partner8').value,id:+$('out8').value,pay:+$('space8').value}});
  if(op==='info')return scout8(+v);
  if(op==='retry'){error8='';render();return}
  if(op==='view'){resetRecruit();board8=v;render();return}
@@ -89,7 +90,7 @@ function recruitCmd(k){
  const result=O.commit(w,d,{op:'amateur',action});
  const picks=result.ps.slice(w.ps.length).filter(p=>p.entry.team===w.me);
  candidate=result;
- modal('確認招募決定','<p>'+esc(result.log[0][1])+'</p>'+(picks.length?'<div class="summary">'+picks.map(p=>line(p.name+' · '+p.pos,money(p.entry.price))).join('')+'</div>':'')+
+ modal('確認招募決定',(board8==='intl'?poolPanel(result.recruit,false,result):'')+'<p>'+esc(result.log[0][1])+'</p>'+(picks.length?'<div class="summary">'+picks.map(p=>line(p.name+' · '+p.pos,money(p.entry.price))).join('')+'</div>':'')+
  (op==='pass'?'<p>剩餘額度不保留，其他球團將完成簽約。</p>':'')+
  '<div class="actions">'+btn('yes','確認執行','go')+btn('cancel','取消')+'</div>')
 }
@@ -97,3 +98,20 @@ document.addEventListener('input',e=>{
  if(!['query8','pos8','sort8'].includes(e.target.id))return;
  filter8=$('query8').value;pos8=$('pos8').value;sort8=$('sort8').value;offset8=0;$('pool8').innerHTML=rows8()
 });
+function poolPanel(a,ready,state=w){
+ const t=state.me,y=state.year,I=International,b=I.cap(a,t),lim=I.limit(state,t),pen=state.teams[t].nextSanction;
+ let text=line('已簽約支出',money(a.cash[t]));
+ if(y>=2012)text+=line('計入額度 ／ 簽約金池',money(a.used[t])+' ／ '+money(b));
+ if(y>=2012&&y<2017)text+=line('超支稅',money(a.tax[t]));
+ if(Number.isFinite(lim))text+=line('本期單筆限制',money(lim));
+ if(pen)text+=line('下期至 '+pen.through+' 年限制',money(pen.max)+(pen.exception?'，一次例外':''));
+ if(ready&&I.fraction(y)){
+  const players=my().filter(p=>p.s==='M'&&!p.pay&&!p.ext&&!p.r5).sort((a,b)=>b.grade-a.grade);
+  const n=Math.floor((a.base[t]*I.fraction(y)-a.received[t])/250000);
+  if(n&&players.length)text+='<details><summary>用農場球員換取額度 · 最多 '+money(n*250000)+'</summary>'+
+   '<label>交易對象'+sel(a.order.filter(k=>k!==t).map(k=>[k,teamName(k)+' · '+money(I.cap(a,k)-a.used[k])]),'partner8')+'</label>'+
+   '<label>送出球員'+sel(players.map(p=>[p.id,p.name+' · '+p.pos]),'out8')+'</label>'+
+   '<label>換入額度'+sel(Array.from({length:n},(_,i)=>[(i+1)*250000,money((i+1)*250000)]),'space8')+'</label>'+btn('r-space','預覽額度交易')+'</details>'
+ }
+ return '<section class="panel">'+text+'</section>'
+}

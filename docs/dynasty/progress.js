@@ -74,6 +74,7 @@ const Progress=(()=>{
   })
  }
  async function save(fresh=false,manual=false,resuming=false){
+  if(typeof location!=='undefined'&&location.search==='?layout-test=1'){state('版面測試不儲存進度');return}
   if(pending)return;
   if(fresh)active=null;
   const target=active,unchanged=target&&(resuming||(manual&&!dirty));

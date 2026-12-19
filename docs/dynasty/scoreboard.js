@@ -66,10 +66,10 @@ function table6(head,body){
 const cells6=arr=>arr.map(x=>'<td>'+x+'</td>').join('');
 function standings6(s,t,clubs,title){
  const leader=s.byTeam[clubs[0]];
- return '<h3>'+title+'</h3>'+table6(['球隊','勝','敗','勝率','勝差','得分','失分','得失分差','主場','客場','近十場','連勝敗'],clubs.map((id,i)=>{
+ return '<h3>'+title+'</h3>'+table6(['球隊','勝','敗','勝率','勝差','得分','失分','ERA','得失分差','主場','客場','近十場','連勝敗'],clubs.map((id,i)=>{
   const r=s.byTeam[id],l=r.last.at(-1),streak=r.last.slice().reverse().join('').split(l==='W'?'L':'W')[0].length;
   const gb=(leader.w-leader.l-r.w+r.l)/2;
-  return '<tr class="'+(id===t?'focus6':'')+'">'+cells6([btn('s-team-'+id,(i+1)+'　'+teamName(id),'team6'),r.w,r.l,pct6(r),gb||'—',r.r,r.ra,diff6(r.r-r.ra),r.homeW+'–'+(r.home-r.homeW),(r.w-r.homeW)+'–'+(r.l-r.home+r.homeW),r.last.length?r.last.filter(x=>x==='W').length+'–'+r.last.filter(x=>x==='L').length:'—',l?(r.streak??streak)+(l==='W'?' 連勝':' 連敗'):'—'])+'</tr>'
+  return '<tr class="'+(id===t?'focus6':'')+'">'+cells6([btn('s-team-'+id,(i+1)+'　'+teamName(id),'team6'),r.w,r.l,pct6(r),gb||'—',r.r,r.ra,metric6('ERA',Season.teamERA(r)),diff6(r.r-r.ra),r.homeW+'–'+(r.home-r.homeW),(r.w-r.homeW)+'–'+(r.l-r.home+r.homeW),r.last.length?r.last.filter(x=>x==='W').length+'–'+r.last.filter(x=>x==='L').length:'—',l?(r.streak??streak)+(l==='W'?' 連勝':' 連敗'):'—'])+'</tr>'
  }).join(''))
 }
 function schedule6(s,t){
@@ -126,7 +126,7 @@ function stats6(s,t,role){
  }
  rows.sort((a,b)=>{let u=a.x[key],v=b.x[key];return (u==null&&v==null?0:u==null?1:v==null?-1:(asc6?u-v:v-u))||Number(a.id)-Number(b.id)});
  const top=role==='field'?'守備':'投打';
- const body=rows.map(({id,x,team,pos},i)=>'<tr class="'+(all&&w.me===team?'focus6':'')+'">'+cells6(['<b>'+esc(s.names[id])+'</b><small>'+(i+1)+'　'+code(team)+' · '+esc(pos)+'</small>',...columns.map(k=>'<span class="'+(key===k?'sel6':'')+'">'+metric6(k,x[k])+'</span>')])+'</tr>').join('');
+ const body=rows.map(({id,x,team,pos},i)=>'<tr class="'+(all&&w.me===team?'focus6':'')+'">'+cells6([btn('p'+id,s.names[id],'team6')+'<small>'+(i+1)+'　'+code(team)+' · '+esc(pos)+'</small>',...columns.map(k=>'<span class="'+(key===k?'sel6':'')+'">'+metric6(k,x[k])+'</span>')])+'</tr>').join('');
  return '<div class="flex"><small>'+rows.length+' 筆　點欄位排序，左右滑動看完整數據</small>'+(role==='field'?'':btn('s-qual',qualified?'顯示全部':'只看達規定打席／局數','ghost'))+'</div>'+
  (rows.length?table6(['球員',...columns.map(k=>btn('s-sort-'+k,k+(k===key?(asc6?' ↑':' ↓'):''),'sort6'))],body):'<p class="empty6">'+(qualified?'尚無符合門檻的球員。':'尚無出賽紀錄。推進日曆後，這裡會顯示'+top+'數據。')+'</p>')+
  '<small>依出賽球隊分列，含傷病與守位臨時遞補。'+(role==='field'?'Plays 為守備處理次數，E 為失誤。':'WAR 沿用選秀遊戲估值。達標門檻為每隊場次 × 3.1 打席（四捨五入）或每場 1 局。')+'</small>'
@@ -166,4 +166,28 @@ function playerSeason(p){
   out+='<div class="summary"><b>'+s.year+'　'+code(t)+'　'+x.G+' 場</b>'+(arm?line('勝敗 / 投球局數',x.W+'–'+x.L+'　'+x.IP+' 局')+line('ERA / WHIP',metric6('ERA',x.ERA)+' / '+metric6('WHIP',x.WHIP))+line('三振 / 保送',x.SO+' / '+x.BB):line('打席 / 安打 / 全壘打 / 打點',[x.PA,x.H,x.HR,x.RBI].join(' / '))+line('AVG / OBP / SLG / OPS',['AVG','OBP','SLG','OPS'].map(k=>metric6(k,x[k])).join(' / '))+line('盜壘 / 盜壘失敗',x.SB+' / '+x.CS))+'</div>'
  }
  return out
+}
+
+function careerTable(p){
+ const arm=p.r==='P',rows=[],cols=arm?
+  ['年度','球隊','層級','G','GS','IP','BF','H','R','ER','HR','BB','SO','ERA','WHIP','ERA+']:
+  ['年度','球隊','層級','G','PA','AB','H','2B','3B','HR','R','RBI','HBP','BB','SO','SB','CS','AVG','OBP','SLG','OPS','OPS+'];
+ function add(s){
+  for(const t of Season.teams){
+   const item=s.byTeam[t].stats[p.id],r=arm?item?.pitch:item?.bat;
+   if(!r?.G)continue;
+   const x=Season.rates(r,arm?'pitch':'bat');
+   rows.push([s.year,code(t),'MLB',...cols.slice(3).map(k=>metric6(k,k==='IP'?r.O:x[k]))])
+  }
+  for(const r of Object.values(s.farm?.[p.id]||{}).sort((a,b)=>b.l-a.l)){
+   const z=Farm.rates(r),lg=s.minorAvg?.[r.l+p.r],plus=lg?(arm?z.era?Math.round(100*lg.era/z.era):null:Math.round(100*(z.obp/lg.obp+z.slg/lg.slg-1))):null;
+   const stats=arm?[r.G,r.GS,Season.innings(r.O),r.n,r.h,r.R,r.ER,r.hr,r.bb,r.k,metric6('ERA',z.era),metric6('WHIP',(r.h+r.bb)*3/r.O)]:
+    [r.G,r.n,z.ab,r.h,r.d,r.tr,r.hr,r.rbi==null?"—":r.R,r.rbi??"—",r.hbp??"—",r.bb,r.k,r.sb,r.cs,...[z.avg,z.obp,z.slg,z.ops].map(x=>metric6('OPS',x))];
+   rows.push([s.year,code(r.t),Dynasty.levels[r.l],...stats,plus??'—'])
+  }
+ }
+ add(w.season);
+ for(const y of Object.keys(w.archive).reverse())if(+y>=p.start&&+y!==w.year)add(JSON.parse(w.archive[y]));
+ return '<h3>逐季成績</h3>'+(rows.length?table6(cols,rows.map(row=>'<tr>'+cells6(row.map(esc))+'</tr>').join(''))+
+ '<p class="muted">依年度、球團與層級分列。農場為簡化模擬，季末按同層級平均計算指數，100 為平均。舊存檔未記錄的成績不回填。</p>':'<p class="muted">目前沒有出賽紀錄。</p>')
 }

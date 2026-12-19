@@ -1,8 +1,10 @@
 'use strict';
-importScripts('./career.js?v=6','./management.js?v=6','./amateur.js?v=8','./office.js?v=9');
+importScripts('./international.js?v=11','./development.js?v=11','./farm.js?v=11','./prospects.js?v=11','./career.js?v=11','./management.js?v=11','./amateur.js?v=11','./office.js?v=11');
 self.onmessage=async({data:{world,model,action}})=>{
  try {
-  self.Season=await import('./season.js?v=8');
+  const [talent,ranks]=await Promise.all(['talent','ranks'].map(k=>fetch('./data/'+k+'.json').then(r=>r.json())));
+  Growth.load(talent);Prospects.load(ranks);
+  self.Season=await import('./season.js?v=11');
   const progress=(day,len)=>{if(day%4===0||day===len)postMessage({day})};
   postMessage({world:Office.commit(world,{model,progress},action)})
  }catch(error){postMessage({failed:error.message})}

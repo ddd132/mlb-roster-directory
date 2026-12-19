@@ -74,3 +74,12 @@ header a:hover{text-decoration:underline}
 #busy span{background:white;border-radius:12px;padding:18px 24px;font-weight:bold;box-shadow:0 4px 30px #17374720}
 body.starting #controls,body.starting #game{display:none}
 @media(max-width:650px){header section{padding-top:8px}header button{font-size:14px;padding:9px 6px}#launch{margin:12px auto}#staffNav{gap:10px}}
+@media(max-width:650px){
+ .cols,.two,.swide{grid-template-columns:minmax(0,1fr)}
+ .panel,.summary,.brief,.actions,.flex>*{min-width:0}
+ #guide select,.panel select,dialog select{max-width:100%}
+ .panel,dialog{overflow-wrap:anywhere}
+ #table td:first-child,#table th:first-child{max-width:145px;white-space:normal}
+ #table button,dialog button{min-height:42px}
+ .grid6{overscroll-behavior-inline:contain}
+}

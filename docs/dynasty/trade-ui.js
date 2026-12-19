@@ -19,7 +19,7 @@ const TradeUI=(()=>{
   $('tradeDesk').innerHTML=receipt+'<div class="target9"><label>交易對象<select id="other">'+options(Object.keys(w.teams).filter(t=>t!==w.me).map(t=>[t,code(t)+' · '+teamName(t)]),team)+'</select></label>'+
    '<div><small>對方總經理 · '+policy[w.teams[team].policy]+'</small><strong>'+esc(M.board(w,team).gm.name)+'</strong></div></div>'+
    '<div class="pair9" id="selections9"></div><div id="vote9"></div><div id="chooser9"></div><div id="pool9"></div>';
-  $('other').onchange=e=>{reset(e.target.value);mount()};
+  $('other').onchange=e=>{const outgoing=give;reset(e.target.value);give=outgoing;mount()};
   chooser();refresh()
  }
  function chooser(){
@@ -112,5 +112,13 @@ const TradeUI=(()=>{
   if(op==='side'){side=v;offset=0;chooser();pool();return}
   if(op==='more'||op==='back'){offset+=op==='more'?1:-1;pool()}
  }
- return {reset,mount,ready,selected,cmd}
+ function fromPlayer(p){
+  close();view='roster';
+  const own=p.t===w.me;
+  if(world!==w||!own&&p.t!==team)reset(own?peer:p.t);
+  if(!selected(p))(own?give:get).push(p.id);
+  down=[];side=own?'get':'give';offset=0;
+  jump('T');render();$('tabs').scrollIntoView({block:'start'})
+ }
+ return {fromPlayer,reset,mount,ready,selected,cmd}
 })();

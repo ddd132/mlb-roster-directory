@@ -15,8 +15,10 @@ async function startLeague(){
   try {
     if(typeof Office==='undefined'||typeof render5!=='function'||typeof render!=='function')throw Error('遊戲程式載入不完整');
     status.textContent='讀取 1995 年聯盟資料…';
-    globalThis.Season=await import('./season.js?v=8');
-    const {columns,counts,...meta}=await dataFile('league');
+    globalThis.Season=await import('./season.js?v=11');
+    const [talent,ranks,league]=await Promise.all(['talent','ranks','league'].map(dataFile));
+    Growth.load(talent);Prospects.load(ranks);
+    const {columns,counts,...meta}=league;
     let total=0;
     const parts=await Promise.all(counts.map(async(count,i)=>{
       const rows=await dataFile('players-'+i);
@@ -28,7 +30,7 @@ async function startLeague(){
     if(total!==5694||Object.keys(meta.teams).length!==28)throw Error('開季資料不完整');
     d={...meta,players:parts.flat(),intake:{},classes:{}};
     status.textContent='正在接續最近進度…';
-    w=await Progress.resume()||O.start(d);
+    w=location.search==='?layout-test=1'?O.start(d):await Progress.resume()||O.start(d);
     O.validate(w);
     render();
     document.body.classList.remove('starting');
@@ -77,7 +79,7 @@ async function calculate(action){
  const end=Math.min(w.day+action.days,O.rules(w.year).len);
  let worker;
  try{
-  worker=new Worker('./simulate.js?v=9');
+  worker=new Worker('./simulate.js?v=11');
   return await new Promise((resolve,reject)=>{
    worker.onerror=e=>{e.preventDefault();resolve(null)};
    worker.onmessage=({data})=>{
