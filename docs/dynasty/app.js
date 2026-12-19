@@ -20,7 +20,7 @@ function render(){
  else if(a.n>r.limit||w.year===1995&&w.day<=20&&a.n>25){task='5 月 15 日縮編　｜　需移出 '+(a.n-25)+' 名球員。下放保留 40 人資格，DFA 將立即騰出名額。';if(w.year!==1995)task='目前登錄超額，請先調整名單。';action=btn('trim','預覽教練團建議')}
  else if(danger.length){task=danger.length+' 名球員等待讓渡處理。';action=btn('tabW','查看讓渡')}
  else if(a.n<Math.min(24,r.limit)){task='登錄未達本版推進門檻 24 人。';action=btn('fill','預覽必要補人')}
- else{task='季末有 '+own.filter(p=>p.years===1&&!p.ext&&p.sv+Math.min(172,p.active+r.len-w.day)>=1032).length+' 人可能取得自由球員資格。';action=btn('tabC','檢查合約')}
+ else{task='40 人名單中有 '+own.filter(p=>O.pendingFA(w,p)).length+' 人可能在季末取得自由球員資格。';action=btn('checkFA','檢查合約')}
  $('top').innerHTML='<div class="flex club"><div class="actions"><div class="badge">'+esc(code(w.me))+'</div><div><h2>'+esc(tm.name)+'</h2><div class="muted">'+day()+'　·　'+policy[tm.policy]+'</div></div></div><div class="actions">'+(Amateur.gate(w)?btn('z-nav-recruit',Amateur.gate(w)==='draft'?'進入選秀會':'國際業餘簽約','go'):winter()?btn('next','結算並進入 '+(w.year+1)+' 球季','go'):btn('day','＋1 天')+btn('week','＋7 天')+btn('end','推進至季末','go'))+'</div></div>'+
  '<div class="kpis">'+kpi(winter()?'休季前留隊登錄':'大聯盟登錄',winter()?a.n:a.n+' / '+r.limit,'投手 '+a.pitch+' 人　野手 '+(a.n-a.pitch)+' 人',a.n/r.limit)+kpi('40 人名單',a.n40+' / 40','剩餘 '+(40-a.n40)+' 個名額',a.n40/40)+kpi(winter()?'次季薪資估算':'本季名目年薪',short(winter()?f.pay:a.pay),'球團預算 '+short(winter()?f.budget:a.budget),winter()?f.pay/f.budget:a.pay/a.budget)+kpi(winter()?'次季預估餘額':'可動用預算',short(winter()?f.free:a.free),'以美元計價　M 為百萬',winter()?f.free/f.budget:a.free/a.budget)+'</div><div class="task flex"><strong>'+esc(task)+'</strong>'+action+'</div>';
  $('side').innerHTML='<section class="panel"><div class="head">BASEBALL OPERATIONS</div><h3>球團方針</h3>'+line('養成及照護支出',money(a.dev))+line('本季留付薪資',money(tm.dead[0]))+line('選秀淨費用',money(tm.fees))+btn('plan','調整經營方針','go')+'<p class="footnote">你決定預算和球員去留，教練團依方針安排訓練及出賽。</p></section>'+
@@ -32,12 +32,19 @@ function draw(){
  $('tabs').innerHTML=Object.entries(tabs).map(([k,v])=>btn('tab'+k,v,k===tab?'active':'')).join('');
  $('tradeDesk').hidden=tab!=='T';
  $('order').hidden=tab==='N';
+ const contracts=$('contractFilter');
+ contracts.hidden=tab!=='C';
+ const faOption=contracts.querySelector('[value="fa"]');
+ faOption.hidden=faOption.disabled=winter();
+ if(winter()&&contracts.value==='fa')contracts.value='';
+ const scope=tab==='C'?contracts.value:'';
  if(tab==='N')return prospectBoard();
  if(tab==='T'){TradeUI.mount();return}
  const q=$('q').value.trim().toLowerCase(),r=$('role').value,k=$('order').value;
  const all=w.ps.filter(p=>{switch(tab){
  case 'F':return p.s==='F';case 'W':return p.s==='W'||p.s==='D'&&p.t===w.me;case 'V':return O.eligible(p,w.year)&&(winter()||p.t===w.me);
- case 'R':return p.t===w.me&&O.forty(p);case 'C':return p.t===w.me&&(O.forty(p)||p.pay>0);
+ case 'R':return p.t===w.me&&O.forty(p);
+ case 'C':return scope==='fa'?O.pendingFA(w,p):p.t===w.me&&(O.forty(p)||!scope&&p.pay>0);
  default:return p.t===w.me&&p.s===tab
  }});
  const grades=new Map(),rating=p=>{if(!grades.has(p.id))grades.set(p.id,M.report(w,p).overall);return grades.get(p.id)};
@@ -45,6 +52,12 @@ function draw(){
  const max=Math.max(1,Math.ceil(rows.length/40));page=Math.max(0,Math.min(page,max-1));
  $('num').textContent=rows.length+' 名球員';$('title').textContent=tabs[tab]+'名單';
  $('guide').textContent=({I:'10／15 天 IL 不占現役，60 天 IL 另釋出 40 人名額。傷癒時若名單已滿，請騰出空位再復出。',A:'選擇球員處理下放、DFA 或續約。年資以整年加剩餘天數顯示。',R:'含一軍及 40 人預備。下放累計達 20 天才會消耗一個選擇權年度。',C:'點選球員查看次季預估。休季可提出仲裁、續約或不續約。',M:'加入 40 人名單可以保護球員。評分為球探估值，不代表最終成就。',F:'報價為一年合約的模擬要求。簽約需有 40 人空位與預算。',V:winter()?'自家球員列在前方。保護想留下的球員，也能從其他球團選一人。':'目前列出自家季末可能被選走的球員。休季開放選人。',W:'讓渡期為兩個模擬日。開季第五天起會有其他球團釋出球員。'})[tab];
+ if(scope==='fa')$('guide').textContent='本季合約到期且尚未續約，預估持續登錄至季末可滿 6 年年資。點選姓名可查看合約。';
+ if(tab==='C'&&winter()&&!scope){
+  const suffix=' 合約期滿，進入自由市場';
+  const departures=w.log.filter(([date,msg])=>date===w.year+' 冬季'&&msg.endsWith(suffix)).map(([,msg])=>msg.slice(0,-suffix.length));
+  if(departures.length)$('guide').textContent+=' 本季合約期滿進入自由市場的球員有 '+departures.join('、')+'。';
+ }
  if(!winter()&&['A','R','M'].includes(tab)){
   $('guide').innerHTML+='<div class="actions rosterTools">'+btn('fill','預覽新秀補位','go')+'<small>推進日曆時自動補人 · 隊內排名與農場層級各占 50%</small></div>'
  }
@@ -53,8 +66,8 @@ function draw(){
   if(pending)$('guide').innerHTML+='<div class="rosterTools">'+btn('waivePending','一鍵讓渡全部 DFA（'+pending+' 人）','warn')+'</div>'
  }
  const farm=tab==='M'||tab==='V';
- const heads=['球員',...(farm?['層級','規則五']:[]),'年齡','球探','年薪','年資','選擇權','狀態','操作'];
- $('table').innerHTML='<thead><tr>'+heads.map((h,i)=>'<th>'+(tab==='F'&&i===3?'一年開價':h)+'</th>').join('')+'</tr></thead><tbody>'+rows.slice(page*40,page*40+40).map(p=>'<tr data-id="'+p.id+'"><td><b>'+esc(p.name)+'</b><small>'+esc(p.pos)+' · '+esc(code(p.t))+' · '+(p.r==='P'?'投手':'野手')+'</small></td>'+(farm?cells6([farmLabel(p),ruleLabel(p)]):'')+'<td>'+p.age+'</td><td><span class="pill">'+rating(p)+'</span></td><td>'+money(p.s==='F'?O.ask(p,w,1,true):p.pay)+'</td><td>'+O.service(p)+'</td><td>'+p.opts+'</td><td>'+esc(p.s==='I'?p.ilType+' 天 IL':p.recommend&&['M','R'].includes(p.s)?'建議升遷':p.r5?'Rule 5':tab==='C'?p.ext?'已續約':p.arb?'已仲裁':O.decision(p):p.s==='R'&&O.canDown(w,p)?'下放受限':O.status[p.s])+'</td><td>'+rowActions(p)+btn('p'+p.id,tab==='F'?'洽談':'管理','ghost')+tradeButton(p)+'</td></tr>').join('')+'</tbody>';
+ const heads=['球員',...(farm?['層級','規則五']:[]),'年齡','球探','年薪','年資','選擇權',tab==='C'?'目前狀態':'狀態','操作'];
+ $('table').innerHTML='<thead><tr>'+heads.map((h,i)=>'<th>'+(tab==='F'&&i===3?'一年開價':h)+'</th>').join('')+'</tr></thead><tbody>'+rows.slice(page*40,page*40+40).map(p=>'<tr data-id="'+p.id+'"><td><b>'+esc(p.name)+'</b>'+(tab==='C'&&O.pendingFA(w,p)?'<small class="warn">季末可能成為 FA</small>':'')+'<small>'+esc(p.pos)+' · '+esc(code(p.t))+' · '+(p.r==='P'?'投手':'野手')+'</small></td>'+(farm?cells6([farmLabel(p),ruleLabel(p)]):'')+'<td>'+p.age+'</td><td><span class="pill">'+rating(p)+'</span></td><td>'+money(p.s==='F'?O.ask(p,w,1,true):p.pay)+'</td><td>'+O.service(p)+'</td><td>'+p.opts+'</td><td>'+esc(p.s==='I'?p.ilType+' 天 IL':p.recommend&&['M','R'].includes(p.s)?'建議升遷':p.r5?'Rule 5':tab==='C'?p.ext?'已續約':p.arb?'已仲裁':O.decision(p):p.s==='R'&&O.canDown(w,p)?'下放受限':O.status[p.s])+'</td><td>'+rowActions(p)+btn('p'+p.id,tab==='F'?'洽談':'管理','ghost')+tradeButton(p)+'</td></tr>').join('')+'</tbody>';
  $('pages').innerHTML=rows.length?'<small>第 '+(page+1)+' / '+max+' 頁</small><div class="actions">'+(page?btn('prev','上一頁'):'')+(page<max-1?btn('more','下一頁'):'')+'</div>':'<p>目前沒有符合條件的球員。</p>';
  $('scroll').scrollTop=0
 }
@@ -156,7 +169,7 @@ function startover(){
 function plan(){
  const m=w.teams[w.me];modal('球團經營方針','<label>人事優先順序'+sel(Object.entries(policy),'style')+'</label><p class="muted">即戰力優先會保留較高層級者，重建養成傾向留下年輕球員。方針會改變縮編建議。</p><label>本季養成與照護預算'+sel([[0,'維持現況'],[2,'教練與照護 '+money(O.min(w.year)*2)],[5,'加強設施、教練和照護 '+money(O.min(w.year)*5)]],'invest')+'</label><p class="muted">訓練由教練團安排。升級影響本季養成及復健，下一季重新編列。</p>'+btn('strategy','預覽預算','go'));$('style').value=m.policy;$('invest').value=m.dev/O.min(w.year)
 }
-function jump(k){tab=k;page=0;$('q').value='';$('role').value='';draw()}
+function jump(k,scope=''){tab=k;page=0;$('q').value='';$('role').value='';$('contractFilter').value=scope;draw()}
 function cmd(k){
  if(working)return;
  if(Progress.pending&&['yes','restart','undo','localConfirm'].includes(k))return problem(Error('上次決定仍在儲存中，請稍候再按一次。'));
@@ -184,6 +197,7 @@ function cmd(k){
  if(k==='undo'){if(undo){w=undo;undo=null;Progress.save();resetStats();render()}return}
  if(k==='plan')return plan();
  if(k==='log')return modal('球團異動紀錄',w.log.map(([dt,t])=>'<div class="log"><small>'+esc(dt)+'</small>'+esc(t)+'</div>').join(''));
+ if(k==='checkFA'){jump('C','fa');$('title').scrollIntoView({block:'start'});return}
  if(k.startsWith('tab'))return jump(k.slice(3));
  if(k==='prev'||k==='more'){page+=k==='prev'?-1:1;draw();return}
  if(/^p[0-9]+$/.test(k))return player(O.by(w,k.slice(1)));
@@ -212,7 +226,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-c]'),row=e
 $('close').onclick=close;
 $('new').onclick=startover;
 $('help').onclick=()=>modal('總經理的權限與規則','<h3>你負責人事與經營</h3><p>先到「老闆考核」查看目標，再到「教練與主管」調整人選和部門經費。你決定登錄、40 人保護、交易、自由市場與資源配置。教練團負責球員的出賽機會及訓練，老闆依球團規模設定年度預算。每次推進依日程逐場模擬。請到「戰績與賽程」看比分，或從「球員數據」切換投打與守備。1995 年每隊 144 場、2020 年 60 場，其餘球季 162 場。固定採 1995 年分區與聯盟內模擬賽程，兩聯盟均用 DH，暫無季後賽。歷史投打慣用手與球種不足處用模型估計，推進日曆時如有名額，優先從隊內新秀榜補足一軍及 40 人。隊內名次與層級各占一半，受預算、召回期、投手上限和守位需求限制。留給 60 天傷兵、待處理 DFA 的名額不會自動填滿。單場臨時守位或投手支援不改變正式登錄。</p><h3>多人交易</h3><p>到「球員名單」的「交易」選擇對手，可在送出與換入兩側加入一軍、40 人預備或農場球員。對方會考慮即戰力、年齡、守位、合約和新秀潛力，次要籌碼會逐一折價。球季中 7 月 31 日截止，休季重新開放。預覽會列出兩隊的升降與預算，確認後才會生效。</p><h3>開局與推進</h3><p>先檢視 28 人，於 5 月 15 日完成縮編。選擇權看累計下放天數，1995 年一般召回需等 10 天。DFA 在 2017 年前為 10 天，之後為 7 天。到期會暫停，須另行確認讓渡。選「一鍵讓渡」確認後可直接開始讓渡，無須再處理 DFA。讓渡窗口簡化為 2 天。其他球團在第 5 天起每 30 天檢視預備名單，想申領時可逐日推進。</p><h3>年資與休季</h3><p>年資 2.100 表示兩年又 100 天。172 天算一年，通常滿三年可仲裁，六年可進入自由市場。可在季末前延長合約。未手動處理的受控合約採估算年薪。選進的 Rule 5 球員須整季留在一軍，至少有 90 天登錄。</p><h3>資料界線</h3><p>開局有 28 隊，往後維持同一批球團。歷史歸屬、合約年限、年資與選擇權含估計。選秀與國際簽約分別在季中暫停日曆，簽約後進入農場。其他未入隊者依年度紀錄補入，養成由遊戲決定。金額採年度承諾，不依交易日拆帳。沒有精確傷兵名單或完整勞資協議例外。此版僅有歷史接管入口。</p><p>確認操作後自動存到此瀏覽器。重開網頁會接續最近進度，也能在「我的存檔」切換。換裝置前請匯出備份。</p>');
-for(const k of ['q','order','role'])$(k).oninput=()=>{page=0;draw()};
+for(const k of ['q','order','role','contractFilter'])$(k).oninput=()=>{page=0;draw()};
 $('save').onclick=async()=>{try{const raw=new Blob([JSON.stringify(w)],{type:'application/json'});
  const zip=typeof CompressionStream==='function'&&typeof DecompressionStream==='function';
  const file=zip?await new Response(raw.stream().pipeThrough(new CompressionStream('gzip'))).blob():raw;

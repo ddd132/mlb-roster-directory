@@ -77,6 +77,7 @@ body.starting #controls,body.starting #game{display:none}
 @media(max-width:650px){
  .cols,.two,.swide{grid-template-columns:minmax(0,1fr)}
  .panel,.summary,.brief,.actions,.flex>*{min-width:0}
+ #filters #contractFilter{flex:1 0 100%;width:100%}
  #guide select,.panel select,dialog select{max-width:100%}
  .panel,dialog{overflow-wrap:anywhere}
  #table td:first-child,#table th:first-child{max-width:145px;white-space:normal}

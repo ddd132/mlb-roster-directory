@@ -106,11 +106,16 @@ function contract(w,p){
  const awarded=off&&p.arb!=null&&!p.ext;
  const years=remaining+(p.ext?.years||0)+Number(awarded),total=remaining*p.pay+(p.ext?p.ext.pay*p.ext.years:awarded?p.arb:0);
  const base=y+Number(off),len=rules(y).len;
- const projected=off?p.sv:p.sv+Math.min(172,R((p.active+Math.max(0,len-w.day))*(y===1995||y===2020?172/len:1)));
+ // Project continuous MLB service with the same short-option credit as winter settlement.
+ const projected=off?p.sv:p.sv+Math.min(172,R((p.active+(p.md<20?p.md:0)+Math.max(0,len-w.day))*(y===1995||y===2020?172/len:1)));
  const when=n=>y+1+Math.ceil(Math.max(0,n-projected)/172);
  const fa=Math.max(when(1032),base+years);
  const arb=Math.max(p.super?y+1:when(516),base+years);
  return {years,total,arb:arb<fa?arb:null,fa}
+}
+function pendingFA(w,p){
+ return w.phase==='season'&&p.t===w.me&&forty(p)&&p.years===1&&!p.ext&&p.arb==null&&
+  (!p.r5||p.r5.days+rules(w.year).len-w.day>=90)&&contract(w,p).fa===w.year+1
 }
 // The board and roster planner must use the same scouting report and tie breakers.
 function boardRows(w,players){
@@ -688,6 +693,6 @@ function migrate(raw,detached=false){
  }
  H.init(w);H.history(w);validate(w);return w
 }
-return {M,contract,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,rule5Years,boardRows,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
+return {M,contract,pendingFA,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,rule5Years,boardRows,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
 })();
 if(typeof module==='object')module.exports=Office;
