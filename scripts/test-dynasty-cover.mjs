@@ -23,6 +23,7 @@ function world(of){
  }
  for(const t of Season.teams)w.teams[t]??={board:{}};Season.init(w);return w
 }
+const game=(x,pairs=[["OAK","BAL"]])=>Season.playDay(x,{},D,187,null,pairs,(...args)=>O.registerForGame(x,()=>{},...args));
 function play(w){
  const depth=new Map(O.priority(w,O.club(w)).map((p,i)=>[p.id,i]));
  Season.playDay(w,{},D,187,depth,[['OAK','CLE']],(...args)=>O.registerForGame(w,()=>{},...args));
@@ -61,7 +62,8 @@ console.log('PASS six shifts apply range and error penalties exactly once');
 {
  const x=world(['CF','RF']);
  for(const p of O.club(x).filter(O.live))p.opts=0;
- assert.throws(()=>play(x),/沒有可合法下放/);
+ game(x,[['OAK','CLE']]);
+ assert(x.season.results[0].played.includes(x.ps[39].id));
  assert(!x.ps.some(p=>p.s==='W'||p.s==='D'));assert.equal(x.ps[39].s,'M');
  console.log('PASS protected roster cannot be auto-waived')
 }
@@ -108,7 +110,6 @@ function baltimore(){
  }
  return x
 }
-const game=(x,pairs=[['OAK','BAL']])=>Season.playDay(x,{},D,187,null,pairs,(...args)=>O.registerForGame(x,()=>{},...args));
 function checkNine(x){
  const g=x.season.results.at(-1);
  const bats=g.played.map(id=>x.ps.find(p=>p.id===id)).filter(p=>p.t==='BAL'&&p.r==='B');
@@ -228,4 +229,17 @@ for(const mode of ['tired','rotation','two missing']){
  assert.equal(O.info(x).n40,36);
  assert(Object.values(x.season.byTeam.OAK.stats).some(s=>s.field.RF));
  console.log('PASS September OF covered without consuming 60-day IL slots or waiving anyone')
+}
+
+{
+ const x=world(['RF','CF']);x.year=2013;x.day=51;
+ const mine=O.club(x);
+ for(const p of mine.slice(11,14)){p.r='P';p.pos='RP';p.career.units[0].mu[4]=35}
+ mine[25].s='R';mine[40].s='R';mine[40].recall=55;
+ assert.equal(O.info(x).n,25);assert.equal(O.info(x).n40,40);assert.equal(O.info(x).pitch,14);
+ const before=JSON.stringify(x.ps);
+ game(x,[['OAK','CLE']]);
+ assert(x.season.byTeam.OAK.stats[mine[39].id].field.LF);
+ assert.equal(JSON.stringify(x.ps),before);
+ console.log('PASS OAK 2013 25/25 14 arms 11 bats 40/40, temporary LF, unchanged roster')
 }

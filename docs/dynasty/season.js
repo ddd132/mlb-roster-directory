@@ -100,22 +100,33 @@ function setup(w,d,D){
  for(const p of w.ps)if(groups[p.t]&&['A','M','R'].includes(p.s)&&(s.usage[p.id]?.until??0)<=day&&(p.s==='A'||!(p.recall>day)))groups[p.t].push(p);
  return {pool,profile,groups}
 }
-function prepare(w,t,ctx,depth,register){
+function prepare(w,t,ctx,depth,register,loans=new Set()){
  const {groups,pool,profile}=ctx,s=w.season,r=s.byTeam[t],day=w.day;
- const healthy=groups[t],active=healthy.filter(p=>p.s==='A');
+ const healthy=groups[t],active=healthy.filter(p=>p.s==='A'||loans.has(p.id));
  const hitters=active.filter(p=>p.r==='B').map(profile),arms=active.filter(p=>p.r==='P').map(profile);
- // A candidate is never a game participant until the front office registers him.
+ // Prefer normal registration. Emergency loans expire with this game.
  function promote(role,match,keep=[]){
   if(!register)return false;
-  const candidates=healthy.filter(p=>['R','M'].includes(p.s)&&match(profile(p)))
+  const candidates=healthy.filter(p=>['R','M'].includes(p.s)&&!loans.has(p.id)&&match(profile(p)))
    .sort((a,b)=>(t===w.me&&depth?(depth.get(a.id)??Infinity)-(depth.get(b.id)??Infinity):0)||
     Number(b.s==='R')-Number(a.s==='R')||b.level-a.level||b.grade-a.grade||a.id-b.id);
-  const result=register(t,role,candidates,new Set(keep));
+  let result;
+  try{result=register(t,role,candidates,new Set(keep))}
+  catch(e){
+   if(t!==w.me||!e.rosterPause)throw e;
+   const reserve=candidates[0];
+   if(!reserve){
+    if(isOutfield(role)&&hitters.length>=9)return false;
+    throw e
+   }
+   loans.add(reserve.id);
+   return true
+  }
   // A newly signed free agent was outside the club when today's groups were built.
   if(result&&result.t===t&&result.s==='A'&&!healthy.includes(result))healthy.push(result);
   return Boolean(result)
  }
- const rebuild=()=>prepare(w,t,ctx,depth,register);
+ const rebuild=()=>prepare(w,t,ctx,depth,register,loans);
  for(let n=0;n<18;n++){
   const rested=p=>!catcherRest(p,s.usage[p.id],day,false);
   const backup=hitters.some(p=>canField(p,'C')&&rested(p));
@@ -149,7 +160,7 @@ function prepare(w,t,ctx,depth,register){
     continue
    }
   }
-  if(!id)throw Error(t+' 無法組成九人打線（可用野手 '+hitters.length+'、投手 '+arms.length+'，第 '+day+' 天，v24）');
+  if(!id)throw Error(t+' 無法組成九人打線（可用野手 '+hitters.length+'、投手 '+arms.length+'，第 '+day+' 天，v25）');
   const i=hitters.findIndex(p=>p.id===id);
   const backupBat={...hitters[i],fieldPositions:[...hitters[i].fieldPositions,gap.position]};
   if(emergencyOF){
@@ -202,7 +213,7 @@ function prepare(w,t,ctx,depth,register){
  config.closer=arms.filter(available).sort((a,b)=>b.pitching.ability-a.pitching.ability)[0]?.id;
  const roster=ids([...hitters,...arms.filter(p=>p.id===starterId||config.rotation.slice(0,5).includes(p.id)||available(p))]);
  club.roster=roster;
- return {club,config,roster,usage:Object.fromEntries(roster.filter(id=>s.usage[id]).map(id=>[id,s.usage[id]]))}
+ return {club,config,roster,loans,usage:Object.fromEntries(roster.filter(id=>s.usage[id]).map(id=>[id,s.usage[id]]))}
 }
 // Resolve the actual lineup before filling spare openings with general depth.
 export function coverOpenings(w,d,D,len,depth,register){
@@ -217,7 +228,8 @@ function playDay(w,d,D,len,depth,fixtures=schedule(w.year,w.seed,len)[w.day],reg
  const registered=new Map(w.ps.map(p=>[p.id,p]));
  const games=fixtures.map((pair,index)=>{
   const sides=pair.map(t=>t===w.me?managed:prepare(w,t,ctx,depth,register)),number=s.results.length+index+1;
-  const allowed=(id,i)=>registered.get(id)?.s==='A'&&registered.get(id).t===pair[i];
+  const allowed=(id,i)=>registered.get(id)?.t===pair[i]&&(registered.get(id).s==='A'||
+   pair[i]===w.me&&sides[i].loans.has(id)&&['R','M'].includes(registered.get(id).s));
   if(sides.some((v,i)=>v.roster.some(id=>!allowed(id,i))))throw Error('出賽名單包含未登錄球員');
   let out;
   try{

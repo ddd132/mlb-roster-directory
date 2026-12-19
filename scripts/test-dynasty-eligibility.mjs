@@ -35,7 +35,10 @@ function setup(room=true){
 {
  const {w,a,chosen}=setup()
  while(O.info(w).n40<40)a.find(p=>p.s==='M'&&p.pos!=='C'&&p.opts>0&&p.sv<860).s='R'
- assert.throws(()=>play(w),/40 人名單沒有可用空位/)
+ const loan=play(w)
+ assert(loan.season.byTeam.OAK.stats[chosen.id].bat.G)
+ assert.equal(O.by(loan,chosen.id).s,'M')
+ assert.equal(O.info(loan).n40,40)
  console.log('PASS 40 full')
  chosen.s='R';a.find(p=>p.s==='R'&&p.pos!=='C').s='M';chosen.opts=3;chosen.sv=0
  const z=play(w)
