@@ -211,6 +211,14 @@ const TeamHall = (() => {
       b.retiredNumbers.push(m.jerseyNumber);
       m.isNumberRetired = true;
     }
+    if (x.op === 'hofRemove') {
+      const m = hall[x.index];
+      check(Number.isInteger(x.index) && m && m.playerId === x.playerId, '名單已更新，請重新選擇成員');
+      hall.splice(x.index, 1);
+      if (m.isNumberRetired && !hall.some((h) => h.isNumberRetired && h.jerseyNumber === m.jerseyNumber))
+        b.retiredNumbers = b.retiredNumbers.filter((n) => n !== m.jerseyNumber);
+      return;
+    }
     if (x.op === 'hofEdit') {
       const m = hall[x.index];
       check(m, '找不到成員');
@@ -234,8 +242,10 @@ const TeamHall = (() => {
             end <= w.year,
           '請填寫姓名、守位與正確效力年份',
         );
+        let serial = hall.length;
+        while (hall.some((h) => h.playerId === 'custom-' + serial)) serial++;
         m = {
-          playerId: 'custom-' + hall.length,
+          playerId: 'custom-' + serial,
           name: name.trim().slice(0, 50),
           position: position.slice(0, 8),
           role: ['P', 'SP', 'RP', 'CP'].includes(position) ? 'P' : 'B',

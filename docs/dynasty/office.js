@@ -591,7 +591,7 @@ function doAction(w,d,x){
  }
  switch(x.op){
  case 'amateur':A.run(w,d,x.action,{make,check,note,min,D,M});return;
- case 'hof':case 'hofEdit':H.apply(w,x);return;
+ case 'hof':case 'hofEdit':case 'hofRemove':H.apply(w,x);return;
  case 'job':M.join(w,x.team);H.history(w);return;
  case 'staff':M.hire(w,x.role,x.candidate);return;
  case 'alloc':M.allocate(w,x.alloc);return;

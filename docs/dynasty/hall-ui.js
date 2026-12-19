@@ -196,16 +196,42 @@ const HallUI = (() => {
           ? '<label><input id="hLater" type="checkbox"> 永久退休 #' + m.jerseyNumber + '</label>'
           : '') +
         action('save-' + i, '儲存評語與設定', 'go') +
+        action('remove-' + i, '從名人堂移除', 'hRemove') +
         '</div>',
     );
   }
+  function confirmRemoval(i) {
+    const m = members()[i];
+    if (!m) throw Error('找不到成員');
+    modal(
+      '確認移除名人堂成員',
+      '<p>確定要移除 <b>' +
+        esc(m.name) +
+        '</b> 的銘牌與評語嗎？</p>' +
+        (m.isNumberRetired ? '<p class="warn">背號 #' + m.jerseyNumber + ' 也會解除退休，可重新分配。</p>' : '') +
+        (m.seasons.length
+          ? '<p>球員生涯、隊史成績與獎項都會保留，之後可重新手動提名。</p>'
+          : '<p>這是自創成員，移除後需重新建立。</p>') +
+        '<div class="actions">' +
+        action('open-' + i, '取消') +
+        action('confirmRemove-' + i, '確認移除', 'hRemove') +
+        '</div>',
+    );
+    removal = m;
+  }
+  let removal;
+  const byWar = (a, b) => b.war - a.war || a.name.localeCompare(b.name);
   function pending() {
     modal(
       '隊伍名人堂提名',
-      '<p>勾選本屆入選者，取消所有勾選即可略過本屆。70 分以上預選退休背號，可自行調整。未入選者仍可手動提名。</p>' +
+      '<p>依本隊累積 WAR 由高到低排列。勾選本屆入選者，取消所有勾選即可略過本屆。70 分以上預選退休背號，可自行調整。未入選者仍可手動提名。</p>' +
         team()
           .hofPending.map((id) => {
             const m = TeamHall.profile(w, O.by(w, id));
+            return { id, m, name: m.name, war: m.teamStats.WAR };
+          })
+          .sort(byWar)
+          .map(({ id, m }) => {
             return (
               '<section class="hCandidate" data-player="' +
               esc(id) +
@@ -242,11 +268,20 @@ const HallUI = (() => {
   function manual() {
     const list = w.ps
       .filter((p) => p.s === 'X' && team().hofBook?.players[p.id] && !members().some((m) => m.playerId === p.id))
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        pos: p.pos,
+        war: team().hofBook.players[p.id].reduce((sum, row) => sum + (row.WAR || 0), 0),
+      }))
+      .sort(byWar);
     modal(
       '手動提名',
-      '<div class="hForm"><label>隊史退役球員' +
-        sel([...list.map((p) => [p.id, p.name + ' · ' + p.pos]), ['new', '＋ 自創球員']], 'hPlayer') +
+      '<div class="hForm"><label>隊史退役球員（本隊 WAR 由高到低）' +
+        sel(
+          [...list.map((p) => [p.id, num(p.war) + ' WAR · ' + p.name + ' · ' + p.pos]), ['new', '＋ 自創球員']],
+          'hPlayer',
+        ) +
         '</label><div id="hCustom"><label>姓名<input id="hName" maxlength="50"></label><label>守位' +
         sel(
           'SP RP P C 1B 2B 3B SS LF CF RF DH'.split(' ').map((x) => [x, x]),
@@ -276,12 +311,16 @@ const HallUI = (() => {
   function command(k) {
     const [op, index] = k.split('-');
     if (op === 'open') return plaque(+index);
+    if (op === 'remove') return confirmRemoval(+index);
     if (op === 'pending') return pending();
     if (op === 'manual') return manual();
     if (Progress.pending) throw Error('上次進度仍在儲存，請稍候再確認。');
     let x;
     if (op === 'save') x = { op: 'hofEdit', index: +index, note: $('hNote').value, retire: $('hLater')?.checked };
-    else if (op === 'decide') {
+    else if (op === 'confirmRemove') {
+      if (!removal || members()[+index] !== removal) throw Error('請重新選擇要移除的成員');
+      x = { op: 'hofRemove', index: +index, playerId: removal.playerId };
+    } else if (op === 'decide') {
       const items = Array.from(document.querySelectorAll('.hCandidate'))
         .filter((el) => el.querySelector('.hIn').checked)
         .map((el) => ({
@@ -310,6 +349,7 @@ const HallUI = (() => {
       };
     } else return;
     const next = O.commit(w, d, x);
+    removal = null;
     undo = w;
     w = next;
     Progress.save();

@@ -164,3 +164,19 @@ button.hCard:hover {
     font-size: 21px;
   }
 }
+#dlg button.hRemove {
+  color: #982e20;
+  border-color: #cd897c;
+  background: #fff5f1;
+}
+#dlg button.hRemove:hover {
+  background: #ffe4dc;
+}
+#hPlayer {
+  max-width: 100%;
+  min-width: 0;
+}
+#dlg:has(#hNote) .flex {
+  flex-wrap: wrap;
+  gap: 8px;
+}
