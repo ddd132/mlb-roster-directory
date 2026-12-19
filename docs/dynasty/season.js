@@ -4,7 +4,7 @@ import {seeded,shuffle,POSITIONS,clamp} from '../draft/model.js';
 import {eligibleLineup} from '../draft/draft.js';
 import {canField,fieldingSkill,isOutfield} from '../draft/fielding.js';
 import {pitchingRoom,canStart} from '../draft/pitching-roles.js';
-import {leagueStarter,catcherRest,restingReliever} from '../draft/lineup.js';
+import {leagueStarter,recentLoad,catcherRest,restingReliever} from '../draft/lineup.js';
 import {addGameTotals,blankStats,BAT_KEYS,PITCH_KEYS,rates,innings,fieldTotals} from '../draft/box-score.js';
 import {warEnvironment,playerWar} from '../draft/war.js';
 const divisions={'美東':'BAL BOS DET NYA TOR','美中':'CHA CLE KCA MIN ML4','美西':'CAL OAK SEA TEX','國東':'ATL FLO MON NYN PHI','國中':'CHN CIN HOU PIT SLN','國西':'COL LAN SDN SFN'};
@@ -131,10 +131,36 @@ function prepare(w,t,ctx,depth,register){
  const config={rotation:sp.slice(0,5).map(p=>p.id),lineup:POSITIONS.map(position=>({position,id:null})),bench:[],strategy:w.teams[t].board.team.manager?.style===0?'leverage':'rest'};
  const ids=a=>a.map(p=>p.id);
  const starter=()=>leagueStarter(ids(arms),config,pool,s.usage,{day,clubs:[club]},0);
+ const restedArm=p=>day-(s.usage[p.id]?.lastStart??-10)>=5&&!restingReliever(s.usage[p.id],day);
  let starterId;
  try{starterId=starter().starter}catch(e){
-  if(promote('先發投手',p=>canStart(p)&&day-(s.usage[p.id]?.lastStart??-10)>=5&&!restingReliever(s.usage[p.id],day)&&pitchingRoom(p,s.usage[p.id],{starter:true})>=3))return rebuild();
-  throw e
+  if(!e.message.includes('沒有可用先發投手'))throw e;
+  if(promote('先發投手',p=>canStart(p)&&restedArm(p)&&pitchingRoom(p,s.usage[p.id],{starter:true})>=3))return rebuild();
+  if(t===w.me)throw e;
+  // AI bullpen day. Only the game-local profile changes, never the saved role or usage.
+  const ready=p=>!canStart(p)&&restedArm(p)&&pitchingRoom(p,s.usage[p.id],{starter:false,high:true})>=6;
+  const options=arms.filter(ready).sort((a,b)=>recentLoad(s.usage[a.id],day)-recentLoad(s.usage[b.id],day)||
+   (s.usage[a.id]?.seasonStarts||0)-(s.usage[b.id]?.seasonStarts||0)||b.pitching.ability-a.pitching.ability);
+  // Keep enough relief behind the opener. If the pen is depleted, allow a
+  // rested SP one short outing beyond his projection, within the 216 IP ceiling.
+  const outs=p=>s.usage[p.id]?.outs||0;
+  const reserve=options.length<4&&sp.filter(restedArm).sort((a,b)=>outs(a)-outs(b)).map(p=>{
+   // Recalculate the workload from this season's actual outs, capped at five more innings.
+   const starts=s.usage[p.id]?.seasonStarts??0;
+   const pitcher={role:'starter',score:p.pitching.ability,inningsCap:outs(p)+15,
+    seasons:[{starts,games:starts+(s.usage[p.id]?.reliefGames||0),outs:outs(p)}]};
+   return {...p,draftRating:{pitcher}}
+  }).find(p=>pitchingRoom(p,s.usage[p.id],{starter:true})>=15);
+  const opener=reserve||options[0];
+  if(!opener){
+   if(promote('後援投手',p=>p.roles.includes('pitching')&&ready(p),config.rotation))return rebuild();
+   throw e
+  }
+  pool.players[opener.id]=reserve||{...opener,draftRating:{pitcher:{
+   role:'swing',score:opener.pitching.ability,inningsCap:outs(opener)+6
+  }}};
+  config.rotation=[opener.id,...config.rotation.filter(id=>id!==opener.id).slice(0,4)];
+  starterId=starter().starter
  }
  const available=p=>p.id!==starterId&&!config.rotation.slice(0,5).includes(p.id)&&(s.usage[p.id]?.seasonStarts||0)<3&&day-(s.usage[p.id]?.lastStart??-10)>=5&&pitchingRoom(p,s.usage[p.id],{starter:false,high:true})>=12;
  const relief=p=>available(p)&&pitchingRoom(p,s.usage[p.id],{starter:false})>=12;

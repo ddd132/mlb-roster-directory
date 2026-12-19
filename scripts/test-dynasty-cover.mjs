@@ -5,7 +5,7 @@ import * as Season from '../docs/dynasty/season.js';
 import {fieldingSkill,canField} from '../docs/draft/fielding.js';
 const source=f=>fs.readFileSync(new URL('../docs/dynasty/'+f+'.js',import.meta.url),'utf8');
 const O=vm.runInNewContext(source('office').replace('return {M,contract','return {registerForGame,priority,M,contract')+'\nOffice',{
- TeamHall:{},Farm:{},Amateur:{ranks:{rank:()=>0}},Dynasty:{},management:()=>({report:(w,p)=>({overall:p.grade})})
+ DynastyMarket:{},TeamHall:{},Farm:{},Amateur:{ranks:{rank:()=>0}},Dynasty:{},management:()=>({report:(w,p)=>({overall:p.grade})})
 });
 const D={environment:()=>[.22,.08,.03,.18],rates:()=>[.22,.08,.03,.18]};
 function world(of){
@@ -64,4 +64,36 @@ console.log('PASS six shifts apply range and error penalties exactly once');
  assert.throws(()=>play(x),/沒有可合法下放/);
  assert(!x.ps.some(p=>p.s==='W'||p.s==='D'));assert.equal(x.ps[39].s,'M');
  console.log('PASS protected roster cannot be auto-waived')
+}
+{
+ const x=world(['LF','CF','RF']);x.day=175;
+ for(const p of [...x.ps]){
+  if(p.t==='CLE')p.t='SLN';
+  x.ps.push({...p,id:p.id+100,t:p.t==='OAK'?'DET':'CHN'})
+ }
+ for(const t of ['SLN','DET','CHN'])x.teams[t]={...x.teams.CLE,name:t};
+ const pitchers=x.ps.filter(p=>p.t==='SLN'&&p.r==='P');
+ for(const p of pitchers.filter(p=>p.pos==='SP'))x.season.usage[p.id]={outs:540,seasonStarts:31,lastStart:169};
+ const [hurt,tired]=pitchers.filter(p=>p.pos==='RP');
+ x.season.usage[hurt.id]={until:190};
+ x.season.usage[tired.id]={pitches:[[174,35]]};
+ const before=JSON.stringify(x.ps);
+ const advance=()=>Season.playDay(x,{},D,187,null,[['OAK','DET'],['SLN','CHN']],(...args)=>O.registerForGame(x,()=>{},...args));
+ advance();
+ const opener=pitchers.find(p=>x.season.usage[p.id]?.lastStart===175);
+ assert(opener&&opener.pos==='RP'&&opener!==hurt&&opener!==tired);
+ assert(x.season.usage[opener.id].outs<=6);
+ assert.equal(JSON.stringify(x.ps),before);
+ assert.equal(x.season.results.length,2);
+ x.day++;advance();
+ assert.equal(x.season.usage[opener.id].lastStart,175);
+ assert.equal(x.season.results.length,4);
+ for(let i=0;i<6;i++){x.day++;advance()}
+ assert.equal(x.season.results.length,16);
+ assert.equal(x.season.byTeam.SLN.w+x.season.byTeam.SLN.l,8);
+ assert.equal(JSON.stringify(x.ps),before);
+ assert(pitchers.some(p=>p.pos==='SP'&&x.season.usage[p.id].outs>540));
+ for(const g of x.season.results)for(const id of g.played)
+  assert(x.ps.some(p=>p.id===id&&p.s==='A'&&g.pair.includes(p.t)));
+ console.log('PASS SLN rotation exhausted, eight dates including OAK-DET, rested registered openers only')
 }

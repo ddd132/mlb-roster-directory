@@ -4,7 +4,7 @@ self.onmessage=async({data:{world,model,action}})=>{
  try {
   const [talent,ranks]=await Promise.all(['talent','ranks'].map(k=>fetch('./data/'+k+'.json').then(r=>r.json())));
   Growth.load(talent);Prospects.load(ranks);
-  self.Season=await import('./season.js?v=19-cover1');
+  self.Season=await import('./season.js?v=21-opener1');
   const progress=(day,len)=>{if(day%4===0||day===len)postMessage({day})};
   postMessage({world:Office.commit(world,{model,progress},action)})
  }catch(error){postMessage({failed:error.message})}
