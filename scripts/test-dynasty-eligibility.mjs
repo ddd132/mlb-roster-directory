@@ -25,7 +25,10 @@ function setup(room=true){
 {
  const {w,a,chosen}=setup(false)
  const old=JSON.stringify(w)
- assert.throws(()=>play(w),/一軍名額已滿/)
+ const z=play(w)
+ assert.equal(O.by(z,chosen.id).active,1)
+ assert(a.some(p=>p.s==='A'&&O.by(z,p.id).s==='R'))
+ assert.equal(O.info(z).n,O.info(w).n)
  assert.equal(JSON.stringify(w),old)
  console.log('PASS active full, unchanged input')
 }
@@ -52,6 +55,7 @@ function setup(room=true){
 {
  const w=structuredClone(start)
  for(const p of O.club(w).filter(O.live))if(p.r==='P')w.season.usage[p.id]={lastStart:0}
+ for(const p of O.club(w))if(p.r==='P'&&!O.live(p))p.recall=5
  assert.throws(()=>play(w),/先發投手/)
  console.log('PASS no SP')
 }
@@ -60,6 +64,7 @@ function setup(room=true){
  for(const p of O.club(w).filter(O.live))if(p.r==='P'&&p.career.units[0].mu[4]<49)w.season.usage[p.id]={until:3}
  const sp=O.club(w).filter(p=>O.live(p)&&p.r==='P'&&p.career.units[0].mu[4]>=49)
  for(const p of sp.slice(1))w.season.usage[p.id]={until:3}
+ for(const p of O.club(w))if(p.r==='P'&&!O.live(p))p.recall=5
  assert.throws(()=>play(w),/後援投手/)
  console.log('PASS no RP')
 }

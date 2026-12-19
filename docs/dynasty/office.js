@@ -134,7 +134,7 @@ function pickReserve(pool,active,loss){
  const bats=active.filter(p=>p.r==='B'),arms=active.length-bats.length;
  const need=loss&&(loss.r==='P'||!bats.some(p=>p.pos===loss.pos));
  const field=need&&pool.find(p=>p.pos===loss.pos||
-  p.pos==='OF'&&['LF','CF','RF'].includes(loss.pos)||p.pos==='IF'&&['1B','2B','3B'].includes(loss.pos));
+  ['LF','CF','RF','OF'].includes(p.pos)&&['LF','CF','RF','OF'].includes(loss.pos)||p.pos==='IF'&&['1B','2B','3B'].includes(loss.pos));
  const catcher=bats.filter(p=>p.pos==='C').length<2&&pool.find(p=>p.pos==='C');
  const role=loss?.r||(arms<11?'P':bats.length<12?'B':null);
  return field||catcher||(role&&pool.find(p=>p.r===role))||pool[0]
@@ -350,17 +350,17 @@ function registerForGame(w,remember,t,role,candidates,keep){
  const eligible=candidates.filter(p=>p.t===t&&['R','M'].includes(p.s)&&ready(w,p));
  const pick=eligible.find(p=>p.s==='R'||room>0&&(!mine||p.pay>=min(w.year)||c.free>=min(w.year)-p.pay||c.n<24));
  if(mine){
-  const reason=full?(pitch&&c.pitch>=c.pitchLimit?'一軍投手已達上限':'一軍名額已滿'):
-   !eligible.length?'沒有可立即登錄的人選':!pick?(room<=0?'40 人名單沒有可用空位':'薪資預算不足'):'';
+  const reason=!eligible.length?'沒有可立即登錄的人選':!pick?(room<=0?'40 人名單沒有可用空位':'薪資預算不足'):'';
   if(reason)throw Object.assign(Error('缺少可用的'+role+'，'+reason+'。請至球員名單調整後再推進。'),{rosterPause:true});
  }
- // CPU clubs may option their own expendable reserves, never a protected starter.
+ // A controlled club can option a spare, but must never auto-waive a player.
  const incoming=pick||eligible[0];
  if(!incoming)return false;
  const expendable=p=>live(p)&&!keep.has(p.id)&&!p.r5&&(p.r===incoming.r||
    !pitch&&c.pitch>10&&p.r==='P'&&p.career.units[0].mu[4]<49);
  const down=full&&a.filter(p=>expendable(p)&&!canDown(w,p))
   .sort((x,y)=>Number(ready(w,x))-Number(ready(w,y))||Number(x.r!==incoming.r)-Number(y.r!==incoming.r)||sort(y,x))[0];
+ if(mine&&full&&!down)throw Object.assign(Error('缺少可用的'+role+'，沒有可合法下放的替補。請先調整名單。'),{rosterPause:true});
  if(full&&!down&&!pitch&&a.filter(p=>live(p)&&p.r==='B'&&ready(w,p)).length>=9)return false;
  const cut=full&&!down?a.filter(expendable).sort(sort).pop():null;
  if(full&&!down&&!cut)return false;
@@ -370,7 +370,7 @@ function registerForGame(w,remember,t,role,candidates,keep){
   remember(spare);waive(w,spare)
  }
  if(cut){remember(cut);waive(w,cut)}
- if(down){remember(down);send(w,down)}
+ if(down){remember(down);send(w,down);if(mine)note(w,'下放 · '+down.name+'（補足'+role+'）')}
  remember(incoming);
  if(incoming.s==='M'){
   select(incoming,w);
@@ -403,7 +403,7 @@ function advance(w,days,data){
   const register=(...args)=>registerForGame(w,remember,...args);
   if(!count){
    const c=info(w);
-   if(c.n<c.limit)Season.coverOpenings(w,data,D,r.len,depth,register);
+   if(c.n<c.limit||c.n40<40)Season.coverOpenings(w,data,D,r.len,depth,register);
    fillMine(w)
   }
   const now=rules(y,w.day),next=rules(y,w.day+1),a=info(w);

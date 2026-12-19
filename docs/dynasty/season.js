@@ -2,7 +2,7 @@
 import {simulateGame} from '../draft/game.js';
 import {seeded,shuffle,POSITIONS,clamp} from '../draft/model.js';
 import {eligibleLineup} from '../draft/draft.js';
-import {canField} from '../draft/fielding.js';
+import {canField,fieldingSkill,isOutfield} from '../draft/fielding.js';
 import {pitchingRoom,canStart} from '../draft/pitching-roles.js';
 import {leagueStarter,catcherRest,restingReliever} from '../draft/lineup.js';
 import {addGameTotals,blankStats,BAT_KEYS,PITCH_KEYS,rates,innings,fieldTotals} from '../draft/box-score.js';
@@ -61,10 +61,20 @@ function makePlayer(p,model,D,year,center){
  const sp=u.mu[4]>=49;
  if(isP)profile.stat={gamesStarted:sp?30:0,gamesPitched:sp?31:60,outs:sp?Math.round(clamp(480+(v[4]-52)*7,395,610)):185};
  const fieldPositions=pos==='OF'?['LF','CF','RF']:pos==='IF'?['2B','3B','1B']:pos==='?'?['LF','RF']:[pos];
- return {id:p.id,jerseyNumber:p.jerseyNumber,name:p.name,roles:[isP?'pitching':'hitting'],position:isP?(sp?'SP':'RP'):pos,
+ const player={id:p.id,jerseyNumber:p.jerseyNumber,name:p.name,roles:[isP?'pitching':'hitting'],position:isP?(sp?'SP':'RP'):pos,
   bats:['L','R','S'].includes(p.entry?.hands?.[0])?p.entry.hands[0]:rng()<.32?'L':'R',throws:['L','R'].includes(p.entry?.hands?.[1])?p.entry.hands[1]:rng()<.28?'L':'R',speed,fieldPositions,defense:Object.fromEntries(fieldPositions.map(k=>[k,{rating:clamp(v[6]-50,-18,18)}])),
   hitting:profile,pitching:profile,pitchContact:{},pitchMix:{FF:.56,SL:.24,CH:.20},
   baserunning:{eliteSpeed:speed>29,speedFactor:clamp((speed-27)/3,-1,1),sbaRate:clamp(.085*Math.exp((v[4]-50)*.075),.004,.57),sbSuccess:clamp(.726+(v[5]-50)*.009,.4,.94),pitcherFactor:1}};
+ // Preserve the native range and apply the shared shift once, including in live plays.
+ if(isOutfield(pos)&&!isP){
+  const base=fieldingSkill(player,pos).range;
+  player.fielding={};
+  for(const k of ['LF','CF','RF'])if(k!==pos){
+   const skill=fieldingSkill(player,k);
+   player.fielding[k]={...skill,range:base+skill.range}
+  }
+ }
+ return player
 }
 function setup(w,d,D){
  const cache=new Map(),pool={players:{},league:convert(D.environment(w.year))};
