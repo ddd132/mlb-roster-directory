@@ -111,11 +111,11 @@ function rosterAction(op,p){
  }
 }
 function player(p){
- current=p;const report=M.report(w,p),mine=p.t===w.me,fa=p.s==='F',free=!p.ext&&p.arb==null,can=mine&&O.forty(p),r=O.rules(w.year,w.day);
- let content='<div class="muted">'+esc(teamName(p.t))+'　·　'+esc(p.pos)+'　·　'+p.age+' 歲　·　'+(p.jerseyNumber!=null?'背號 '+p.jerseyNumber+'　·　':'')+'ID '+p.id+'</div><div class="summary">'+line('本隊球探總評',report.overall+' / 80')+line('球員狀態',O.status[p.s]+(p.r5?'　Rule 5 限制':''))+line('已結算年資',O.service(p))+line('本季登錄 / 下放天數',p.active+' / '+p.md)+line('剩餘選擇權',p.opts+' 年'+(p.used?'（本季已扣）':''))+(fa?'':line('本季年薪',money(p.pay))+line('預估次季薪資',money(O.nextPay(p,w))))+(p.ext?line('續約',p.ext.years+' 年 × '+money(p.ext.pay)):'')+(p.due&&['W','D'].includes(p.s)?line('期限',O.date(w.year,p.due)):'')+'</div>';
+ current=p;const career=careerTable(p),report=M.report(w,p),mine=p.t===w.me,fa=p.s==='F',free=!p.ext&&p.arb==null,can=mine&&O.forty(p),r=O.rules(w.year,w.day);
+ let content='<div class="muted">'+esc(teamName(p.t))+'　·　'+esc(p.pos)+'　·　'+p.age+' 歲　·　'+(p.jerseyNumber!=null?'背號 '+p.jerseyNumber+'　·　':'')+'ID '+p.id+'</div><div class="summary">'+line('本隊球探總評',report.overall+' / 80')+line('本季 WAR',metric6('WAR',career.seasonWar))+line('生涯累積 WAR',metric6('WAR',career.careerWar))+line('球員狀態',O.status[p.s]+(p.r5?'　Rule 5 限制':''))+line('已結算年資',O.service(p))+line('本季登錄 / 下放天數',p.active+' / '+p.md)+line('剩餘選擇權',p.opts+' 年'+(p.used?'（本季已扣）':''))+(fa?'':line('本季年薪',money(p.pay))+line('預估次季薪資',money(O.nextPay(p,w))))+(p.ext?line('續約',p.ext.years+' 年 × '+money(p.ext.pay)):'')+(p.due&&['W','D'].includes(p.s)?line('期限',O.date(w.year,p.due)):'')+'</div>';
  if(p.entry)content+=entrySummary(p);
  if(p.s==='M'||p.s==='R')content+=line('目前農場層級',farmLabel(p))+line('規則五',ruleLabel(p));
- content+=contractView(p)+playerSeason(p)+careerTable(p);
+ content+=contractView(p)+playerSeason(p)+career.html;
  if(report.rank)content+=line('BA 全聯盟排名 ／ 榜單潛力','#'+report.rank+' ／ '+report.potential);
  if(p.recommend&&['M','R'].includes(p.s))content+=line('球探建議升上一軍', (p.r==='P'?'ERA+ ':'OPS+ ')+p.plus);
  if(!TradeUI.ready())content+=tradeButton(p);

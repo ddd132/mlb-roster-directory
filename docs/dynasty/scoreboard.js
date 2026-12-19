@@ -159,25 +159,32 @@ function playerSeason(p){
 }
 
 function careerTable(p){
+ let seasonWar=0,careerWar=0;
  const arm=p.r==='P',rows=[],cols=arm?
   ['年度','球隊','層級','G','GS','IP','BF','H','R','ER','HR','BB','SO','ERA','WHIP','ERA+']:
   ['年度','球隊','層級','G','PA','AB','H','2B','3B','HR','R','RBI','HBP','BB','SO','SB','CS','AVG','OBP','SLG','OPS','OPS+'];
  function add(s){
   for(const t of Season.teams){
    const item=s.byTeam[t].stats[p.id],r=arm?item?.pitch:item?.bat;
-   if(!r?.G)continue;
+   if(!item)continue;
+   const value=war6(s)(p.id,item,t).total;
+   careerWar+=value;
+   if(s===w.season)seasonWar+=value;
+   if(!r?.G&&!value)continue;
    const x=Season.rates(r,arm?'pitch':'bat');
-   rows.push([s.year,code(t),'MLB',...cols.slice(3).map(k=>metric6(k,k==='IP'?r.O:x[k]))])
+   rows.push([s.year,code(t),'MLB',metric6('WAR',value),...cols.slice(3).map(k=>metric6(k,k==='IP'?r.O:x[k]))])
   }
   for(const r of Object.values(s.farm?.[p.id]||{}).sort((a,b)=>b.l-a.l)){
    const z=Farm.rates(r),lg=s.minorAvg?.[r.l+p.r],plus=lg?(arm?z.era?Math.round(100*lg.era/z.era):null:Math.round(100*(z.obp/lg.obp+z.slg/lg.slg-1))):null;
    const stats=arm?[r.G,r.GS,Season.innings(r.O),r.n,r.h,r.R,r.ER,r.hr,r.bb,r.k,metric6('ERA',z.era),metric6('WHIP',(r.h+r.bb)*3/r.O)]:
     [r.G,r.n,z.ab,r.h,r.d,r.tr,r.hr,r.rbi==null?"—":r.R,r.rbi??"—",r.hbp??"—",r.bb,r.k,r.sb,r.cs,...[z.avg,z.obp,z.slg,z.ops].map(x=>metric6('OPS',x))];
-   rows.push([s.year,code(r.t),Dynasty.levels[r.l],...stats,plus??'—'])
+   rows.push([s.year,code(r.t),Dynasty.levels[r.l],'—',...stats,plus??'—'])
   }
  }
  add(w.season);
- for(const y of Object.keys(w.archive).reverse())if(+y>=p.start&&+y!==w.year)add(JSON.parse(w.archive[y]));
- return '<h3>逐季成績</h3>'+(rows.length?table6(cols,rows.map(row=>'<tr>'+cells6(row.map(esc))+'</tr>').join(''))+
- '<p class="muted">依年度、球團與層級分列。農場為簡化模擬，季末按同層級平均計算指數，100 為平均。舊存檔未記錄的成績不回填。</p>':'<p class="muted">目前沒有出賽紀錄。</p>')
+ for(const y of Object.keys(w.archive).reverse())if(+y>=(p.start??0)&&+y!==w.year)add(typeof w.archive[y]==='string'?JSON.parse(w.archive[y]):w.archive[y]);
+ cols.splice(3,0,'WAR');
+ const html='<h3>逐季成績</h3>'+(rows.length?table6(cols,rows.map(row=>'<tr>'+cells6(row.map(esc))+'</tr>').join(''))+
+ '<p class="muted">WAR 按球團分列，生涯累積含存檔中各隊的大聯盟例行賽。農場為簡化模擬，季末按同層級平均計算指數，100 為平均。舊存檔未記錄的成績不回填。</p>':'<p class="muted">目前沒有出賽紀錄。</p>')
+ return {html,seasonWar,careerWar}
 }
