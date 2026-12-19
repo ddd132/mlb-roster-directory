@@ -182,8 +182,20 @@ function advance(s,m,options={}){
  if(l){s.last=l;s.away=0;s.prior=s.prior||l===7}
  else if(!pause&&!days)s.away++;
  const value=rating(s.units[0].v,s.units[0].r);
- const retire=C(.09*Math.max(0,s.age-34)+Math.max(0,42-value)*.016+(!l?.14:0)+.04*major,0,.94);
- s.retired=s.age>=49||s.away>=3||(!pause&&!s.il&&((s.age>=35&&(!l||l<7)&&event()<retire)||(s.age>=38&&event()<retire*.44)||(s.away>=2&&event()<.65)));
+ // Guaranteed years survive injury rehab. A missed season is not a retirement.
+ const recent=c.recent,productive=recent?.star||value>=58;
+ const established=s.prior||c.service>=516;
+ const riskAge=s.age-(l===7?37:established?34:32);
+ let chance=C(.075*riskAge+.012*Math.max(0,45-value)+.05*major-.035*(recent?.form||0),0,.95);
+ if(riskAge<0)chance=0;
+ if(s.away>=2){
+  const wait=established?3:2;
+  const idle=.18*(s.away-wait+1)+.025*(s.age-29)+.015*(44-value);
+  if(s.away>=wait)chance=Math.max(chance,C(idle,0,.96))
+ }
+ if(productive&&s.age<40)chance=s.age<36?0:chance*.05;
+ if(s.away>=6)chance=Math.max(chance,C(.2*(s.away-5),0,1));
+ s.retired=!c.guaranteed&&!pause&&!s.il&&(s.age>=49||event()<chance);
  if(s.retired)tags.push('退休');
  const row={year:yr,age:s.age,l,days,injury,lines,tags,report:scout(s,c.scout),retired:s.retired};
  s.history.push(row);return row

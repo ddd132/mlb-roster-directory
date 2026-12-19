@@ -1,5 +1,6 @@
 'use strict';
 const Office=(()=>{
+const Market=typeof require==='function'?require('./market'):DynastyMarket;
 const H=typeof require==='function'?require('./hall'):TeamHall;
 const FarmStats=typeof require==='function'?require('./farm'):Farm;
 const A=typeof require==='function'?require('./amateur'):Amateur;
@@ -365,7 +366,10 @@ function registerForGame(w,remember,t,role,candidates,keep){
  const cut=full&&!down?a.filter(expendable).sort(sort).pop():null;
  if(full&&!down&&!cut)return false;
  if(incoming.s==='M'&&room<=0&&!cut){
-  const spare=a.filter(p=>p.s==='R'&&!p.r5).sort(sort).pop();
+  // September: short IL can fill the 40 even with no reserves. AI only.
+  const spare=a.filter(p=>p.s==='R'&&!p.r5&&!p.ext&&p.years<=1).sort(sort).pop()||
+   (!mine&&role==='先發投手'&&a.filter(p=>expendable(p)&&p.years<=1&&!p.ext&&
+    p.r==='P'&&p.career.units[0].mu[4]<49).sort(sort).pop());
   if(!spare)return false;
   remember(spare);waive(w,spare)
  }
@@ -450,7 +454,7 @@ function advance(w,days,data){
    const others=Object.keys(w.teams).filter(t=>t!==w.me);
    for(let i=0;i<3;i++){
     const other=others[(Math.floor(w.day/30)*3+i+w.year)%others.length];
-    const pool=club(w,other).filter(p=>p.s==='R'&&!p.r5&&!p.ext).sort((a,b)=>a.grade-b.grade);
+    const pool=club(w,other).filter(p=>p.s==='R'&&!p.r5&&!p.ext&&p.years<=1).sort((a,b)=>a.grade-b.grade);
     const p=pool[0];if(p&&p.grade<52){waive(w,p);note(w,other+' 將 '+p.name+' 放上讓渡名單')}
    }
 
@@ -468,6 +472,7 @@ function advance(w,days,data){
 function winter(w,data){
  const y=w.year,len=rules(y).len;w.phase='winter';FarmStats.summary(w.season);
  H.finish(w,data,D);
+ const recent=Market.recent(w,H);
  const snapshot=Object.fromEntries(Object.keys(w.teams).map(t=>[t,M.goals(w,t)])),expenses=info(w);
  for(const p of w.ps){
   if(p.s==='X')continue;
@@ -489,7 +494,7 @@ function winter(w,data){
   const l=mlb?7:minor?.l??(p.t==='FA'||y===2020?0:cap(p.level,1,6));
 
   const staff=M.coaching(w,p,l);
-  const row=D.advance(p.career,data.model,{gmLevel:l,minor:minor?{...minor,role:p.r,ch:0,errors:0}:null,gmShare:l===7?p.active/len:p.entry?.year===y?Math.max(.05,1-p.entry.day/len):1,...staff,mlb:l===7?(mlb||{role:p.r,n:0,k:0,bb:0,hr:0,h:0,sb:0,cs:0,ch:0,errors:0}):null,missed:w.season.injuries[p.id]||0});
+  const row=D.advance(p.career,data.model,{recent:recent.get(p.id),service:p.sv,guaranteed:p.years>1||!!p.ext,gmLevel:l,minor:minor?{...minor,role:p.r,ch:0,errors:0}:null,gmShare:l===7?p.active/len:p.entry?.year===y?Math.max(.05,1-p.entry.day/len):1,...staff,mlb:l===7?(mlb||{role:p.r,n:0,k:0,bb:0,hr:0,h:0,sb:0,cs:0,ch:0,errors:0}):null,missed:w.season.injuries[p.id]||0});
   p.orgDays=null;
   p.last={...row.lines[0],days:row.days,season:y,mlb:l===7};p.grade=row.report[0].overall;p.grades=row.report[0].grades;
   if(row.l)p.level=row.l;
@@ -504,6 +509,10 @@ function winter(w,data){
   }
  }
  M.review(w,snapshot);
+ for(const p of w.ps)if(p.minorDeal<=y){
+  if(p.s==='M'&&!p.years&&!p.ext){p.t='FA';p.s='F';p.pay=0}
+  delete p.minorDeal
+ }
  const sup=w.ps.filter(p=>p.s!=='X'&&p.sv>=344&&p.sv<516&&p.credit>=86).sort((a,b)=>b.sv-a.sv);
  sup.slice(0,R(sup.length*rules(y).super)).forEach(p=>p.super=true);
  const t=expenses;w.history.push({year:y,spend:t.pay+t.dev+t.fees,club:w.me,budget:t.budget});
@@ -564,21 +573,8 @@ function newYear(w,data){
   let room=39-a.filter(forty).length;
   for(const p of needs)if(room>0&&(p.grade>=51||p.recommend)){select(p,w);room--}
  }
- // AI teams weigh veterans against cost and available roster spots before Rule 5.
- const available=w.ps.filter(p=>p.s==='F'&&p.age<39).sort(sort);
- for(const t of Object.keys(w.teams).filter(t=>t!==w.me).sort((a,b)=>w.teams[b].budget-w.teams[a].budget)){
-  const team=w.teams[t],a=club(w,t),count=a.filter(forty).length;
-  let room=Math.max(0,Math.min(38-count,team.policy==='build'?3:team.policy==='win'?9:6));
-  let free=future(w,t).free;
-  const bm=M.board(w,t).gm;
-  const rank=p=>M.report(w,p,t).overall+Math.max(0,27-p.age)*bm.youth/130+(team.policy==='build'?Math.max(0,30-p.age):team.policy==='win'?p.level:0)-ask(p,w,1,true)/min(w.year)*(.07+bm.frugal/380);
-  for(const p of available.filter(p=>p.t==='FA'&&p.grade>=44).sort((a,b)=>rank(b)-rank(a))){
-   if(room<1)break;
-   const salary=ask(p,w,1,true);if(salary>free)continue;
-   p.t=t;p.s='R';p.years=1;p.pay=0;p.ext={pay:salary,years:team.policy==='win'&&p.grade>=53?3:1};
-   free-=salary;room--
-  }
- }
+ const recent=Market.recent(w,H);
+ const signed=Market.run(w,recent,{club,forty,future,nextPay,ask,min,canRelease,report:M.report,rules});
  const taken=new Set();
  const pool=w.ps.filter(p=>w.teams[p.t]&&eligible(p,y)&&p.grade>=49).sort(sort);
  for(const t of Object.keys(w.teams).sort((a,b)=>w.teams[a].budget-w.teams[b].budget)){
@@ -614,14 +610,15 @@ function newYear(w,data){
  const lim=rules(w.year).limit;
  for(const t in w.teams){
   const a=club(w,t).filter(forty);
-  a.sort((a,b)=>Number(!!b.r5)-Number(!!a.r5)||Number(!!canDown(w,b))-Number(!!canDown(w,a))||M.assignment(w,t,b)-M.assignment(w,t,a)||sort(a,b));
+  const priority=p=>t===w.me?0:(signed.has(p.id)?1:0)+(p.years>1?2:0)+(recent.get(p.id)?.star?4:0);
+  a.sort((a,b)=>Number(!!b.r5)-Number(!!a.r5)||priority(b)-priority(a)||Number(!!canDown(w,b))-Number(!!canDown(w,a))||M.assignment(w,t,b)-M.assignment(w,t,a)||sort(a,b));
   let num=0,np=0;
   for(const p of a){
    if(num>=lim||p.r==='P'&&np>=rules(w.year).pitch)continue;
    p.s='A';num++;np+=+(p.r==='P')
   }
   if(t===w.me)fillMine(w);else fillAI(w,t,lim);
-  for(const p of a)if(p.s==='R'&&canDown(w,p)){if(t!==w.me){p.s='W';p.due=2}else note(w,p.name+' 無法直接下放，請在推進前決定去留')}
+  for(const p of a)if(p.s==='R'&&canDown(w,p)){if(t!==w.me){if(p.years<=1){p.s='W';p.due=2}}else note(w,p.name+' 無法直接下放，請在推進前決定去留')}
  }
  note(w,'新球季開始。教練團已排出建議登錄名單，請確認薪資與名額。')
 }
