@@ -61,7 +61,7 @@ const TradeUI=(()=>{
   const row=(k,b,a)=>line(k,b+' → '+a);
   return '<h3>'+esc(code(plan.t))+'　名單與預算</h3>'+row('一軍 / 40 人',plan.c.n+' / '+plan.c.n40,plan.n+' / '+plan.n40)+
     row('本季餘額',money(plan.c.free),money(plan.free))+row('下季預估餘額',money(plan.next.free),money(plan.later))+
-    plan.down.map(p=>line('下放',p.name)).join('')+plan.up.map(p=>line('升上一軍',p.name)).join('')
+    plan.down.map(p=>line('下放',p.name)).join('')+plan.up.map(p=>line(p.s==='M'?'加入 40 人並升上一軍':'升上一軍',p.name)).join('')
  }
  function voteHTML(){
   quote=null;

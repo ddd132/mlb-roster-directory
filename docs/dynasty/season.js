@@ -87,13 +87,14 @@ function setup(w,d,D){
   return pool.players[p.id]=cache.get(p.id)
  }
  const day=w.day,s=w.season,groups=Object.fromEntries(teams.map(t=>[t,[]]));
- for(const p of w.ps)if(groups[p.t]&&['A','M','R'].includes(p.s)&&(s.usage[p.id]?.until??0)<=day)groups[p.t].push(p);
+ for(const p of w.ps)if(groups[p.t]&&['A','M','R'].includes(p.s)&&(s.usage[p.id]?.until??0)<=day&&!(p.t===w.me&&p.s!=='A'&&p.recall>day))groups[p.t].push(p);
  return {pool,profile,groups}
 }
-function prepare(w,t,ctx){
+function prepare(w,t,ctx,depth){
  const {groups,pool,profile}=ctx,s=w.season,r=s.byTeam[t],day=w.day;
  const healthy=groups[t],active=healthy.filter(p=>p.s==='A'),extra=healthy.filter(p=>p.s!=='A')
   .sort((a,b)=>Number(b.s==='R')-Number(a.s==='R')||b.level-a.level||b.grade-a.grade||a.id-b.id);
+ if(t===w.me&&depth)extra.sort((a,b)=>(depth.get(a.id)??Infinity)-(depth.get(b.id)??Infinity));
  const hitters=active.filter(p=>p.r==='B').map(profile),arms=active.filter(p=>p.r==='P').map(profile);
  const opts=extra.filter(p=>p.r==='B');
  const used=new Set();
@@ -141,11 +142,11 @@ function prepare(w,t,ctx){
  club.roster=roster;
  return {club,config,roster,usage:Object.fromEntries(roster.filter(id=>s.usage[id]).map(id=>[id,s.usage[id]]))}
 }
-function playDay(w,d,D,len){
+function playDay(w,d,D,len,depth){
  const fixtures=schedule(w.year,w.seed,len)[w.day];if(!fixtures.length)return;
  const ctx=setup(w,d,D),s=w.season,day=w.day;
  for(const pair of fixtures){
-  const sides=pair.map(t=>prepare(w,t,ctx)),number=s.results.length+1;
+  const sides=pair.map(t=>prepare(w,t,ctx,depth)),number=s.results.length+1;
   const run=()=>simulateGame({seed:w.seed+'|'+w.year,year:w.year,configs:sides.map(a=>a.config),rosters:sides.map(a=>a.roster),usage:sides.map(a=>a.usage),callupBoard:{},clubIds:pair},ctx.pool,{number,day,home:1,clubs:sides.map(a=>a.club)});
   let out;
   try{out=run()}catch(e){

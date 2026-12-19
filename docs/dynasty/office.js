@@ -17,7 +17,12 @@ function rules(y,d=0){
  return {len,limit:y===2020?(d<14?30:28):y===1995&&d<20?28:y<2020?(sep?40:25):(sep?28:26),pitch:y>=2022?(sep?14:13):40,
  dfa:y<2017?10:7,recall:y>=2022?15:10,fee:y>=2016?100000:50000,super:y<2012?.17:.22,sign:y>=2006?4:3,min:min(y)}
 }
-function eligible(p,y){return p.s==='M'&&y-p.start+1>=rules(y).sign+(p.firstAge<=18?1:0)}
+function rule5Years(p,y){
+ // Evaluate the protection window in the actual draft year, including the 2006 change.
+ for(let n=0;n<=5;n++)if(y+n-p.start+1>=rules(y+n).sign+Number(p.firstAge<=18))return n;
+ return null
+}
+function eligible(p,y){return p.s==='M'&&rule5Years(p,y)===0}
 function sort(a,b){return b.grade-a.grade||b.level-a.level||a.id-b.id}
 function service(p){return Math.floor(p.sv/172)+'.'+String(p.sv%172).padStart(3,'0')}
 function market(p,y){return R(min(y)*cap(2.35*Math.exp((p.grade-46)*.147)*cap(1+(30-p.age)*.023,.65,1.13),1,46)/1000)*1000}
@@ -74,12 +79,12 @@ function restore(w,p){
  p.s='A';delete p.ilType
 }
 function health(w){
- const teams=new Map();
+ const teams=new Map(),losses=[];
  for(const p of w.ps){
   const u=w.season.usage[p.id];
   if(p.s==='A'&&u?.until>w.day&&u.ilType){
    p.s='I';p.ilType=u.ilType;teams.set(p.t,true);
-   if(p.t===w.me)note(w,p.name+' 列入 '+p.ilType+' 天 IL')
+   if(p.t===w.me){losses.push(p);note(w,p.name+' 列入 '+p.ilType+' 天 IL')}
   }else if(p.s==='I'&&ready(w,p)){
    if(p.t!==w.me){
     const c=info(w,p.t);
@@ -92,7 +97,8 @@ function health(w){
    catch{if(p.t===w.me&&u?.until===w.day)note(w,p.name+' 可復出，請先騰出名額')}
   }
  }
- for(const t of teams.keys())if(t!==w.me)fill(w,t,rules(w.year,w.day).limit,false)
+ if(losses.length&&w.day<rules(w.year).len)fillMine(w,losses);
+ for(const t of teams.keys())if(t!==w.me)fillAI(w,t,rules(w.year,w.day).limit,false)
 }
 function contract(w,p){
  const y=w.year,off=w.phase==='winter',remaining=Math.max(0,p.years-(off?1:0));
@@ -105,13 +111,68 @@ function contract(w,p){
  const arb=Math.max(p.super?y+1:when(516),base+years);
  return {years,total,arb:arb<fa?arb:null,fa}
 }
-function fill(w,t,limit,allowNew=true){
+// The board and roster planner must use the same scouting report and tie breakers.
+function boardRows(w,players){
+ return players.filter(p=>['A','R','M','I'].includes(p.s)&&(A.ranks.rank(w.year,p.id)||p.sv<45&&p.age<=26))
+  .map(p=>({p,r:M.report(w,p)}))
+  .sort((a,b)=>(a.r.rank||1000)-(b.r.rank||1000)||b.r.overall-a.r.overall||a.p.age-b.p.age||a.p.id-b.p.id)
+}
+const farmLevel=p=>cap(p.level||1,1,6);
+function priority(w,players){
+ const list=boardRows(w,players),scores=new Map();
+ // Use a common denominator for equal weights and exact ties. Equal scores favor the higher team rank.
+ list.forEach(({p},i)=>scores.set(p.id,5*(list.length-1-i)+(farmLevel(p)-1)*Math.max(1,list.length-1)));
+ return list.map(a=>a.p).sort((a,b)=>scores.get(b.id)-scores.get(a.id))
+}
+function pickReserve(pool,active,loss){
+ const bats=active.filter(p=>p.r==='B'),arms=active.length-bats.length;
+ const need=loss&&(loss.r==='P'||!bats.some(p=>p.pos===loss.pos));
+ const field=need&&pool.find(p=>p.pos===loss.pos||
+  p.pos==='OF'&&['LF','CF','RF'].includes(loss.pos)||p.pos==='IF'&&['1B','2B','3B'].includes(loss.pos));
+ const catcher=bats.filter(p=>p.pos==='C').length<2&&pool.find(p=>p.pos==='C');
+ const role=loss?.r||(arms<11?'P':bats.length<12?'B':null);
+ return field||catcher||(role&&pool.find(p=>p.r===role))||pool[0]
+}
+function reserveSlots(a){
+ // Never consume the space needed to withdraw a DFA or reinstate a 60-day IL player.
+ return a.filter(p=>p.s==='D'||p.s==='I'&&p.ilType===60).length
+}
+function fillMine(w,losses=[]){
+ const a=club(w),c=info(w),active=a.filter(live);
+ // In April 1995 the GM may already have trimmed the temporary 28-man roster to 25.
+ const limit=w.year===1995&&w.day<20&&c.n+losses.length<=25?25:c.limit;
+ let room=40-c.n40-reserveSlots(a),free=c.free,pitch=c.pitch;
+ if(c.n>=limit&&room<=0)return;
+ const ranked=priority(w,a),pool=ranked.filter(p=>['M','R'].includes(p.s)&&ready(w,p));
+ const fallback=a.filter(p=>p.s==='R'&&ready(w,p)&&!pool.includes(p)).sort(sort);
+ const cost=p=>p.pay?0:min(w.year);
+ const added=[],up=[];
+ function protect(p){
+  free-=cost(p);room--;select(p,w);added.push(p.name)
+ }
+ while(active.length<limit){
+  const valid=p=>(p.r!=='P'||pitch<c.pitchLimit)&&(p.s==='R'||room>0&&(cost(p)<=free||active.length<24));
+  const choices=pool.filter(valid),available=choices.length?choices:fallback.filter(valid);
+  const p=pickReserve(available,active,losses[active.length-c.n]);
+  if(!p)break;
+  if(p.s==='M')protect(p);
+  p.s='A';active.push(p);pitch+=Number(p.r==='P');up.push(p.name);
+  const src=choices.length?pool:fallback;src.splice(src.indexOf(p),1)
+ }
+ for(const p of pool){
+  if(room<=0)break;
+  if(p.s==='M'&&!canDown(w,p)&&cost(p)<=free)protect(p)
+ }
+ if(added.length)note(w,'加入 40 人名單 · '+added.join('、'));
+ if(up.length)note(w,'升上一軍 · '+up.join('、'))
+}
+function fillAI(w,t,limit,allowNew=true){
  const a=club(w,t),r=rules(w.year,w.day);
  let act=a.filter(live),n=act.length,np=act.filter(p=>p.r==='P').length,n40=a.filter(forty).length;
  const pool=a.filter(p=>p.s==='R'&&ready(w,p)||allowNew&&p.s==='M'&&ready(w,p)).sort((a,b)=>(b.s==='R')-(a.s==='R')||sort(a,b));
  for(const p of pool){
   if(n>=limit)break;if(p.r==='P'&&np>=r.pitch||p.s==='M'&&n40===40)continue;
-  if(p.s==='M'){if(info(w,t).free<min(w.year)&&t===w.me){if(n>=24)continue;note(w,'最低編制例外，補入 '+p.name+' 並保留預算赤字')}select(p,w);n40++}
+  if(p.s==='M'){select(p,w);n40++}
   p.s='A';n++;np+=+(p.r==='P')
  }
 }
@@ -163,7 +224,7 @@ function planClub(w,t,leaving,arriving,preferred=[]){
  const here=club(w,t).filter(p=>!leaving.includes(p)),after=here.concat(arriving);
  const c=info(w,t),next=future(w,t),limits=rules(w.year,w.day);
  const delta=fn=>arriving.reduce((n,p)=>n+fn(p),0)-leaving.reduce((n,p)=>n+fn(p),0);
- const free=c.free-delta(p=>p.pay),later=next.free-delta(p=>nextPay(p,w)),n40=after.filter(forty).length;
+ let free=c.free-delta(p=>p.pay),later=next.free-delta(p=>nextPay(p,w)),n40=after.filter(forty).length;
  const errors=[],down=[],up=[],active=after.filter(live),pitcher=p=>p.r==='P';
  let n=active.length,pitch=active.filter(pitcher).length;
  const fail=s=>errors.push((codes[t]||t)+'　'+s);
@@ -183,10 +244,19 @@ function planClub(w,t,leaving,arriving,preferred=[]){
   }
   const reserves=after.filter(p=>p.s==='R'&&ready(w,p)&&!p.r5).sort((a,b)=>merit(b)-merit(a)||a.id-b.id);
   const goal=Math.min(limits.limit,Math.max(24,c.n));
+  const ranked=t===w.me&&n<goal?priority(w,after).filter(p=>['R','M'].includes(p.s)&&ready(w,p)&&!p.r5):[];
+  const lost=leaving.filter(live);
   while(n<goal){
    const available=p=>!up.includes(p)&&(!pitcher(p)||pitch<limits.pitch);
-   const p=reserves.find(p=>available(p)&&(!catchers?p.pos==='C':pitch<c.pitch?pitcher(p):!pitcher(p)))||reserves.find(available);
+   const fits=p=>p.s==='R'||n40+reserveSlots(after)<40&&free>=(p.pay?0:limits.min);
+   const list=ranked.filter(p=>available(p)&&fits(p));
+   const p=t===w.me?pickReserve(list.length?list:reserves.filter(available),active.filter(q=>!down.includes(q)).concat(up),lost[up.length]):
+    reserves.find(p=>available(p)&&(!catchers?p.pos==='C':pitch<c.pitch?pitcher(p):!pitcher(p)))||reserves.find(available);
    if(!p)break;
+   if(p.s==='M'){
+    n40++;free-=p.pay?0:limits.min;
+    later-=nextPay({...p,s:'A',pay:p.pay||limits.min,years:p.years||1},w)-nextPay(p,w)
+   }
    up.push(p);n++;pitch+=+pitcher(p);if(p.pos==='C')catchers++
   }
   if(n<24)fail('可立即登錄的人選不足 24 人，請加入一軍或可召回球員。')
@@ -227,7 +297,7 @@ function executeTrade(w,x){
  for(const p of vote.incoming)p.t=w.me;
  for(const plan of [vote.mine,vote.rival]){
   for(const p of plan.down)send(w,p);
-  for(const p of plan.up)p.s='A';
+  for(const p of plan.up){if(p.s==='M')select(p,w);p.s='A'}
   const actual=info(w,plan.t);
   check(actual.n===plan.n&&actual.n40===plan.n40&&actual.pitch===plan.pitch&&actual.free===plan.free&&future(w,plan.t).free===plan.later,'交易後名單或預算與預覽不一致')
  }
@@ -271,17 +341,19 @@ function advance(w,days,data){
  check(Number.isInteger(days)&&days>0&&days<=200,'推進天數不合法');
  check(!A.gate(w),'請先到「選秀與簽約」完成本次招募。');
  const y=w.year,r=rules(y,w.day);let count=0;
+ const depth=new Map(priority(w,club(w)).map((p,i)=>[p.id,i]));
  while(count<days&&w.day<r.len&&!A.gate(w)){
   const pending=club(w).find(p=>p.s==='D'&&(w.day>=p.due||w.day+1>=r.len));
   if(pending){if(count)break;throw Error(pending.name+' 的 DFA 待決，請至讓渡名單確認或撤回。')}
   if(w.day+1>=r.len&&info(w).n40+club(w).filter(p=>p.s==='I'&&p.ilType===60).length>40){
    if(count)break;throw Error('季末需將 60 天 IL 納回 40 人，請先騰出名額')
   }
+  if(!count)fillMine(w);
   const now=rules(y,w.day),next=rules(y,w.day+1),a=info(w);
   if(w.day===0&&club(w).some(p=>p.s==='R'&&canDown(w,p)))throw Error('有預備球員不能直接下放，請先登錄、交易或 DFA');
   if(a.n>now.limit||a.pitch>now.pitch){if(count)break;throw Error('先完成縮編或下放超額投手')}
   if(a.n<Math.min(24,now.limit)){if(count)break;throw Error('登錄不足 24 人，請先補人')}
-  Season.playDay(w,data,D,r.len);
+  Season.playDay(w,data,D,r.len,depth);
   FarmStats.day(w,D,data.model);
   M.tick(w);
   for(const p of w.ps){
@@ -315,6 +387,7 @@ function advance(w,days,data){
    }
 
   }
+  if(w.day<r.len&&next.limit>now.limit)fillMine(w);
   if(next.limit<now.limit){
    for(const t in w.teams)if(t!==w.me)trim(w,t,next.limit);
    if(info(w).n>next.limit){note(w,'登錄上限降至 '+next.limit+' 人，須先完成縮編。');break}
@@ -477,16 +550,42 @@ function newYear(w,data){
    if(num>=lim||p.r==='P'&&np>=rules(w.year).pitch)continue;
    p.s='A';num++;np+=+(p.r==='P')
   }
-  fill(w,t,lim);
+  if(t===w.me)fillMine(w);else fillAI(w,t,lim);
   for(const p of a)if(p.s==='R'&&canDown(w,p)){if(t!==w.me){p.s='W';p.due=2}else note(w,p.name+' 無法直接下放，請在推進前決定去留')}
  }
  note(w,'新球季開始。教練團已排出建議登錄名單，請確認薪資與名額。')
 }
+function spaceOptions(w,p,op){
+ const c=info(w),up=op==='up'||op==='restore',season=w.phase==='season';
+ const need40=(p.s==='M'||op==='restore'&&p.ilType===60)&&c.n40>=40;
+ const needPitch=up&&p.r==='P'&&c.pitch>=c.pitchLimit;
+ const needActive=up&&(c.n>=c.limit||needPitch);
+ if(!need40&&!needActive)return null;
+ const options=[];
+ for(const q of club(w).filter(q=>['A','R'].includes(q.s)&&q!==p).sort((a,b)=>a.grade-b.grade)){
+  if(needActive&&!live(q)||needPitch&&q.r!=='P')continue;
+  if(!season){
+   if(canRelease(q))options.push({q,op:'nontender'});
+   continue
+  }
+  if(!need40&&!canDown(w,q))options.push({q,op:'down'});
+  options.push({q,op:'dfa'},{q,op:'direct'})
+ }
+ return {need40,needPitch,needActive,options}
+}
+function canRelease(p){return forty(p)&&p.years===1&&!p.ext&&!p.r5&&p.arb==null}
 function doAction(w,d,x){
  const p=by(w,x.id),t=w.me,c=info(w),r=rules(w.year,w.day);
  let msg='',mine=p?.t===t;
- if(['restore','withdraw','down','up','protect','dfa','waive','nontender','arb'].includes(x.op))check(mine,'無此球員權利');
+ if(['restore','withdraw','down','up','protect','direct','dfa','waive','nontender','arb'].includes(x.op))check(mine,'無此球員權利');
  check(!w.dismissed||x.op==='job','已解除 GM 職務，請先接受新球團聘書');
+ if(x.out){
+  check(mine&&['up','protect','restore'].includes(x.op),'無效的升遷操作');
+  const options=spaceOptions(w,p,x.op)?.options;
+  check(options?.some(o=>o.q.id===x.out.id&&o.op===x.out.op),'該球員無法騰出需要的名額');
+  doAction(w,d,{op:x.out.op,id:x.out.id,consent:x.consent});
+  return doAction(w,d,{op:x.op,id:x.id})
+ }
  switch(x.op){
  case 'amateur':A.run(w,d,x.action,{make,check,note,min,D,M});return;
  case 'job':M.join(w,x.team);return;
@@ -502,10 +601,10 @@ function doAction(w,d,x){
  case 'trim':{
   check(w.phase==='season','不在球季');const target=w.year===1995&&w.day<=20?25:r.limit;
   check(trim(w,t,target),'沒有足夠可下放球員，須先交易或 DFA');msg='完成縮編至 '+target+' 人';break}
- case 'fill':check(w.phase==='season','不在球季');fill(w,t,r.limit,c.n<24);msg='補入可用人選，低於 24 人時可依底薪補人';break;
+ case 'fill':check(w.phase==='season','不在球季');fillMine(w);msg='依隊內新秀排名與層級補人，保留待撤回 DFA 和 60 天 IL 名額';break;
  case 'up':
   check(w.phase==='season'&&['M','R'].includes(p.s),'不符合登錄條件');
-  check(ready(w,p),'尚須等待 '+(p.recall-w.day)+' 天');
+  check(ready(w,p),'尚須等待 '+(Math.max(p.recall||0,w.season.usage[p.id]?.until||0)-w.day)+' 天');
   check(c.n<r.limit&&(p.r!=='P'||c.pitch<r.pitch),'大聯盟名額已滿');
   if(p.s==='M'){check(c.n40<40&&c.free>=Math.max(0,r.min-p.pay),'缺少名額或薪資');select(p,w)}
   p.s='A';msg='升上大聯盟';break;
@@ -518,6 +617,14 @@ function doAction(w,d,x){
   check(p.s==='D'&&c.n40<40,'撤回 DFA 需要 40 人空位');
   check(c.n<r.limit&&(p.r!=='P'||c.pitch<r.pitch),'需一軍空位才能撤回');
   p.s='A';p.due=null;msg='撤回 DFA';break;
+ case 'direct':
+  check(w.phase==='season'&&['A','R'].includes(p.s),'限球季中的一軍或 40 人預備球員');
+  waive(w,p,x.consent===true);msg='移出 40 人名單，進入兩日讓渡期';break;
+ case 'waivePending':{
+  const pending=club(w).filter(q=>q.s==='D');
+  check(pending.length,'沒有待處理的 DFA 球員');
+  for(const q of pending)waive(w,q,x.consent===true);
+  msg='一併啟動兩日讓渡 · '+pending.map(q=>q.name).join('、');break}
  case 'dfa':check(w.phase==='season'&&['R','A'].includes(p.s),'本版僅在球季中處理 DFA');check(x.consent===true,'DFA 須經本人確認');p.s='D';p.due=w.day+r.dfa;msg='DFA，期限 '+date(w.year,p.due);break;
  case 'waive':check(p.s==='D','尚未 DFA');waive(w,p,x.consent===true);msg='進入兩日讓渡期';break;
  case 'claim':claim(w,p,t);msg='申領成功，承接合約';break;
@@ -533,7 +640,7 @@ function doAction(w,d,x){
   }else p.ext={pay:x.pay,years:x.years};
   msg='簽下 '+x.years+' 年，年薪 $'+x.pay.toLocaleString('en-US');break}
  case 'arb':p.arb=arbitration(w,p,x.pay);msg='仲裁結果 $'+p.arb.toLocaleString('en-US');break;
- case 'nontender':check(w.phase==='winter'&&forty(p)&&p.years===1&&!p.ext&&!p.r5&&p.arb==null,'不符合不續約資格');p.t='FA';p.s='F';p.pay=0;p.years=0;p.arb=null;msg='不提出合約，進入自由市場';break;
+ case 'nontender':check(w.phase==='winter'&&canRelease(p),'不符合不續約資格');p.t='FA';p.s='F';p.pay=0;p.years=0;p.arb=null;msg='不提出合約，進入自由市場';break;
  case 'draft':r5(w,p,t);return;
  case 'trade':executeTrade(w,x);return;
  default:throw Error('未知操作')
@@ -576,6 +683,6 @@ function migrate(raw){
  }
  validate(w);return w
 }
-return {M,contract,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
+return {M,contract,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,rule5Years,boardRows,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
 })();
 if(typeof module==='object')module.exports=Office;
