@@ -669,8 +669,9 @@ function copyWorld(world){
 function commit(w,d,x){
  const next=copyWorld(w);doAction(next,d,x);H.init(next);validate(next);return next
 }
-function migrate(raw){
- const w=copyWorld(raw);
+// Newly decoded save data is already detached from the active world.
+function migrate(raw,detached=false){
+ const w=detached?raw:copyWorld(raw);
  if(w.v===4)M.init(w,true);
  if(w.v===5){
   Season.init(w);

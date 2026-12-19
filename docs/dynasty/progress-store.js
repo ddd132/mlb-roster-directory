@@ -1,0 +1,225 @@
+'use strict';
+// The v1 index and old {rev,json} snapshots stay readable in place. A revision
+// owns its manifest and every part keyed [rev, n]. Never share parts between saves.
+const DynastyStore = (() => {
+  const DB = 'mlb-dynasty-progress',
+    meta = 'careers',
+    body = 'snapshots';
+  const range = (rev) => IDBKeyRange.bound([rev, 0], [rev, Infinity]);
+  const missing = () => Error('找不到完整的進度資料。請重試，或展開「上一個進度」讀取備份。');
+  const stale = () => Error('另一個分頁已更新這筆進度。請從「我的存檔」重新選擇。');
+  const timeout = () => Error('瀏覽器存取逾時，請重試。');
+  const yieldTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  // Use one connection per transaction. A suspended tab can otherwise keep
+  // reusing a dead IndexedDB connection after the browser wakes up.
+  function transaction(stores, mode, run) {
+    return new Promise((resolve, reject) => {
+      let conn,
+        tx,
+        result,
+        done = false;
+      const finish = (error) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (error)
+          try {
+            tx?.abort();
+          } catch {}
+        conn?.close();
+        if (error) reject(error);
+        else resolve(result);
+      };
+      const timer = setTimeout(() => finish(timeout()), 15000);
+      const guard = (fn) => () => {
+        if (done) return;
+        try {
+          fn();
+        } catch (e) {
+          finish(e);
+        }
+      };
+      let req;
+      try {
+        req = indexedDB.open(DB, 1);
+      } catch (e) {
+        finish(e);
+        return;
+      }
+      req.onupgradeneeded = () => {
+        if (done) {
+          req.transaction.abort();
+          return;
+        }
+        req.result.createObjectStore(meta);
+        req.result.createObjectStore(body);
+      };
+      req.onblocked = () => finish(Error('請先關閉其他王朝模式分頁，再重試。'));
+      req.onerror = () => finish(req.error);
+      req.onsuccess = () => {
+        conn = req.result;
+        if (done) {
+          conn.close();
+          return;
+        }
+        guard(() => {
+          conn.onversionchange = () => finish(stale());
+          conn.onclose = () => finish(Error('儲存連線已中斷，請重試。'));
+          try {
+            tx = conn.transaction(stores, mode, { durability: 'strict' });
+          } catch {
+            tx = conn.transaction(stores, mode);
+          }
+          tx.onabort = () => finish(tx.error || Error('存取已中斷，請重試。'));
+          tx.oncomplete = () => finish();
+          const read = (request, fn) => {
+            request.onsuccess = guard(() => fn(request.result));
+          };
+          run(tx, read, (value) => {
+            result = value;
+          });
+        })();
+      };
+    });
+  }
+
+  async function retryRead(read) {
+    try {
+      return await read();
+    } catch (e) {
+      if (e.name === 'SecurityError') throw e;
+      await yieldTask();
+      return read(true);
+    }
+  }
+  async function list() {
+    const rows = await retryRead(() =>
+      transaction([meta], 'readonly', (tx, read, set) => {
+        read(tx.objectStore(meta).getAll(), set);
+      }),
+    );
+    return rows.sort((a, b) => (b.playedAt ?? b.at) - (a.playedAt ?? a.at));
+  }
+
+  // Encode bounded groups and yield during long careers. Never await compression
+  // inside an IndexedDB transaction (WebKit may auto-commit between tasks).
+  async function transform(bytes, stream) {
+    let timer;
+    try {
+      return await Promise.race([
+        new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(timeout()), 15000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function pack(world) {
+    const { ps, archive, ...core } = world;
+    const gzip = typeof CompressionStream === 'function' && typeof DecompressionStream === 'function';
+    const sizes = [],
+      parts = [],
+      years = Object.keys(archive);
+    let last = performance.now();
+    async function add(value) {
+      const raw = new TextEncoder().encode(JSON.stringify(value));
+      const bytes = gzip ? new Uint8Array(await transform(raw, new CompressionStream('gzip'))) : raw;
+      sizes.push(bytes.length);
+      for (let i = 0; i < bytes.length; i += 524288) parts.push(bytes.slice(i, i + 524288));
+      if (performance.now() - last > 35) {
+        await yieldTask();
+        last = performance.now();
+      }
+    }
+    await add(core);
+    for (let i = 0; i < ps.length; i += 512) await add(ps.slice(i, i + 512));
+    for (const year of years) await add(archive[year]);
+    return { manifest: { format: 2, gzip, sizes, years, count: ps.length }, parts };
+  }
+  async function unpack(header, parts) {
+    if (typeof header.json === 'string') return JSON.parse(header.json);
+    const { format, gzip, sizes, years, count } = header;
+    if (format !== 2 || !sizes?.length || !Array.isArray(years)) throw missing();
+    if (gzip && typeof DecompressionStream !== 'function') throw Error('需要支援 gzip 的瀏覽器才能讀取這份存檔。');
+    let at = 0,
+      world;
+    const offset = sizes.length - years.length;
+    for (let i = 0; i < sizes.length; i++) {
+      const bytes = new Uint8Array(sizes[i]);
+      for (let j = 0; j < bytes.length; ) {
+        const next = parts[at++];
+        if (!next?.length || j + next.length > bytes.length) throw missing();
+        bytes.set(next, j);
+        j += next.length;
+      }
+      const data = gzip ? await transform(bytes, new DecompressionStream('gzip')) : bytes;
+      const value = JSON.parse(new TextDecoder().decode(data));
+      if (!i) world = { ...value, ps: [], archive: {} };
+      else if (i < offset) world.ps.push(...value);
+      else world.archive[years[i - offset]] = value;
+      if (!gzip && i % 4 === 0) await yieldTask();
+    }
+    if (at !== parts.length || world.ps.length !== count) throw missing();
+    return world;
+  }
+  async function load(m) {
+    const { header, parts } = await retryRead((retry) =>
+      transaction([body], 'readonly', (tx, read, set) => {
+        const store = tx.objectStore(body);
+        // A fresh connection and a keyed cursor provide a second path for old large records.
+        read(retry ? store.openCursor(m.rev) : store.get(m.rev), (result) => {
+          const header = retry ? result?.value : result;
+          if (!header || header.rev !== m.rev) throw missing();
+          if (typeof header.json === 'string') return set({ header });
+          read(store.getAll(range(m.rev)), (parts) => {
+            if (!parts.length) throw missing();
+            set({ header, parts });
+          });
+        });
+      }),
+    );
+    return unpack(header, parts);
+  }
+
+  // Compare and write under the same lock. A stale tab must never resurrect
+  // a revision or delete a backup already rotated by another tab.
+  function update(target, packed, row) {
+    return transaction(packed ? [meta, body] : [meta], 'readwrite', (tx, read, set) => {
+      const index = tx.objectStore(meta);
+      function commit(current) {
+        if (target && current?.rev !== target.rev) throw stale();
+        if (!packed) {
+          const selected = { ...current, playedAt: Date.now() };
+          index.put(selected, current.rev);
+          set(selected);
+          return;
+        }
+        const store = tx.objectStore(body);
+        const remove = (rev) => {
+          store.delete(rev);
+          store.delete(range(rev));
+        };
+        packed.parts.forEach((part, i) => store.add(part, [row.rev, i]));
+        store.add({ ...packed.manifest, rev: row.rev }, row.rev);
+        index.add(row, row.rev);
+        if (current) {
+          index.delete(current.rev);
+          if (row.previous?.rev !== current.rev) remove(current.rev);
+          if (current.previous && row.previous?.rev !== current.previous.rev) remove(current.previous.rev);
+        }
+        set(row);
+      }
+      if (target) read(index.get(target.rev), commit);
+      else commit();
+    });
+  }
+  async function write(world, target, unchanged, row) {
+    const packed = await pack(world);
+    row.previous = unchanged && target.previous ? target.previous : target ? { ...target, previous: null } : null;
+    return update(target, packed, row);
+  }
+  return { list, load, write, select: (target) => update(target) };
+})();

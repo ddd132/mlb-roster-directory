@@ -10,6 +10,10 @@ async function dataFile(name) {
     throw Error('讀取 '+name+' 失敗（'+(err.name==='AbortError'?'連線逾時':err.message)+'）')
   } finally { clearTimeout(timer) }
 }
+function showGame(){
+  document.body.classList.remove('starting');
+  $('launch').hidden=true
+}
 async function startLeague(){
   const status=document.getElementById('progress'),hint=document.getElementById('hint');
   try {
@@ -30,11 +34,11 @@ async function startLeague(){
     if(total!==5694||Object.keys(meta.teams).length!==28)throw Error('開季資料不完整');
     d={...meta,players:parts.flat(),intake:{},classes:{}};
     status.textContent='正在接續最近進度…';
-    w=location.search==='?layout-test=1'?O.start(d):await Progress.resume()||O.start(d);
+    w=location.search==='?layout-test=1'?O.start(d):await Progress.resume();
+    if(!w)return;
     O.validate(w);
     render();
-    document.body.classList.remove('starting');
-    document.getElementById('launch').hidden=true
+    showGame()
   } catch(err){
     status.dataset.failed='true';
     status.textContent='無法啟動王朝模式';

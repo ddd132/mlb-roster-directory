@@ -16,16 +16,17 @@
 <link rel="stylesheet" href="hall.css?v=14">
 <script defer src="hall.js?v=14"></script>
 <script defer src="hall-ui.js?v=14"></script>
-<script defer src="office.js?v=14"></script>
-<script defer src="app.js?v=14"></script>
+<script defer src="office.js?v=15"></script>
+<script defer src="app.js?v=15"></script>
 <script defer src="staff-ui.js?v=14"></script>
 <script defer src="scoreboard.js?v=14"></script>
-<script defer src="progress.js?v=12"></script>
+<script defer src="progress-store.js?v=15"></script>
+<script defer src="progress.js?v=15"></script>
 <link rel="stylesheet" href="recruit.css?v=8">
 <script defer src="recruit.js?v=11"></script>
 <link rel="stylesheet" href="trade.css?v=9">
 <script defer src="trade-ui.js?v=13"></script>
-<script defer src="launch.js?v=14"></script>
+<script defer src="launch.js?v=15"></script>
 </head>
 <body class="starting">
 <header><section><div><a href="../draft-game.html">‹ 返回文字選秀對戰</a><h1>王朝模式｜總經理辦公室</h1></div><div class="actions" id="controls"><button id="new">接管球團</button><button id="save">匯出存檔</button><button id="restore">讀取存檔</button><button id="help">規則</button></div></section></header>
@@ -35,6 +36,7 @@
  <h2>總經理上任</h2>
  <p id="progress">正在啟動王朝模式…</p>
  <p id="hint">如果畫面沒有更新，請用 Safari 或 Chrome 開啟網站，並允許 JavaScript 執行。</p>
+ <div id="recovery" hidden><div class="actions"><button id="recoverList" class="go">我的存檔</button><button id="recoverImport">從檔案匯入</button><button id="recoverNew">接管新球團</button></div></div>
  <a href="./" id="retry">重新載入</a>
 </section>
 <div id="busy" role="status" hidden><span id="busy-label">正在處理…</span></div>

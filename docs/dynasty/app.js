@@ -151,7 +151,7 @@ function preview(x,prepared){
  modal(['dfa','waive','direct'].includes(x.op)?'確認'+(x.op==='dfa'?'指定讓渡 DFA':'啟動讓渡')+' · '+O.by(w,x.id).name:'確認球團決定',(x.op==='clock'?resultPreview(a)+(Amateur.gate(a)?'<p class="warn">日曆暫停，確認後進入'+(Amateur.gate(a)==='draft'?'新人選秀':'國際業餘簽約')+'。</p>':''):'')+changes+'<p>'+esc(news[0]?.[1]||'預覽完成')+'</p>'+(x.op==='arb'?'<p class="muted">預覽採公開模型估算，確認後才會記入合約。</p>':'')+'<div class="summary">'+change('大聯盟登錄',prior.n,next.n)+change('40 人名單',prior.n40,next.n40)+change('年度薪資',money(prior.pay),money(next.pay))+change('可動用餘額',money(prior.free),money(next.free))+change('下季預估支出',money(before.pay),money(after.pay))+'</div>'+(additions.length?'<p>登錄球員　'+esc(additions.join('、'))+'</p>':'')+(next.free<0?'<p class="warn">預算超支 '+money(-next.free)+'，額外簽約將受到限制。</p>':'')+(drop.length?'<p>下放球員　'+esc(drop.join('、'))+'</p>':'')+'<p class="muted">'+esc(policyNote)+'</p><div class="actions">'+btn('yes','確認執行','go')+btn('cancel','取消')+'</div>')
 }
 function startover(){
- modal('接管歷史球團','<p>從 1995 年 4 月 25 日開始，你決定人事、名單與預算。老闆會在信箱交代本季目標。</p><label>選擇球隊'+sel(Object.entries(d.teams),'team')+'</label><p class="warn">新球團會另建存檔，原有存檔保留在「我的存檔」。</p>'+btn('restart','接任總經理','go'));$('team').value=w.me
+ modal('接管歷史球團','<p>從 1995 年 4 月 25 日開始，你決定人事、名單與預算。老闆會在信箱交代本季目標。</p><label>選擇球隊'+sel(Object.entries(d.teams),'team')+'</label><p class="warn">新球團會另建存檔，原有存檔保留在「我的存檔」。</p>'+btn('restart','接任總經理','go'));$('team').value=w?.me||'LAN'
 }
 function plan(){
  const m=w.teams[w.me];modal('球團經營方針','<label>人事優先順序'+sel(Object.entries(policy),'style')+'</label><p class="muted">即戰力優先會保留較高層級者，重建養成傾向留下年輕球員。方針會改變縮編建議。</p><label>本季養成與照護預算'+sel([[0,'維持現況'],[2,'教練與照護 '+money(O.min(w.year)*2)],[5,'加強設施、教練和照護 '+money(O.min(w.year)*5)]],'invest')+'</label><p class="muted">訓練由教練團安排。升級影響本季養成及復健，下一季重新編列。</p>'+btn('strategy','預覽預算','go'));$('style').value=m.policy;$('invest').value=m.dev/O.min(w.year)
@@ -161,6 +161,8 @@ function cmd(k){
  if(working)return;
  if(Progress.pending&&['yes','restart','undo','localConfirm'].includes(k))return problem(Error('上次決定仍在儲存中，請稍候再按一次。'));
  if(k.startsWith('hof-'))return HallUI.command(k.slice(4));
+ if(k==='saveList')return Progress.menu();
+ if(k==='importSave')return $('load').click();
  if(k.startsWith('local-'))return Progress.choose(k.slice(6));
  if(k==='localConfirm')return Progress.accept();
  if(k.startsWith('offer'))return TradeUI.fromPlayer(O.by(w,k.slice(5)));
@@ -169,16 +171,16 @@ function cmd(k){
  if(k.startsWith('s-'))return statsCommand(k);
  if(k.startsWith('z-'))return staffCmd(k);
  if(k==='cancel'){candidate=null;close();return}
- if(k==='yes'){const switchTeam=w.me!==candidate.me||w.dismissed,finish=!winter()&&candidate.phase==='winter';
- const fresh=imported===candidate;
+ if(k==='yes'){const fresh=imported===candidate;
+ const switchTeam=!fresh&&(w.me!==candidate.me||w.dismissed),finish=!fresh&&!winter()&&candidate.phase==='winter';
  undo=fresh?null:w;w=candidate;imported=null;Progress.save(fresh);
- if(fresh){resetStats();view='roster';candidate=null;close();jump('A');render();window.scrollTo(0,0);return}
+ if(fresh){resetStats();view='roster';candidate=null;close();jump('A');render();showGame();window.scrollTo(0,0);return}
  if(undo.year!==w.year||switchTeam||undo.day>w.day)resetStats();candidate=null;close();if(Amateur.gate(w)&&!Amateur.gate(undo)&&!switchTeam){resetRecruit();view='recruit'}else if(switchTeam){view='roster';jump('A')}else if(finish)view='owner';else if(view==='recruit'&&O.info(w).n>O.rules(w.year,w.day).limit)view='roster';else if(undo.phase==='winter'&&!winter())view='roster';render();
  const due=my().find(p=>p.s==='D'&&(p.due<=w.day||w.day+1>=O.rules(w.year).len));
  if(due&&!w.dismissed)player(due);
  if(finish&&!w.dismissed&&w.teams[w.me].hofPending.length)HallUI.command("pending");
  if(finish||switchTeam)window.scrollTo(0,0);return}
- if(k==='restart'){resetStats();view='roster';w=O.start(d,$('team').value);Progress.save(true);undo=null;close();jump('A');render();return}
+ if(k==='restart'){resetStats();view='roster';w=O.start(d,$('team').value);Progress.save(true);undo=null;close();jump('A');render();showGame();return}
  if(k==='undo'){if(undo){w=undo;undo=null;Progress.save();resetStats();render()}return}
  if(k==='plan')return plan();
  if(k==='log')return modal('球團異動紀錄',w.log.map(([dt,t])=>'<div class="log"><small>'+esc(dt)+'</small>'+esc(t)+'</div>').join(''));
@@ -215,11 +217,10 @@ $('save').onclick=async()=>{try{const raw=new Blob([JSON.stringify(w)],{type:'ap
  const zip=typeof CompressionStream==='function'&&typeof DecompressionStream==='function';
  const file=zip?await new Response(raw.stream().pipeThrough(new CompressionStream('gzip'))).blob():raw;
  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download='GM_'+w.me+'_'+w.year+'_'+w.day+(zip?'.gm':'.json');document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}catch(e){problem(e)}};
-$('restore').onclick=()=>$('load').click();
 $('load').onchange=async()=>{try{const file=$('load').files[0];if(!file)return;const buf=await file.arrayBuffer();if(new Uint8Array(buf)[0]===31&&typeof DecompressionStream!=='function')throw Error('這份舊存檔有壓縮。請用支援 gzip 的新版 Safari 或 Chrome 讀取。');
  const input=new Uint8Array(buf)[0]===31?await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text():new TextDecoder().decode(buf);
- const raw=JSON.parse(input);const a=O.migrate(raw);if(!Object.keys(a.teams).every(t=>Object.hasOwn(d.teams,t))||!Object.hasOwn(d.teams,a.me)||!a.ps.every(p=>Number.isSafeInteger(p.id)&&Number.isInteger(p.age)&&Number.isInteger(p.grade)&&Number.isInteger(p.opts))||!Number.isSafeInteger(a.year)||!Number.isSafeInteger(a.day))throw Error('存檔格式不正確');
- imported=candidate=a;modal('讀取存檔','<p>'+esc(teamName(a.me))+'　'+a.year+' 年　'+esc(a.phase==='winter'?'休季':'球季中')+'</p>'+(raw.v===5?'<p>舊存檔沒有逐場比分，戰績將從接續日開始計算。</p>':raw.v===4?'<p>將保留原有名單、合約與進度，加入管理階層。季中接手當季僅試評。</p>':'')+btn('yes','確認讀取','go'))
+ const raw=JSON.parse(input),version=raw.v;const a=O.migrate(raw,true);if(!Object.keys(a.teams).every(t=>Object.hasOwn(d.teams,t))||!Object.hasOwn(d.teams,a.me)||!a.ps.every(p=>Number.isSafeInteger(p.id)&&Number.isInteger(p.age)&&Number.isInteger(p.grade)&&Number.isInteger(p.opts))||!Number.isSafeInteger(a.year)||!Number.isSafeInteger(a.day))throw Error('存檔格式不正確');
+ imported=candidate=a;modal('讀取存檔','<p>'+esc(a.teams[a.me].name)+'　'+a.year+' 年　'+esc(a.phase==='winter'?'休季':'球季中')+'</p>'+(version===5?'<p>舊存檔沒有逐場比分，戰績將從接續日開始計算。</p>':version===4?'<p>將保留原有名單、合約與進度，加入管理階層。季中接手當季僅試評。</p>':'')+btn('yes','確認讀取','go'))
  }catch(e){problem(e)}finally{$('load').value=''}};
 
 function tradeButton(p){
