@@ -22,30 +22,32 @@ const TradeUI=(()=>{
   $('other').onchange=e=>{const outgoing=give;reset(e.target.value);give=outgoing;mount()};
   chooser();refresh()
  }
+ const normalize=x=>String(x).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[\s.'’\-]+/g,'');
  function chooser(){
   const f=filters[side];
   $('chooser9').innerHTML='<div class="switch9">'+btn('t-side-get','選擇換入 · '+code(team),side==='get'?'active':'')+btn('t-side-give','選擇送出 · '+code(w.me),side==='give'?'active':'')+'</div>'+
-   '<div class="filter9"><input type="search" id="q9" aria-label="搜尋交易球員" placeholder="球員姓名或 ID" value="'+esc(f.q)+'">'+
+   '<div class="filter9"><input type="search" id="q9" aria-label="搜尋交易球員" placeholder="'+(side==='get'?'全聯盟搜尋姓名或 ID':'我方球員姓名或 ID')+'" value="'+esc(f.q)+'">'+
    '<select id="tier9" aria-label="名單層級">'+options([['','全部名單'],['A','一軍'],['R','40 人預備'],['M','農場新秀']],f.s)+'</select>'+
    '<select id="pos9" aria-label="交易守位">'+options([['','所有守位'],['P','投手'],['B','野手'],...['C','1B','2B','3B','SS','LF','CF','RF','OF','IF','DH'].map(k=>[k,k])],f.position)+'</select>'+
    '<select id="sort9" aria-label="交易排序">'+options([['value','對方估值'],['grade','球探評分'],['pay','年薪高到低'],['age','年齡小到大']],f.sort)+'</select></div>';
   for(const [key,id] of Object.entries({q:'q9',s:'tier9',position:'pos9',sort:'sort9'}))$(id).oninput=e=>{f[key]=e.target.value;offset=0;pool()}
  }
  function pool(keep=false){
-  const f=filters[side],q=f.q.trim().toLowerCase(),who=side==='get'?team:w.me;
-  const rows=O.club(w,who).filter(p=>level[p.s]&&!p.r5&&(!f.s||f.s===p.s)&&(!f.position||p.r===f.position||p.pos===f.position)&&
-   (p.name+' '+p.id).toLowerCase().includes(q)).map(p=>({p,age:p.age,pay:p.pay,value:O.tradeGrade(w,p,team).total,grade:M.report(w,p).overall}));
+  const f=filters[side],q=normalize(f.q),league=side==='get'&&!!q;
+  const players=league?w.ps:O.club(w,side==='get'?team:w.me);
+  const rows=players.filter(p=>(!league||(p.t!==w.me&&w.teams[p.t]))&&level[p.s]&&!p.r5&&(!f.s||f.s===p.s)&&(!f.position||p.r===f.position||p.pos===f.position)&&
+   (!q||normalize(p.name).includes(q)||String(p.id).includes(q))).map(p=>({p,age:p.age,pay:p.pay,value:O.tradeGrade(w,p,league?p.t:team).total,grade:M.report(w,p).overall}));
   rows.sort((a,b)=>(f.sort==='age'?a.age-b.age:b[f.sort]-a[f.sort])||b.grade-a.grade||a.p.id-b.p.id);
   const pages=Math.max(1,Math.ceil(rows.length/size));
   offset=Math.max(0,Math.min(offset,pages-1));
   const old=keep?$('list9')?.scrollTop:0;
   const body=rows.slice(offset*size,(offset+1)*size).map(({p,value,grade})=>{
    const on=selected(p);
-   return '<div class="row9'+(on?' picked9':'')+'"><button class="person9" data-c="p'+p.id+'"><b>'+esc(p.name)+'</b><small>'+esc(p.pos)+' · '+p.age+' 歲 · '+esc(rosterName(p))+'</small></button>'+
+   return '<div class="row9'+(on?' picked9':'')+'"><button class="person9" data-c="p'+p.id+'"><b>'+esc(p.name)+'</b><small>'+(league?esc(code(p.t)+' · '+teamName(p.t))+' · ':'')+esc(p.pos)+' · '+p.age+' 歲 · '+esc(rosterName(p))+'</small></button>'+
     '<div class="grade9"><b>'+grade+'</b><small>球探</small></div><div class="cost9"><b>'+value+' 分</b><small>'+money(p.pay)+'</small></div>'+
     '<button class="'+(on?'active':'')+'" data-c="t-add-'+p.id+'" aria-pressed="'+on+'" aria-label="'+(on?'移除 ':'加入 ')+esc(p.name)+'">'+(on?'移除':'＋ 加入')+'</button></div>'
   }).join('');
-  $('pool9').innerHTML='<div class="flex count9"><small>'+rows.length+' 人　·　對方估值與年薪</small><div class="actions">'+(offset?btn('t-back','上頁','ghost'):'')+'<small>'+(offset+1)+' / '+pages+'</small>'+(offset+1<pages?btn('t-more','下頁','ghost'):'')+'</div></div>'+
+  $('pool9').innerHTML='<div class="flex count9"><small>'+(league?'全聯盟換入 · ':'')+rows.length+' 人　·　對方估值與年薪</small><div class="actions">'+(offset?btn('t-back','上頁','ghost'):'')+'<small>'+(offset+1)+' / '+pages+'</small>'+(offset+1<pages?btn('t-more','下頁','ghost'):'')+'</div></div>'+
     '<div id="list9">'+(body||'<p>找不到符合條件的球員。</p>')+'</div><p class="footnote">點姓名查看球員。Rule 5、指定讓渡及讓渡中球員不可交易。單人估值尚未計入守位需求與多人折價。</p>';
   if(old)$('list9').scrollTop=old
  }
@@ -87,7 +89,13 @@ const TradeUI=(()=>{
  }
  function toggle(id){
   const p=O.by(w,id);
-  if(!p||![w.me,team].includes(p.t)||!level[p.s]||p.r5)throw Error('這名球員無法加入提案。');
+  if(!p||!w.teams[p.t]||!level[p.s]||p.r5)throw Error('這名球員無法加入提案。');
+  if(p.t!==w.me&&p.t!==team){
+   if(get.length&&!confirm('改與「'+teamName(p.t)+'」交易？將移除「'+teamName(team)+'」的 '+get.length+' 名換入球員，保留我方送出名單。'))return;
+   team=p.t;get=[id];down=[];side='get';offset=0;filters.get=filter();
+   if($('dlg').open)close();
+   mount();return
+  }
   const list=p.t===w.me?give:get,i=list.indexOf(id);
   if(i<0)list.push(id);else list.splice(i,1);
   down=[];if($('dlg').open)close();refresh(true)
