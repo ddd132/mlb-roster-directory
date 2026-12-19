@@ -352,6 +352,10 @@ function registerForGame(w,remember,t,role,candidates,keep){
  const pick=eligible.find(p=>p.s==='R'||room>0&&(!mine||p.pay>=min(w.year)||c.free>=min(w.year)-p.pay||c.n<24));
  if(mine){
   const reason=!eligible.length?'沒有可立即登錄的人選':!pick?(room<=0?'40 人名單沒有可用空位':'薪資預算不足'):'';
+  // Expanded rosters may look open while every remaining spot is reserved
+  // for a 60-day IL return. Use a bench bat before stopping the calendar.
+  if(reason&&['LF','CF','RF'].includes(role)&&c.limit>26&&room<=0&&
+    a.filter(p=>live(p)&&p.r==='B'&&!(w.season.usage[p.id]?.until>w.day)).length>=9)return false;
   if(reason)throw Object.assign(Error('缺少可用的'+role+'，'+reason+'。請至球員名單調整後再推進。'),{rosterPause:true});
  }
  // A controlled club can option a spare, but must never auto-waive a player.
@@ -406,8 +410,13 @@ function advance(w,days,data){
  while(count<days&&w.day<r.len&&!A.gate(w)){
   const pending=club(w).find(p=>p.s==='D'&&(w.day>=p.due||w.day+1>=r.len));
   if(pending){if(count)break;throw Error(pending.name+' 的 DFA 待決，請至讓渡名單確認或撤回。')}
-  if(w.day+1>=r.len&&info(w).n40+club(w).filter(p=>p.s==='I'&&p.ilType===60).length>40){
-   if(count)break;throw Error('季末需將 60 天 IL 納回 40 人，請先騰出名額')
+  if(w.day+1>=r.len){
+   const n=info(w).n40,il=club(w).filter(p=>p.s==='I'&&p.ilType===60).length;
+   if(n+il>40){
+    const reason='季末 40 人名單現有 '+n+' 人，另有 '+il+' 名 60 天 IL 球員要歸隊。請先騰出 '+(n+il-40)+' 個 40 人名額，僅下放不會騰出名額。';
+    if(count){note(w,'日曆暫停 · '+reason);break}
+    throw Error(reason)
+   }
   }
   // On a blocked date, retain completed dates only, including their roster decisions.
   const changes=new Map();

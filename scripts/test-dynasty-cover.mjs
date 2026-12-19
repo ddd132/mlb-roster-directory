@@ -217,3 +217,15 @@ for(const mode of ['tired','rotation','two missing']){
  assert.equal(JSON.stringify(x.ps),before);
  console.log('PASS BAL without a rested reliever: '+mode)
 }
+{
+ const x=world(['LF','CF']);x.day=185;
+ const mine=O.club(x),reserved=mine.filter(p=>p.s==='R').slice(0,4);
+ for(const p of reserved){p.s='I';p.ilType=60}
+ mine[39].s='R';mine[39].recall=190;
+ const before=JSON.stringify(x.ps);
+ game(x,[['OAK','CLE']]);
+ assert.equal(JSON.stringify(x.ps),before);
+ assert.equal(O.info(x).n40,36);
+ assert(Object.values(x.season.byTeam.OAK.stats).some(s=>s.field.RF));
+ console.log('PASS September OF covered without consuming 60-day IL slots or waiving anyone')
+}

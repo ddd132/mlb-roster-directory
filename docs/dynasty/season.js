@@ -125,7 +125,9 @@ function prepare(w,t,ctx,depth,register){
   if(promote(gap.position,p=>canField(p,gap.position),keep))return rebuild();
   // Emergency defense uses only a player already on the active roster.
   if(hitters.length<9&&gap.position!=='DH'&&promote('DH',p=>canField(p,'DH'),hitters.map(p=>p.id)))return rebuild();
-  const id=hitters.filter(p=>!lineup.some(x=>x.id===p.id)).sort((a,b)=>Number(b.position==='?')-Number(a.position==='?'))[0]?.id;
+  const unused=hitters.filter(p=>!lineup.some(x=>x.id===p.id));
+  const emergencyOF=t===w.me&&isOutfield(gap.position);
+  const id=unused.sort((a,b)=>emergencyOF?b.speed-a.speed||a.id-b.id:Number(b.position==='?')-Number(a.position==='?'))[0]?.id;
   if(!id&&t!==w.me){
    // Pitching rest limits apply to pitching. Reserve the actual starter
    // and bullpen depth before borrowing a healthy arm for the batting order.
@@ -147,9 +149,14 @@ function prepare(w,t,ctx,depth,register){
     continue
    }
   }
-  if(!id)throw Error(t+' 無法組成九人打線（可用野手 '+hitters.length+'、投手 '+arms.length+'，第 '+day+' 天，v23）');
+  if(!id)throw Error(t+' 無法組成九人打線（可用野手 '+hitters.length+'、投手 '+arms.length+'，第 '+day+' 天，v24）');
   const i=hitters.findIndex(p=>p.id===id);
-  hitters[i]=pool.players[id]={...hitters[i],fieldPositions:[...hitters[i].fieldPositions,gap.position]};
+  const backupBat={...hitters[i],fieldPositions:[...hitters[i].fieldPositions,gap.position]};
+  if(emergencyOF){
+   const base=fieldingSkill(backupBat,gap.position);
+   backupBat.fielding={...backupBat.fielding,[gap.position]:{...base,range:base.range-.029,errorRate:base.errorRate+.029*.23}}
+  }
+  hitters[i]=pool.players[id]=backupBat;
  }
  const sp=arms.filter(canStart).sort((a,b)=>b.pitching.ability-a.pitching.ability);
  const club={name:w.teams[t].name,games:r.w+r.l,opening:active.map(p=>p.id),lastDay:r.lastDay,startingOuts:r.startingOuts,bullpenOuts:r.bullpenOuts};
