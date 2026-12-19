@@ -97,3 +97,104 @@ console.log('PASS six shifts apply range and error penalties exactly once');
   assert(x.ps.some(p=>p.id===id&&p.s==='A'&&g.pair.includes(p.t)));
  console.log('PASS SLN rotation exhausted, eight dates including OAK-DET, rested registered openers only')
 }
+function baltimore(){
+ const x=world(['LF','CF','RF']);x.day=175;
+ x.teams.BAL={...x.teams.CLE,name:'BAL'};
+ for(const p of x.ps)if(p.t==='CLE')p.t='BAL';
+ const bats=x.ps.filter(p=>p.t==='BAL'&&p.r==='B');
+ // Eight healthy hitters, no reserves, 21 short IL slots and a full 40.
+ for(const p of bats.slice(8,29)){
+  p.s='I';p.ilType=15;x.season.usage[p.id]={until:190,ilType:15}
+ }
+ return x
+}
+const game=(x,pairs=[['OAK','BAL']])=>Season.playDay(x,{},D,187,null,pairs,(...args)=>O.registerForGame(x,()=>{},...args));
+function checkNine(x){
+ const g=x.season.results.at(-1);
+ const bats=g.played.map(id=>x.ps.find(p=>p.id===id)).filter(p=>p.t==='BAL'&&p.r==='B');
+ assert(new Set(bats.map(p=>p.id)).size>=9);
+ assert(bats.every(p=>p.s==='A'&&!(x.season.usage[p.id]?.until>x.day)));
+ assert(O.info(x,'BAL').n40<=40);assert(O.info(x,'BAL').n<=O.info(x,'BAL').limit)
+}
+{
+ const x=baltimore(),oak=JSON.stringify(O.club(x));
+ assert.equal(O.info(x,'BAL').n40,40);
+ game(x);checkNine(x);
+ assert.equal(JSON.stringify(O.club(x)),oak);
+ assert.equal(x.ps.filter(p=>p.t==='BAL'&&p.s==='W'&&p.pos==='RP').length,1);
+ assert.equal(x.ps.filter(p=>p.s==='I').length,21);
+ console.log('PASS BAL short IL full 40, no reserve, legal call-up, OAK unchanged')
+}
+{
+ const x=baltimore();
+ const farm=x.ps.filter(p=>p.t==='BAL'&&p.s==='M');
+ for(const p of farm)p.recall=185;
+ const fa={...farm[0],id:500,t:'FA',s:'F',recall:0};
+ x.ps.push(fa);game(x);checkNine(x);
+ assert(fa.t==='BAL'&&fa.s==='A'&&fa.years===1&&fa.pay>0);
+ assert(farm.every(p=>p.s==='M'));
+ console.log('PASS BAL no recall eligible, signed and registered healthy free agent')
+}
+{
+ const x=baltimore();
+ for(const p of x.ps.filter(p=>p.t==='BAL'&&p.r==='P'))p.years=3;
+ const before=JSON.stringify(x.ps);game(x);
+ const stats=x.season.byTeam.BAL.stats;
+ const sub=x.ps.find(p=>p.t==='BAL'&&p.r==='P'&&stats[p.id]?.bat.G);
+ assert(sub&&sub.s==='A'&&!stats[sub.id].pitch.G);
+ assert.equal(JSON.stringify(x.ps),before);
+ console.log('PASS protected full 40, emergency batter cannot pitch or change saved role')
+}
+{
+ const x=baltimore();
+ for(const p of [...x.ps].filter(p=>p.t==='OAK')){
+  for(const [i,t] of ['SLN','DET'].entries()){
+   x.teams[t]??={};
+   x.teams[t]={...x.teams.OAK,name:t};
+   const id=p.id+100*(i+1);
+   x.ps.push({...p,t,id});
+   if(t==='SLN'&&p.pos==='SP')x.season.usage[id]={outs:540,seasonStarts:31,lastStart:169}
+  }
+ }
+ for(let i=0;i<8;i++,x.day++){
+  game(x,[['OAK','DET'],['SLN','BAL']]);
+  assert.equal(x.season.results.length,2*(i+1));
+  const g=x.season.results.at(-1);
+  const played=g.played.map(id=>x.ps.find(p=>p.id===id));
+  assert(played.every(p=>p.s==='A'&&g.pair.includes(p.t)));
+  assert(played.filter(p=>p.t==='BAL'&&x.season.byTeam.BAL.stats[p.id].bat.G).length>=9);
+  assert(O.info(x,'BAL').n40<=40)
+ }
+ console.log('PASS OAK-DET and SLN-BAL, simultaneous lineup and rotation shortage, eight days')
+}
+{
+ const x=baltimore();
+ const catcher=x.ps.find(p=>p.t==='BAL'&&p.pos==='C');
+ x.season.usage[catcher.id]={until:180};
+ const farm=x.ps.filter(p=>p.t==='BAL'&&p.s==='M');
+ farm[0].pos='C';
+ const extra={...farm[0],id:501,pos:'DH'};x.ps.push(extra);
+ game(x);checkNine(x);
+ assert.equal(farm[0].s,'A');assert.equal(extra.s,'A');
+ assert(!x.season.results[0].played.includes(catcher.id));
+ assert.equal(O.info(x,'BAL').n40,40);
+ console.log('PASS seven bats, catcher and DH filled together, injured catcher excluded')
+}
+{
+ const x=baltimore();
+ const spare=x.ps.find(p=>p.t==='BAL'&&p.s==='I');
+ spare.s='R';delete x.season.usage[spare.id];
+ game(x);checkNine(x);assert.equal(spare.s,'A');
+ assert(!x.ps.some(p=>p.s==='W'));
+ console.log('PASS 40-man reserve precedes a waiver or signing')
+}
+{
+ const x=baltimore();x.day=65;
+ const inactive=x.ps.filter(p=>p.t==='BAL'&&p.s==='I');
+ for(const p of inactive.slice(0,6))p.s='A';
+ assert.equal(O.info(x,'BAL').n,25);
+ game(x);checkNine(x);
+ assert.equal(O.info(x,'BAL').n,25);assert.equal(O.info(x,'BAL').n40,40);
+ assert(!x.ps.some(p=>p.t==='BAL'&&p.s==='R'));
+ console.log('PASS full active and 40, one transaction frees both slots')
+}

@@ -110,7 +110,10 @@ function prepare(w,t,ctx,depth,register){
   const candidates=healthy.filter(p=>['R','M'].includes(p.s)&&match(profile(p)))
    .sort((a,b)=>(t===w.me&&depth?(depth.get(a.id)??Infinity)-(depth.get(b.id)??Infinity):0)||
     Number(b.s==='R')-Number(a.s==='R')||b.level-a.level||b.grade-a.grade||a.id-b.id);
-  return register(t,role,candidates,new Set(keep))
+  const result=register(t,role,candidates,new Set(keep));
+  // A newly signed free agent was outside the club when today's groups were built.
+  if(result&&result.t===t&&result.s==='A'&&!healthy.includes(result))healthy.push(result);
+  return Boolean(result)
  }
  const rebuild=()=>prepare(w,t,ctx,depth,register);
  for(let n=0;n<18;n++){
@@ -118,10 +121,24 @@ function prepare(w,t,ctx,depth,register){
   const backup=hitters.some(p=>canField(p,'C')&&rested(p));
   const lineup=eligibleLineup(hitters,undefined,(p,k)=>canField(p,k)&&(k!=='C'||!backup||rested(p))),gap=lineup.find(x=>!x.id);
   if(!gap)break;
-  if(promote(gap.position,p=>canField(p,gap.position),lineup.map(x=>x.id)))return rebuild();
+  const keep=t!==w.me&&hitters.length<9?hitters.map(p=>p.id):lineup.map(x=>x.id);
+  if(promote(gap.position,p=>canField(p,gap.position),keep))return rebuild();
   // Emergency defense uses only a player already on the active roster.
-  if(hitters.length<9&&promote('DH',p=>canField(p,'DH'),hitters.map(p=>p.id)))return rebuild();
+  if(hitters.length<9&&gap.position!=='DH'&&promote('DH',p=>canField(p,'DH'),hitters.map(p=>p.id)))return rebuild();
   const id=hitters.filter(p=>!lineup.some(x=>x.id===p.id)).sort((a,b)=>Number(b.position==='?')-Number(a.position==='?'))[0]?.id;
+  if(!id&&t!==w.me){
+   // Last resort (including a closed postseason roster): a healthy registered
+   // reliever bats for this game only. Remove him from the pitching pool.
+   const sub=arms.filter(p=>!canStart(p)&&day-(s.usage[p.id]?.lastStart??-10)>=5&&!restingReliever(s.usage[p.id],day))
+    .sort((a,b)=>a.pitching.ability-b.pitching.ability)[0];
+   if(sub&&arms.length>2){
+    arms.splice(arms.indexOf(sub),1);
+    const rates=convert([.42,.035,.006,.22]);
+    const hitting={...sub.hitting,ability:5,rates,splits:{L:{rates},R:{rates}}};
+    hitters.push(pool.players[sub.id]={...sub,roles:['hitting'],position:'DH',fieldPositions:['DH'],hitting});
+    continue
+   }
+  }
   if(!id)throw Error(t+' 無法組成九人打線');
   const i=hitters.findIndex(p=>p.id===id);
   hitters[i]=pool.players[id]={...hitters[i],fieldPositions:[...hitters[i].fieldPositions,gap.position]};

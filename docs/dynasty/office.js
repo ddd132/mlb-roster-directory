@@ -355,27 +355,40 @@ function registerForGame(w,remember,t,role,candidates,keep){
   if(reason)throw Object.assign(Error('缺少可用的'+role+'，'+reason+'。請至球員名單調整後再推進。'),{rosterPause:true});
  }
  // A controlled club can option a spare, but must never auto-waive a player.
- const incoming=pick||eligible[0];
+ const short=!mine&&!pitch&&a.filter(p=>live(p)&&p.r==='B'&&!(w.season.usage[p.id]?.until>w.day)).length<9;
+ // Only after the entire organization has been checked for a healthy bat.
+ const incoming=pick||eligible[0]||(short&&role==='DH'&&w.ps.filter(p=>p.s==='F'&&p.t==='FA'&&
+  p.r==='B'&&!p.r5&&!p.ext&&ready(w,p)&&salary(p,w.year)<=c.free)
+  .sort((a,b)=>salary(a,w.year)-salary(b,w.year)||sort(a,b))[0]);
  if(!incoming)return false;
+ const relief=p=>p.r==='P'&&p.career.units[0].mu[4]<49;
+ const spareArm=p=>relief(p)&&!p.ext&&p.years<=1;
  const expendable=p=>live(p)&&!keep.has(p.id)&&!p.r5&&(p.r===incoming.r||
-   !pitch&&c.pitch>10&&p.r==='P'&&p.career.units[0].mu[4]<49);
- const down=full&&a.filter(p=>expendable(p)&&!canDown(w,p))
+   !pitch&&(short?c.pitch>6&&spareArm(p):c.pitch>10&&relief(p)));
+ let down=full&&a.filter(p=>expendable(p)&&!canDown(w,p))
   .sort((x,y)=>Number(ready(w,x))-Number(ready(w,y))||Number(x.r!==incoming.r)-Number(y.r!==incoming.r)||sort(y,x))[0];
  if(mine&&full&&!down)throw Object.assign(Error('缺少可用的'+role+'，沒有可合法下放的替補。請先調整名單。'),{rosterPause:true});
  if(full&&!down&&!pitch&&a.filter(p=>live(p)&&p.r==='B'&&ready(w,p)).length>=9)return false;
  const cut=full&&!down?a.filter(expendable).sort(sort).pop():null;
  if(full&&!down&&!cut)return false;
- if(incoming.s==='M'&&room<=0&&!cut){
+ if(!forty(incoming)&&room<=0&&!cut){
   // September: short IL can fill the 40 even with no reserves. AI only.
   const spare=a.filter(p=>p.s==='R'&&!p.r5&&!p.ext&&p.years<=1).sort(sort).pop()||
+   (short&&a.filter(p=>expendable(p)&&spareArm(p)).sort(sort).pop())||
    (!mine&&role==='先發投手'&&a.filter(p=>expendable(p)&&p.years<=1&&!p.ext&&
     p.r==='P'&&p.career.units[0].mu[4]<49).sort(sort).pop());
   if(!spare)return false;
+  if(live(spare))down=null; // This one move frees both slots.
   remember(spare);waive(w,spare)
  }
  if(cut){remember(cut);waive(w,cut)}
  if(down){remember(down);send(w,down);if(mine)note(w,'下放 · '+down.name+'（補足'+role+'）')}
  remember(incoming);
+ if(incoming.s==='F'){
+  incoming.t=t;incoming.years=1;incoming.pay=salary(incoming,w.year);incoming.recall=0;incoming.due=null;
+  incoming.s='A';
+  return incoming
+ }
  if(incoming.s==='M'){
   select(incoming,w);
   if(mine)note(w,'加入 40 人名單 · '+incoming.name)
