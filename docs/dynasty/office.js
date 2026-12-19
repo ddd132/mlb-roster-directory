@@ -342,6 +342,44 @@ function settle(w,p){
  }
  outright(w,p)
 }
+// Resolve actual game-day vacancies through the same contract and roster states as manual moves.
+function registerForGame(w,remember,t,role,candidates,keep){
+ const mine=t===w.me,a=club(w,t),c=info(w,t),pitch=role.endsWith('投手');
+ const room=40-c.n40-(mine?reserveSlots(a):0);
+ const full=c.n>=c.limit||pitch&&c.pitch>=c.pitchLimit;
+ const eligible=candidates.filter(p=>p.t===t&&['R','M'].includes(p.s)&&ready(w,p));
+ const pick=eligible.find(p=>p.s==='R'||room>0&&(!mine||p.pay>=min(w.year)||c.free>=min(w.year)-p.pay||c.n<24));
+ if(mine){
+  const reason=full?(pitch&&c.pitch>=c.pitchLimit?'一軍投手已達上限':'一軍名額已滿'):
+   !eligible.length?'沒有可立即登錄的人選':!pick?(room<=0?'40 人名單沒有可用空位':'薪資預算不足'):'';
+  if(reason)throw Object.assign(Error('缺少可用的'+role+'，'+reason+'。請至球員名單調整後再推進。'),{rosterPause:true});
+ }
+ // CPU clubs may option their own expendable reserves, never a protected starter.
+ const incoming=pick||eligible[0];
+ if(!incoming)return false;
+ const expendable=p=>live(p)&&!keep.has(p.id)&&!p.r5&&(p.r===incoming.r||
+   !pitch&&c.pitch>10&&p.r==='P'&&p.career.units[0].mu[4]<49);
+ const down=full&&a.filter(p=>expendable(p)&&!canDown(w,p))
+  .sort((x,y)=>Number(ready(w,x))-Number(ready(w,y))||Number(x.r!==incoming.r)-Number(y.r!==incoming.r)||sort(y,x))[0];
+ if(full&&!down&&!pitch&&a.filter(p=>live(p)&&p.r==='B'&&ready(w,p)).length>=9)return false;
+ const cut=full&&!down?a.filter(expendable).sort(sort).pop():null;
+ if(full&&!down&&!cut)return false;
+ if(incoming.s==='M'&&room<=0&&!cut){
+  const spare=a.filter(p=>p.s==='R'&&!p.r5).sort(sort).pop();
+  if(!spare)return false;
+  remember(spare);waive(w,spare)
+ }
+ if(cut){remember(cut);waive(w,cut)}
+ if(down){remember(down);send(w,down)}
+ remember(incoming);
+ if(incoming.s==='M'){
+  select(incoming,w);
+  if(mine)note(w,'加入 40 人名單 · '+incoming.name)
+ }
+ incoming.s='A';
+ if(mine)note(w,'升上一軍 · '+incoming.name+'（'+role+'）');
+ return true
+}
 function advance(w,days,data){
  check(w.phase==='season','休季請先完成球員保護與合約');
  check(Number.isInteger(days)&&days>0&&days<=200,'推進天數不合法');
@@ -354,12 +392,36 @@ function advance(w,days,data){
   if(w.day+1>=r.len&&info(w).n40+club(w).filter(p=>p.s==='I'&&p.ilType===60).length>40){
    if(count)break;throw Error('季末需將 60 天 IL 納回 40 人，請先騰出名額')
   }
-  if(!count)fillMine(w);
+  // On a blocked date, retain completed dates only, including their roster decisions.
+  const changes=new Map();
+  let priorLog;
+  function remember(p){
+   if(!count)return;
+   priorLog??=w.log.slice();
+   if(!changes.has(p))changes.set(p,{...p})
+  }
+  const register=(...args)=>registerForGame(w,remember,...args);
+  if(!count){
+   const c=info(w);
+   if(c.n<c.limit)Season.coverOpenings(w,data,D,r.len,depth,register);
+   fillMine(w)
+  }
   const now=rules(y,w.day),next=rules(y,w.day+1),a=info(w);
   if(w.day===0&&club(w).some(p=>p.s==='R'&&canDown(w,p)))throw Error('有預備球員不能直接下放，請先登錄、交易或 DFA');
   if(a.n>now.limit||a.pitch>now.pitch){if(count)break;throw Error('先完成縮編或下放超額投手')}
   if(a.n<Math.min(24,now.limit)){if(count)break;throw Error('登錄不足 24 人，請先補人')}
-  Season.playDay(w,data,D,r.len,depth);
+  try{
+   Season.playDay(w,data,D,r.len,depth,undefined,register)
+  }catch(e){
+   if(!e.rosterPause||!count)throw e;
+   for(const [p,old] of changes){
+    for(const key of Object.keys(p))if(!(key in old))delete p[key];
+    Object.assign(p,old)
+   }
+   if(priorLog)w.log=priorLog;
+   note(w,'日曆暫停 · '+e.message);
+   break
+  }
   FarmStats.day(w,D,data.model);
   M.tick(w);
   for(const p of w.ps){
@@ -600,7 +662,7 @@ function doAction(w,d,x){
  case 'job':M.join(w,x.team);H.history(w);return;
  case 'staff':M.hire(w,x.role,x.candidate);return;
  case 'alloc':M.allocate(w,x.alloc);return;
- case 'clock':{const n=advance(w,x.days,d);msg='推進 '+n+' 天';break}
+ case 'clock':{const n=advance(w,x.days,d);msg='推進 '+n+' 天';if(n<x.days&&w.log[0]?.[1].startsWith('日曆暫停'))msg+=' · '+w.log[0][1];break}
  case 'next':newYear(w,d);return;
  case 'strategy':{
   check(['win','balance','build'].includes(x.policy),'方針無效');
