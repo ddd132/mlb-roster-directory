@@ -99,7 +99,7 @@ function rosterAction(op,p){
 }
 function player(p){
  current=p;const report=M.report(w,p),mine=p.t===w.me,fa=p.s==='F',free=!p.ext&&p.arb==null,can=mine&&O.forty(p),r=O.rules(w.year,w.day);
- let content='<div class="muted">'+esc(teamName(p.t))+'　·　'+esc(p.pos)+'　·　'+p.age+' 歲　·　#'+p.id+'</div><div class="summary">'+line('本隊球探總評',report.overall+' / 80')+line('球員狀態',O.status[p.s]+(p.r5?'　Rule 5 限制':''))+line('已結算年資',O.service(p))+line('本季登錄 / 下放天數',p.active+' / '+p.md)+line('剩餘選擇權',p.opts+' 年'+(p.used?'（本季已扣）':''))+(fa?'':line('本季年薪',money(p.pay))+line('預估次季薪資',money(O.nextPay(p,w))))+(p.ext?line('續約',p.ext.years+' 年 × '+money(p.ext.pay)):'')+(p.due&&['W','D'].includes(p.s)?line('期限',O.date(w.year,p.due)):'')+'</div>';
+ let content='<div class="muted">'+esc(teamName(p.t))+'　·　'+esc(p.pos)+'　·　'+p.age+' 歲　·　'+(p.jerseyNumber!=null?'背號 '+p.jerseyNumber+'　·　':'')+'ID '+p.id+'</div><div class="summary">'+line('本隊球探總評',report.overall+' / 80')+line('球員狀態',O.status[p.s]+(p.r5?'　Rule 5 限制':''))+line('已結算年資',O.service(p))+line('本季登錄 / 下放天數',p.active+' / '+p.md)+line('剩餘選擇權',p.opts+' 年'+(p.used?'（本季已扣）':''))+(fa?'':line('本季年薪',money(p.pay))+line('預估次季薪資',money(O.nextPay(p,w))))+(p.ext?line('續約',p.ext.years+' 年 × '+money(p.ext.pay)):'')+(p.due&&['W','D'].includes(p.s)?line('期限',O.date(w.year,p.due)):'')+'</div>';
  if(p.entry)content+=entrySummary(p);
  if(p.s==='M'||p.s==='R')content+=line('目前農場層級',farmLabel(p))+line('規則五',ruleLabel(p));
  content+=contractView(p)+playerSeason(p)+careerTable(p);
@@ -160,6 +160,7 @@ function jump(k){tab=k;page=0;$('q').value='';$('role').value='';draw()}
 function cmd(k){
  if(working)return;
  if(Progress.pending&&['yes','restart','undo','localConfirm'].includes(k))return problem(Error('上次決定仍在儲存中，請稍候再按一次。'));
+ if(k.startsWith('hof-'))return HallUI.command(k.slice(4));
  if(k.startsWith('local-'))return Progress.choose(k.slice(6));
  if(k==='localConfirm')return Progress.accept();
  if(k.startsWith('offer'))return TradeUI.fromPlayer(O.by(w,k.slice(5)));
@@ -175,6 +176,7 @@ function cmd(k){
  if(undo.year!==w.year||switchTeam||undo.day>w.day)resetStats();candidate=null;close();if(Amateur.gate(w)&&!Amateur.gate(undo)&&!switchTeam){resetRecruit();view='recruit'}else if(switchTeam){view='roster';jump('A')}else if(finish)view='owner';else if(view==='recruit'&&O.info(w).n>O.rules(w.year,w.day).limit)view='roster';else if(undo.phase==='winter'&&!winter())view='roster';render();
  const due=my().find(p=>p.s==='D'&&(p.due<=w.day||w.day+1>=O.rules(w.year).len));
  if(due&&!w.dismissed)player(due);
+ if(finish&&!w.dismissed&&w.teams[w.me].hofPending.length)HallUI.command("pending");
  if(finish||switchTeam)window.scrollTo(0,0);return}
  if(k==='restart'){resetStats();view='roster';w=O.start(d,$('team').value);Progress.save(true);undo=null;close();jump('A');render();return}
  if(k==='undo'){if(undo){w=undo;undo=null;Progress.save();resetStats();render()}return}
@@ -185,6 +187,7 @@ function cmd(k){
  if(/^p[0-9]+$/.test(k))return player(O.by(w,k.slice(1)));
  if(['day','week','end'].includes(k))return move({op:'clock',days:{day:1,week:7,end:190}[k]});
  if(k==='strategy')return move({op:k,policy:$('style').value,cost:+$('invest').value});
+ if(k==='next'&&w.teams[w.me].hofPending.length)return HallUI.command('pending');
  if(['trim','fill','next'].includes(k))return move({op:k});
  if(k==='myProspects'){rankTeam=w.me;page=0;draw();return}
  if(k==='waivePending')return move({op:k,consent:true});

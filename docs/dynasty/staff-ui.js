@@ -1,6 +1,6 @@
 const M=O.M;
 let view='roster',peer='NYA';
-const nav5={roster:'球員名單',stand:'戰績與賽程',stats:'球員數據',recruit:'選秀與簽約',staff:'教練與主管',owner:'老闆考核',league:'聯盟 GM',mail:'信箱'};
+const nav5={roster:'球員名單',hall:'名人堂',stand:'戰績與賽程',stats:'球員數據',recruit:'選秀與簽約',staff:'教練與主管',owner:'老闆考核',league:'聯盟 GM',mail:'信箱'};
 const jobDesc={
  manager:'影響一軍出賽負荷、縮編建議和下一季開幕名單。',
  hit:'安排野手的訓練重心，影響打擊能力成長。',
@@ -21,7 +21,9 @@ function render5(){
  $('top').hidden=w.dismissed;
  $('orgview').hidden=view==='roster';
  $('side').insertAdjacentHTML('afterbegin','<section class="panel"><div class="head">董事會 · '+M.aims[o.aim]+'</div><h3>'+esc(o.name)+'</h3>'+line('老闆信任',b.trust+' / 100')+bar5(b.trust)+line('職員到任',Object.values(b.team).filter(Boolean).length+' / 6')+btn('z-nav-owner','查看年度目標')+'</section>');
- $('orgview').innerHTML=({recruit:recruitPage,stand:statsPage,stats:statsPage,staff:staff5,owner:owner5,league:league5,mail:mail5,jobs:jobs5,roster:()=>''})[view]();
+ $('orgview').innerHTML=({hall:HallUI.page,recruit:recruitPage,stand:statsPage,stats:statsPage,staff:staff5,owner:owner5,league:league5,mail:mail5,jobs:jobs5,roster:()=>''})[view]();
+ if(view==='hall')HallUI.filter();
+ if(view==='owner'&&winter())$('orgview').insertAdjacentHTML('afterbegin',HallUI.summary());
  if(view==='league'){$('peer').value=peer;$('peer').onchange=()=>{peer=$('peer').value;render()}}
 }
 function staff5(){

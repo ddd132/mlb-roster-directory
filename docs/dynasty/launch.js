@@ -15,7 +15,7 @@ async function startLeague(){
   try {
     if(typeof Office==='undefined'||typeof render5!=='function'||typeof render!=='function')throw Error('遊戲程式載入不完整');
     status.textContent='讀取 1995 年聯盟資料…';
-    globalThis.Season=await import('./season.js?v=13');
+    globalThis.Season=await import('./season.js?v=14');
     const [talent,ranks,league]=await Promise.all(['talent','ranks','league'].map(dataFile));
     Growth.load(talent);Prospects.load(ranks);
     const {columns,counts,...meta}=league;
@@ -79,7 +79,7 @@ async function calculate(action){
  const end=Math.min(w.day+action.days,O.rules(w.year).len);
  let worker;
  try{
-  worker=new Worker('./simulate.js?v=13');
+  worker=new Worker('./simulate.js?v=14');
   return await new Promise((resolve,reject)=>{
    worker.onerror=e=>{e.preventDefault();resolve(null)};
    worker.onmessage=({data})=>{

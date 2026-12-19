@@ -1,0 +1,166 @@
+.hWall {
+  background: linear-gradient(115deg, #162d37, #14242b 65%, #433a29);
+  color: #ffedc4;
+  border: 1px solid #947650;
+  border-radius: 14px;
+  padding: 22px;
+}
+.hWall h2,
+.hFilters h2 {
+  margin: 5px 0;
+  font-size: 22px;
+  color: inherit;
+}
+.hWall small,
+.hCard small {
+  letter-spacing: 1.5px;
+  color: #ecd29b;
+}
+.hRow {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  padding: 20px 0 4px;
+}
+.hRow button,
+.hRow button:hover {
+  background: transparent;
+  border: none;
+  color: #fff2cf;
+  flex: 0 0 124px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 3px;
+}
+.hRow b {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  margin: 0 auto 10px;
+  width: 84px;
+  height: 84px;
+  color: #132c37;
+  border: 5px double #745233;
+  background: repeating-linear-gradient(90deg, #fff3d9 0 9px, #dfd2b5 9px 10px);
+  font: bold 42px Georgia;
+  box-shadow: 0 0 0 2px #d3ad6a;
+}
+.hRow button:hover b {
+  box-shadow: 0 0 0 3px white;
+}
+.hFilters,
+.hIntro {
+  margin: 16px 0;
+}
+.hFilters .actions,
+.hIntro {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+#hMin {
+  width: 120px;
+}
+#hGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(245px, 100%), 1fr));
+  gap: 14px;
+}
+.hCard,
+button.hCard:hover {
+  padding: 22px 15px;
+  text-align: center;
+  color: #ffebc6;
+  background: linear-gradient(128deg, #76502e, #402919 53%, #614427);
+  border: 4px double #d1a663;
+  border-radius: 10px;
+  box-shadow:
+    inset 0 0 22px #22100399,
+    0 3px 8px #23190d26;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+button.hCard:hover {
+  border-color: #ffe2a2;
+  filter: brightness(1.13);
+}
+.hCard strong {
+  font:
+    bold 24px Georgia,
+    serif;
+  display: block;
+  margin: 14px 0 6px;
+}
+.hCard div {
+  padding-top: 12px;
+  margin-top: 14px;
+  border-top: 1px solid #f4ce8040;
+}
+.hTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 10px 0;
+}
+.hTags span {
+  background: #f7eacb;
+  color: #65421e;
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-weight: 650;
+}
+.hForm,
+.hForm label {
+  display: grid;
+  gap: 8px;
+}
+.hForm label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.hNum {
+  width: 85px;
+}
+.hCandidate {
+  padding: 14px 0;
+  border-top: 1px solid #ddd;
+}
+#hNote {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  padding: 10px;
+  border: 1px solid #b3c2c7;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+#dlg:has(#hNote) {
+  max-width: min(94vw, 900px);
+  width: 900px;
+}
+#dlg:has(#hNote) tbody th {
+  position: sticky;
+  left: 0;
+  background: #f5efe5;
+  color: #563d25;
+}
+@media (max-width: 540px) {
+  .hWall {
+    padding: 15px;
+  }
+  .hWall .flex,
+  .hFilters {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .hRow button {
+    flex-basis: 105px;
+  }
+  .hCard strong {
+    font-size: 21px;
+  }
+}

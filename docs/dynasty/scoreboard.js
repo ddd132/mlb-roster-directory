@@ -94,17 +94,7 @@ function box6(i){
  modal(O.date(s.year,g.day)+'　'+g.pair.map(code).join(' @ '),html)
 }
 function war6(s){
- if(!warCache.has(s)){
-  const records={},teams={},players={};
-  for(const id of Season.teams){
-   const team=s.byTeam[id],by=role=>Object.fromEntries(Object.entries(team.stats).map(([pid,a])=>[pid,a[role]]));
-   records[id]={regular:team,bat:by('bat'),awardPitch:by('pitch'),field:by('field')};
-   teams[id]={id,league:Season.league(id)};
-   for(const pid in team.stats)players[pid]={defense:{},roles:['hitting'],fieldPositions:[]}
-  }
-  const env=Season.warEnvironment({year:s.year,league:{records}},{players},{teams});
-  warCache.set(s,(id,a,t)=>Season.playerWar(a,players[id],env,t))
- }
+ if(!warCache.has(s))warCache.set(s,TeamHall.warFor(s));
  return warCache.get(s)
 }
 function stats6(s,t,role){

@@ -61,7 +61,7 @@ function makePlayer(p,model,D,year,center){
  const sp=u.mu[4]>=49;
  if(isP)profile.stat={gamesStarted:sp?30:0,gamesPitched:sp?31:60,outs:sp?Math.round(clamp(480+(v[4]-52)*7,395,610)):185};
  const fieldPositions=pos==='OF'?['LF','CF','RF']:pos==='IF'?['2B','3B','1B']:pos==='?'?['LF','RF']:[pos];
- return {id:p.id,name:p.name,roles:[isP?'pitching':'hitting'],position:isP?(sp?'SP':'RP'):pos,
+ return {id:p.id,jerseyNumber:p.jerseyNumber,name:p.name,roles:[isP?'pitching':'hitting'],position:isP?(sp?'SP':'RP'):pos,
   bats:['L','R','S'].includes(p.entry?.hands?.[0])?p.entry.hands[0]:rng()<.32?'L':'R',throws:['L','R'].includes(p.entry?.hands?.[1])?p.entry.hands[1]:rng()<.28?'L':'R',speed,fieldPositions,defense:Object.fromEntries(fieldPositions.map(k=>[k,{rating:clamp(v[6]-50,-18,18)}])),
   hitting:profile,pitching:profile,pitchContact:{},pitchMix:{FF:.56,SL:.24,CH:.20},
   baserunning:{eliteSpeed:speed>29,speedFactor:clamp((speed-27)/3,-1,1),sbaRate:clamp(.085*Math.exp((v[4]-50)*.075),.004,.57),sbSuccess:clamp(.726+(v[5]-50)*.009,.4,.94),pitcherFactor:1}};
@@ -142,8 +142,8 @@ function prepare(w,t,ctx,depth){
  club.roster=roster;
  return {club,config,roster,usage:Object.fromEntries(roster.filter(id=>s.usage[id]).map(id=>[id,s.usage[id]]))}
 }
-function playDay(w,d,D,len,depth){
- const fixtures=schedule(w.year,w.seed,len)[w.day];if(!fixtures.length)return;
+function playDay(w,d,D,len,depth,fixtures=schedule(w.year,w.seed,len)[w.day]){
+ if(!fixtures.length)return;
  const ctx=setup(w,d,D),s=w.season,day=w.day;
  for(const pair of fixtures){
   const sides=pair.map(t=>prepare(w,t,ctx,depth)),number=s.results.length+1;
@@ -172,6 +172,7 @@ function playDay(w,d,D,len,depth){
    row.stats=addGameTotals(row.stats,game,played);
    for(const id of played){
     const p=ctx.pool.players[id],line=game.box[id];
+    row.stats[id].jerseyNumber=p.jerseyNumber;
     s.names[id]=p.name;
     row[line.pitch.GS?'startingOuts':'bullpenOuts']+=line.pitch.O;
     if(rec.box)rec.box[i].push([id,line.pitch.G?1:0,...(line.pitch.G?counting(line.pitch,PITCH_KEYS):counting(line.bat,BAT_KEYS))])
@@ -211,3 +212,23 @@ function order(s){
  })
 }
 export {teamERA,init,rollover,playDay,schedule,order,line,teams,games,divisions,league,rates,innings,fieldTotals,warEnvironment,playerWar,BAT_KEYS,PITCH_KEYS};
+
+// A separate series keeps postseason usage, injuries and box scores out of regular-season WAR.
+export function worldSeries(w,d,D){
+ const ranked=order(w.season),home=ranked[0],away=ranked.find(t=>league(t)!==league(home));
+ if(![home,away].every(t=>w.season.byTeam[t].w+w.season.byTeam[t].l>=games(w.year)))return null;
+ const post={...w,seed:w.seed+'-WS'};
+ init(post);
+ post.season.center=w.season.center;
+ for(const [i,offset] of [3,4,6,7,8,10,11].entries()){
+  post.day=w.day+offset;
+  const pair=i<2||i>=5?[away,home]:[home,away];
+  playDay(post,d,D,w.day+12,null,[pair]);
+  const winner=pair.find(t=>post.season.byTeam[t].w===4);
+  if(!winner)continue;
+  const stats=post.season.byTeam[winner].stats,players=Object.keys(stats);
+  const value=({bat:b,pitch:p})=>b.H+b['2B']+2*b['3B']+3*b.HR+b.BB+b.RBI+b.R-.4*b.AB+p.O*.6+p.SO*.4-3*p.ER+p.SV;
+  const mvp=players.sort((a,b)=>value(stats[b])-value(stats[a]))[0];
+  return {winner,loser:pair.find(t=>t!==winner),wins:4,losses:i-3,players,mvp,name:post.season.names[mvp]}
+ }
+}
