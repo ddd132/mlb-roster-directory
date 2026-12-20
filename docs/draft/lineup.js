@@ -97,7 +97,7 @@ function completeLineup(lineup, pool, scheduled, side, eligible, reasons) {
   return lineup;
 }
 
-function bestLineup(players, preferred, eligible, { required = new Set(), designatedHitter = battingValue, value = fieldingValue } = {}) {
+function bestLineup(players, preferred, eligible, { required = new Set(), dynastyBats, designatedHitter = battingValue, value = fieldingValue } = {}) {
   const slots = preferred.length;
   const states = 1 << slots;
   const filled = new Uint8Array(states);
@@ -118,7 +118,7 @@ function bestLineup(players, preferred, eligible, { required = new Set(), design
 
   let best = 0;
   for (const [index, player] of players.entries()) {
-    const keep = Number(required.has(player.id));
+    const keep = dynastyBats?.get(player.id) ?? Number(required.has(player.id));
     const starter = incumbent.has(player.id) ? slots + 1 : 0;
     const options = preferred.flatMap(({ position, id }, slot) => eligible(player, position) ? [{
       bit: 1 << slot, slot, runs: position === "DH" ? 0 : value(player, position), same: starter + Number(id === player.id),
@@ -312,6 +312,7 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
   if (!ids.includes(starter)) reasons[starter] = "40 人名單外先發新秀遞補 · " + callupInfo(pool, starter, "SP");
   const manualDH = manual ? battingPlan.find(slot => slot.position === "DH")?.id : null;
   const scoring = {
+    dynastyBats: config.dynastyBats,
     designatedHitter: player => player.id === manualDH ? Infinity : hitting(player),
     value: manual && injuredStarter ? fieldingValue : automaticLineupValue(hitters, usage, scheduled.day, hand),
   };
@@ -382,7 +383,7 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
   return { side, ids, active, lineup: order, original: order.map(slot => ({ ...slot })), expected, starter, pitcher: starter, used,
     appearances, reasons, order: 0, bench: [...new Set([...config.bench, ...active])], closer: config.closer, rotation,
     limit: 26, pitchingLimit: 13, platoon: opposingHand, high, activePitch, strategy: config.strategy,
-    manualPitching: Boolean(openingRoster), pitcherCallups: config.pitcherCallups,
+    dynastyPen: config.dynastyPen, manualPitching: Boolean(openingRoster), pitcherCallups: config.pitcherCallups,
     pitching: [{ id: starter, pitches: 0, outs: 0, bf: 0, entry: null }], injured: new Set(), removed: new Set(),
     hitters: new Set(assigned), abs: 2, reviews: 1 };
 }
@@ -518,7 +519,10 @@ export function chooseReliever(team, pool, usage, scheduled, situation, forced) 
       const loadPenalty = scheduled.postseason ? 0 : 4 * Math.max(0, appearances - games * 0.4);
       return pitchingValue(player) + role - recent * 1.8 - loadPenalty - (canStart(player) ? 20 : 0);
     }
-    return pitchingValue(player) + role - usageCost - pace * 0.8 - penalty - (reserveStarter ? 14 : 0);
+    // Dynasty development affects selection only, after checking role, rest and available innings.
+    const develop = team.dynastyPen?.has(player.id) && !restingReliever(line, scheduled.day)
+      && recent === 0 && !finish && !homeTie && !setup && appearances < 0.42 * games + 2;
+    return pitchingValue(player) + (develop ? 110 : 0) + role - usageCost - pace * 0.8 - penalty - (reserveStarter ? 14 : 0);
   };
   const candidates = byAbility(bullpen, priority);
   const restedArm = player => !restingReliever(usage[player.id], scheduled.day);

@@ -1,10 +1,10 @@
 // The existing pitch-by-pitch engine and official scorer are shared with the draft game.
-import {simulateGame} from '../draft/game.js';
+import {simulateGame} from '../draft/game.js?v=27-dev';
 import {seeded,shuffle,POSITIONS,clamp} from '../draft/model.js';
 import {eligibleLineup} from '../draft/draft.js';
 import {canField,fieldingSkill,isOutfield} from '../draft/fielding.js';
 import {pitchingRoom,canStart} from '../draft/pitching-roles.js';
-import {leagueStarter,recentLoad,catcherRest,restingReliever} from '../draft/lineup.js';
+import {leagueStarter,recentLoad,catcherRest,restingReliever} from '../draft/lineup.js?v=27-dev';
 import {addGameTotals,blankStats,BAT_KEYS,PITCH_KEYS,rates,innings,fieldTotals} from '../draft/box-score.js';
 import {warEnvironment,playerWar} from '../draft/war.js';
 const divisions={'美東':'BAL BOS DET NYA TOR','美中':'CHA CLE KCA MIN ML4','美西':'CAL OAK SEA TEX','國東':'ATL FLO MON NYN PHI','國中':'CHN CIN HOU PIT SLN','國西':'COL LAN SDN SFN'};
@@ -58,7 +58,7 @@ function makePlayer(p,model,D,year,center){
  const ability=clamp(50+((v[0]*.26+v[1]*.22+v[2]*.3+v[3]*.22)-50)*2,5,98);
  const profile={ability,ground:.435,metrics:[0],rates:convert(D.rates(u,model,7,0,year,center)),splits:{}};
  for(const hand of ['R','L'])profile.splits[hand]={rates:convert(D.rates(u,model,7,hand==='R'?.28:-.72,year,center))};
- const sp=u.mu[4]>=49;
+ const sp=p.pos==='SP/DH'||u.mu[4]>=49;
  if(isP)profile.stat={gamesStarted:sp?30:0,gamesPitched:sp?31:60,outs:sp?Math.round(clamp(480+(v[4]-52)*7,395,610)):185};
  const fieldPositions=pos==='OF'?['LF','CF','RF']:pos==='IF'?['2B','3B','1B']:pos==='?'?['LF','RF']:[pos];
  const player={id:p.id,jerseyNumber:p.jerseyNumber,name:p.name,roles:[isP?'pitching':'hitting'],position:isP?(sp?'SP':'RP'):pos,
@@ -73,6 +73,11 @@ function makePlayer(p,model,D,year,center){
    const skill=fieldingSkill(player,k);
    player.fielding[k]={...skill,range:base+skill.range}
   }
+ }
+ if(p.pos==='SP/DH'){
+  const bat=makePlayer({...p,r:'B',pos:'DH',career:{units:[p.career.units[1]]}},model,D,year,center);
+  Object.assign(player,{position:'TWP',roles:['pitching','hitting'],bats:'L',throws:'R',
+   hitting:bat.hitting,speed:bat.speed,baserunning:bat.baserunning,fieldPositions:['DH'],defense:bat.defense})
  }
  return player
 }
@@ -103,7 +108,8 @@ function setup(w,d,D){
 function prepare(w,t,ctx,depth,register,loans=new Set()){
  const {groups,pool,profile}=ctx,s=w.season,r=s.byTeam[t],day=w.day;
  const healthy=groups[t],active=healthy.filter(p=>p.s==='A'||loans.has(p.id));
- const hitters=active.filter(p=>p.r==='B').map(profile),arms=active.filter(p=>p.r==='P').map(profile);
+ const focus=new Set(active.filter(p=>p.t===w.me&&p.focusTeam===w.me).map(p=>p.id));
+ const hitters=active.filter(p=>p.r==='B'||p.pos==='SP/DH').map(profile),arms=active.filter(p=>p.r==='P').map(profile);
  // Prefer normal registration. Emergency loans expire with this game.
  function promote(role,match,keep=[]){
   if(!register)return false;
@@ -136,7 +142,7 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
   if(promote(gap.position,p=>canField(p,gap.position),keep))return rebuild();
   // Emergency defense uses only a player already on the active roster.
   if(hitters.length<9&&gap.position!=='DH'&&promote('DH',p=>canField(p,'DH'),hitters.map(p=>p.id)))return rebuild();
-  const unused=hitters.filter(p=>!lineup.some(x=>x.id===p.id));
+  const unused=hitters.filter(p=>p.position!=='TWP'&&!lineup.some(x=>x.id===p.id));
   const emergencyOF=t===w.me&&isOutfield(gap.position);
   const id=unused.sort((a,b)=>emergencyOF?b.speed-a.speed||a.id-b.id:Number(b.position==='?')-Number(a.position==='?'))[0]?.id;
   if(!id&&t!==w.me){
@@ -150,7 +156,7 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
     ||arms.find(p=>!canStart(p)&&canPitch(p)&&pitchingRoom(p,s.usage[p.id],{starter:false,high:true})>=6)
     ||turn.find(canPitch);
    const priority=p=>!canPitch(p)?0:canStart(p)?1:2;
-   const sub=arms.filter(p=>p!==starter).sort((a,b)=>priority(a)-priority(b)||
+   const sub=arms.filter(p=>p!==starter&&p.position!=='TWP').sort((a,b)=>priority(a)-priority(b)||
     recentLoad(s.usage[a.id],day)-recentLoad(s.usage[b.id],day)||a.pitching.ability-b.pitching.ability)[0];
    if(sub&&arms.length>2){
     arms.splice(arms.indexOf(sub),1);
@@ -169,7 +175,8 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
   }
   hitters[i]=pool.players[id]=backupBat;
  }
- const sp=arms.filter(canStart).sort((a,b)=>b.pitching.ability-a.pitching.ability);
+ const priority=p=>p.position==='TWP'||focus.has(p.id);
+ const sp=arms.filter(canStart).sort((a,b)=>Number(priority(b))-Number(priority(a))||b.pitching.ability-a.pitching.ability);
  const club={name:w.teams[t].name,games:r.w+r.l,opening:active.map(p=>p.id),lastDay:r.lastDay,startingOuts:r.startingOuts,bullpenOuts:r.bullpenOuts};
  const config={rotation:sp.slice(0,5).map(p=>p.id),lineup:POSITIONS.map(position=>({position,id:null})),bench:[],strategy:w.teams[t].board.team.manager?.style===0?'leverage':'rest'};
  const ids=a=>a.map(p=>p.id);
@@ -211,7 +218,22 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
  if((!arms.some(available)||t!==w.me&&pen.length<4)&&
     promote('後援投手',p=>p.roles.includes('pitching')&&!canStart(p)&&relief(p),[starterId,...config.rotation,...ids(pen)]))return rebuild();
  config.closer=arms.filter(available).sort((a,b)=>b.pitching.ability-a.pitching.ability)[0]?.id;
- const roster=ids([...hitters,...arms.filter(p=>p.id===starterId||config.rotation.slice(0,5).includes(p.id)||available(p))]);
+ // Start a focused bat when there is a legal fit. Rotate competing priorities by recent use.
+ config.dynastyBats=new Map();
+ for(const p of hitters){
+  if(!priority(p))continue;
+  // Earlier seasons use the DH on days off the mound. Keep an emergency ninth bat available.
+  if(p.position==='TWP'&&starterId===p.id&&w.year<2022&&hitters.length>9){
+   const others=hitters.filter(q=>q!==p);
+   const rested=q=>!catcherRest(q,s.usage[q.id],day,false);
+   const backup=others.some(q=>canField(q,'C')&&rested(q));
+   if(eligibleLineup(others,undefined,(q,k)=>canField(q,k)&&(k!=='C'||!backup||rested(q))).every(x=>x.id)){p.roles=['pitching'];continue}
+  }
+  const recent=(s.usage[p.id]?.starts||[]).filter(d=>day-d<=10).length;
+  if(recent<9)config.dynastyBats.set(p.id,20-recent)
+ }
+ config.dynastyPen=new Set(arms.filter(p=>focus.has(p.id)&&!canStart(p)).map(p=>p.id));
+ const roster=[...new Set(ids([...hitters,...arms.filter(p=>p.id===starterId||config.rotation.slice(0,5).includes(p.id)||available(p))]))];
  club.roster=roster;
  return {club,config,roster,loans,usage:Object.fromEntries(roster.filter(id=>s.usage[id]).map(id=>[id,s.usage[id]]))}
 }
@@ -260,7 +282,10 @@ function playDay(w,d,D,len,depth,fixtures=schedule(w.year,w.seed,len)[w.day],reg
     row.stats[id].jerseyNumber=p.jerseyNumber;
     s.names[id]=p.name;
     row[line.pitch.GS?'startingOuts':'bullpenOuts']+=line.pitch.O;
-    if(rec.box)rec.box[i].push([id,line.pitch.G?1:0,...(line.pitch.G?counting(line.pitch,PITCH_KEYS):counting(line.bat,BAT_KEYS))])
+    if(rec.box){
+     if(line.bat.G)rec.box[i].push([id,0,...counting(line.bat,BAT_KEYS)]);
+     if(line.pitch.G)rec.box[i].push([id,1,...counting(line.pitch,PITCH_KEYS)])
+    }
    }
   }
   for(const injury of game.injuries){

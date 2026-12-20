@@ -111,7 +111,8 @@ function management({D,R,cap,min,club,info,note,check,rules}){
   const precision=cap((score(b,'scout')+(expert?9:0)-27)/27,0,2);
   const id=sc?.id||t;
   const key=p.career.key^Math.floor(roll(id,t)*2147483647);
-  const r=D.scout({...p.career,key},precision)[0];
+  const reports=D.scout({...p.career,key},precision),r=reports[0];
+  if(p.pos==='SP/DH')r.batting=reports[1];
   const ranks=typeof require==='function'?require('./prospects'):Prospects;
   r.rank=ranks.rank(w.year,p.id);r.potential=ranks.future(r.rank);
   return r

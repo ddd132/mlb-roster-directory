@@ -31,7 +31,7 @@ const Amateur=(()=>{
  }
  function prospect(w,r,intl){
   const [id,name,age0,listed,hands,source,verified]=r;
-  const pos0=id===608597?'1B':listed;
+  const pos0=id===660271?'SP/DH':id===608597?'1B':listed;
   const key=id^Math.imul(w.seed,31415)^w.year,rand=n=>roll(key+17*n);
   const age=age0||(intl?18:21),pos=pos0==='?'?['RF','LF','SS','P','C','P'][Math.floor(rand(1)*6)]:pos0;
   const real=intl?I.bonuses[id]:0,ba=ranks.rank(w.year,id);
@@ -93,7 +93,7 @@ const Amateur=(()=>{
    if(intl){
     I.sign(w,t,price,check);a.signed.push(p.id)
    }else a.picks.push(p.id);
-   const role=p.pos==='P'?'P':'B';
+   const role=p.pos==='P'||p.id===660271?'P':'B';
    const q={pid:p.id,name:p.name,org:t,age:p.age-1,role,pos:p.pos,level:p.age>=21?2:1,start:w.year,sv:0,rate:0,opt:3,basis:kind,src:'scouting',
     starts:role==='P'&&roll(p.key+26)>.38?.83:.12,run:0,steal:0,vol:0,ch3:0,run_n:0,total:0,def:0,quality:0,ml_k:0,ml_bb:0,ml_hr:0,ml_safe:0};
    const rookie=make(q,d.model,w.seed),c=rookie.career,u=c.units[0];

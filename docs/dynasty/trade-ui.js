@@ -34,7 +34,7 @@ const TradeUI=(()=>{
  function pool(keep=false){
   const f=filters[side],q=playerQuery(f.q),league=side==='get'&&!!q;
   const players=league?w.ps:O.club(w,side==='get'?team:w.me);
-  const rows=players.filter(p=>(!league||(p.t!==w.me&&w.teams[p.t]))&&level[p.s]&&!p.r5&&(!f.s||f.s===p.s)&&(!f.position||p.r===f.position||p.pos===f.position)&&
+  const rows=players.filter(p=>(!league||(p.t!==w.me&&w.teams[p.t]))&&level[p.s]&&!p.r5&&(!f.s||f.s===p.s)&&(!f.position||p.r===f.position||p.pos===f.position||p.pos==='SP/DH'&&['B','DH','SP'].includes(f.position))&&
    matchesPlayer(p,q)).map(p=>({p,age:p.age,pay:p.pay,value:O.tradeGrade(w,p,league?p.t:team).total,grade:M.report(w,p).overall}));
   rows.sort((a,b)=>(f.sort==='age'?a.age-b.age:b[f.sort]-a[f.sort])||b.grade-a.grade||a.p.id-b.p.id);
   const pages=Math.max(1,Math.ceil(rows.length/size));

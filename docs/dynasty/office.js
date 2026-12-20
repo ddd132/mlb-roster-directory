@@ -31,7 +31,8 @@ function market(p,y){return R(min(y)*cap(2.35*Math.exp((p.grade-46)*.147)*cap(1+
 function salary(p,y){return p.sv>=1032?market(p,y):p.sv>=516||p.super?Math.max(min(y),R(Math.max(p.pay*.86,market(p,y)*cap(.45+(p.sv/172-3)*.18,.33,.9))/1000)*1000):min(y)}
 function decision(p){return p.years>1?'保障合約':p.sv>=1032?'可成為 FA':p.super?'Super Two':p.sv>=516?'薪資仲裁':'球團控制'}
 function make(q,m,seed){
- let s=D.create(q,m,seed);const rep=D.scout(s,1)[0];
+ if(q.pid===660271)q={...q,role:'P',pos:'SP/DH',starts:1};
+ let s=D.create(q,m,seed);D.twoWay(s);const rep=D.scout(s,1)[0];
  return {id:q.pid,name:q.name,pos:q.pos,r:q.role,t:q.org,s:q.org==='FA'?'F':'M',basis:q.basis,src:q.src,age:q.age+1,level:q.level,start:q.start,firstAge:q.age-(1994-q.start),sv:q.sv,opts:q.opt,initial:q.rate,pay:0,years:0,grade:rep.overall,grades:rep.grades,vol:q.total,used:false,md:0,active:0,recall:0,times:0,super:false,career:s,priorTeam:null}
 }
 function info(w,t=w.me){
@@ -185,7 +186,7 @@ function fillAI(w,t,limit,allowNew=true){
 }
 function trim(w,t,n){
  const merit=p=>M.assignment(w,t,p)+(w.teams[t].policy==='win'?p.level*2:w.teams[t].policy==='build'?Math.min(7,28-p.age):0);
- const a=club(w,t).filter(live).sort((a,b)=>merit(a)-merit(b)||a.sv-b.sv);
+ const a=club(w,t).filter(live).sort((a,b)=>Number(a.focusTeam===t)-Number(b.focusTeam===t)||merit(a)-merit(b)||a.sv-b.sv);
  let count=a.length,pitch=a.filter(p=>p.r==='P').length;
  const lim=rules(w.year,w.day).pitch;
  for(const p of a){
@@ -347,7 +348,9 @@ function settle(w,p){
 function registerForGame(w,remember,t,role,candidates,keep){
  const mine=t===w.me,a=club(w,t),c=info(w,t),pitch=role.endsWith('投手');
  const room=40-c.n40-(mine?reserveSlots(a):0);
- const full=c.n>=c.limit||pitch&&c.pitch>=c.pitchLimit;
+ // Match fillMine when the GM already trimmed the temporary 1995 opening roster.
+ const limit=mine&&w.year===1995&&w.day<20&&c.n===25?25:c.limit;
+ const full=c.n>=limit||pitch&&c.pitch>=c.pitchLimit;
  const eligible=candidates.filter(p=>p.t===t&&['R','M'].includes(p.s)&&ready(w,p));
  const pick=eligible.find(p=>p.s==='R'||room>0&&(!mine||p.pay>=min(w.year)||c.free>=min(w.year)-p.pay||c.n<24));
  if(mine){
@@ -370,7 +373,7 @@ function registerForGame(w,remember,t,role,candidates,keep){
  const expendable=p=>live(p)&&!keep.has(p.id)&&!p.r5&&(p.r===incoming.r||
    !pitch&&(short?c.pitch>6&&spareArm(p):c.pitch>10&&relief(p)));
  let down=full&&a.filter(p=>expendable(p)&&!canDown(w,p))
-  .sort((x,y)=>Number(ready(w,x))-Number(ready(w,y))||Number(x.r!==incoming.r)-Number(y.r!==incoming.r)||sort(y,x))[0];
+  .sort((x,y)=>Number(ready(w,x))-Number(ready(w,y))||Number(x.focusTeam===t)-Number(y.focusTeam===t)||Number(x.r!==incoming.r)-Number(y.r!==incoming.r)||sort(y,x))[0];
  if(mine&&full&&!down)throw Object.assign(Error('缺少可用的'+role+'，沒有可合法下放的替補。請先調整名單。'),{rosterPause:true});
  if(full&&!down&&!pitch&&a.filter(p=>live(p)&&p.r==='B'&&ready(w,p)).length>=9)return false;
  const cut=full&&!down?a.filter(expendable).sort(sort).pop():null;
@@ -526,7 +529,17 @@ function winter(w,data){
   const l=mlb?7:minor?.l??(p.t==='FA'||y===2020?0:cap(p.level,1,6));
 
   const staff=M.coaching(w,p,l);
-  const row=D.advance(p.career,data.model,{recent:recent.get(p.id),service:p.sv,guaranteed:p.years>1||!!p.ext,gmLevel:l,minor:minor?{...minor,role:p.r,ch:0,errors:0}:null,gmShare:l===7?p.active/len:p.entry?.year===y?Math.max(.05,1-p.entry.day/len):1,...staff,mlb:l===7?(mlb||{role:p.r,n:0,k:0,bb:0,hr:0,h:0,sb:0,cs:0,ch:0,errors:0}):null,missed:w.season.injuries[p.id]||0});
+  const byRole=p.pos==='SP/DH'?Object.fromEntries(['P','B'].map(role=>{
+   const a=Season.line(w.season,{id:p.id,r:role});
+   const total={role,n:0,k:0,bb:0,hr:0,h:0,sb:0,cs:0,ch:0,errors:0,armPlays:0,...a};
+   // Include every farm level without treating batters faced as plate appearances.
+   for(const line of Object.values(w.season.farm?.[p.id]||{})){
+    if((line.role||p.r)!==role)continue;
+    for(const k of ['n','k','bb','hr','h','sb','cs'])total[k]+=line[k]||0
+   }
+   return [role,total]
+  })):null;
+  const row=D.advance(p.career,data.model,{byRole,recent:recent.get(p.id),service:p.sv,guaranteed:p.years>1||!!p.ext,gmLevel:l,minor:minor?{...minor,role:p.r,ch:0,errors:0}:null,gmShare:l===7?p.active/len:p.entry?.year===y?Math.max(.05,1-p.entry.day/len):1,...staff,mlb:l===7?(mlb||{role:p.r,n:0,k:0,bb:0,hr:0,h:0,sb:0,cs:0,ch:0,errors:0}):null,missed:w.season.injuries[p.id]||0});
   p.orgDays=null;
   p.last={...row.lines[0],days:row.days,season:y,mlb:l===7};p.grade=row.report[0].overall;p.grades=row.report[0].grades;
   if(row.l)p.level=row.l;
@@ -635,7 +648,7 @@ function newYear(w,data){
  for(const [pid,name,t,age,pos,layer] of data.intake[y]||[]){
   if(seen.has(pid))continue;seen.add(pid);
   // Match Ohtani's international listing on the unsigned intake path.
-  const role=pos==='P'||pid===660271&&pos==='DH/TWP'||pos==='?'&&D.primaryRole(pid)==='P'?'P':'B';
+  const role=pos==='P'||pid===660271||pos==='?'&&D.primaryRole(pid)==='P'?'P':'B';
   const lv=({Rk:1,'A-':2,A:3,'A+':4,AA:5,AAA:6,MLB:6})[layer]||1;
   const p=make({pid,name,org:t,age:age-1,role,pos:role==='P'?'P':pos,level:lv,start:y,sv:0,rate:0,opt:3,basis:'intake',src:'prior',starts:role==='P'?.5:0,run:0,steal:0,vol:0,ch3:0,run_n:0,total:0,def:0,quality:0,ml_k:0,ml_bb:0,ml_hr:0,ml_safe:0},data.model,w.seed);
   p.career.year=y;p.age=age+1;p.career.age=age;p.firstAge=age;
@@ -693,6 +706,11 @@ function doAction(w,d,x){
  case 'job':M.join(w,x.team);H.history(w);return;
  case 'staff':M.hire(w,x.role,x.candidate);return;
  case 'alloc':M.allocate(w,x.alloc);return;
+ case 'develop':{
+  check(mine&&['A','R','M','I'].includes(p.s),'只能指定本隊在籍球員');
+  if(p.focusTeam===t)delete p.focusTeam;else p.focusTeam=t;
+  note(w,p.name+(p.focusTeam?' · 列為重點培養':' · 取消重點培養'));return
+ }
  case 'clock':{const n=advance(w,x.days,d);msg='推進 '+n+' 天';if(n<x.days&&w.log[0]?.[1].startsWith('日曆暫停'))msg+=' · '+w.log[0][1];break}
  case 'next':newYear(w,d);return;
  case 'strategy':{
@@ -765,7 +783,9 @@ function copyWorld(world){
  return typeof structuredClone==='function'?structuredClone(world):JSON.parse(JSON.stringify(world))
 }
 function commit(w,d,x){
- const next=copyWorld(w);doAction(next,d,x);H.init(next);validate(next);return next
+ const next=copyWorld(w);doAction(next,d,x);
+ for(const p of next.ps)if(p.focusTeam&&(p.focusTeam!==next.me||p.t!==next.me||!['A','R','M','I'].includes(p.s)))delete p.focusTeam;
+ H.init(next);validate(next);return next
 }
 // Newly decoded save data is already detached from the active world.
 function migrate(raw,detached=false,model){
@@ -785,6 +805,11 @@ function migrate(raw,detached=false,model){
   health(w)
  }
  internationalFA(w,model);
+ const dual=by(w,660271);
+ if(dual){
+  D.twoWay(dual.career);
+  dual.pos='SP/DH';dual.r='P'
+ }
  H.init(w);H.history(w);validate(w);return w
 }
 return {M,contract,pendingFA,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,rule5Years,boardRows,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}

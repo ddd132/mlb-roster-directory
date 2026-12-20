@@ -18,32 +18,39 @@ const Farm=(()=>{
    if(l<3&&w.day<70)continue;
    const clubs=levels[l];
    if(!clubs.has(p.t))clubs.set(p.t,{B:[],P:[]});
-   clubs.get(p.t)[p.r].push(p)
+   clubs.get(p.t)[p.r].push(p);
+   if(p.pos==='SP/DH')clubs.get(p.t).B.push(p)
   }
   const bucket=s.farm??={};
   for(let l=1;l<=6;l++){
    const clubs=shuffle([...levels[l].values()]);
    if(!clubs.length)continue;
    const env=D.environment(w.year);
-   function enter(p,starter=false){
+   function enter(p,starter=false,role='P'){
     if(!p)return {a:env,r:{},v:[50,50,50,50,50,50]};
-    const u=p.career.units[0],rows=bucket[p.id]??={};
-    const r=rows[p.t+l]??={t:p.t,l,G:0,n:0,k:0,bb:0,h:0,hr:0,d:0,tr:0,sb:0,cs:0,O:0,ER:0,R:0,GS:0};
+    const u=p.career.units[role===p.r?0:1],rows=bucket[p.id]??={};
+    const key=p.t+l+(role===p.r?'':role);
+    const r=rows[key]??={t:p.t,l,G:0,n:0,k:0,bb:0,h:0,hr:0,d:0,tr:0,sb:0,cs:0,O:0,ER:0,R:0,GS:0};
+    if(p.pos==='SP/DH')r.role=role;
     r.G++;r.GS+=+starter;r.rbi??=0;r.hbp??=0;r.roe??=0;
-    if(p.r==='P')r.rest=w.day+(starter?5:2);
+    if(role==='P')r.rest=w.day+(starter?5:2);
     return {a:D.rates(u,m,l,0,w.year),r,v:u.v}
    }
    for(const club of clubs){
     shuffle(club.B);shuffle(club.P);
+    const priority=p=>p.focusTeam===w.me&&p.t===w.me||p.pos==='SP/DH';
+    const rank=(p,role)=>priority(p)?1/(1+(bucket[p.id]?.[p.t+l+(role===p.r?'':role)]?.G||0)):0;
+    club.B.sort((a,b)=>rank(a,'B')-rank(b,'B'));
+    club.P.sort((a,b)=>rank(b,'P')-rank(a,'P'));
     club.P=club.P.filter(p=>!(bucket[p.id]?.[p.t+l]?.rest>w.day));
    }
    for(let i=0;i<clubs.length;i++){
     const home=clubs[i],away=clubs.length>1?clubs[(i+1)%clubs.length]:{B:[],P:[]};
     const count=Math.max(1,Math.round(home.B.length/11),Math.round(away.P.length/11));
     for(let g=0;g<count;g++){
-     const hitters=Array.from({length:9},()=>enter(home.B.pop()));
+     const hitters=Array.from({length:9},()=>enter(home.B.pop(),false,'B'));
      function pitcher(start){
-      const j=away.P.findIndex(p=>(p.career.units[0].mu[4]>=49)===start);
+      const j=away.P.findIndex(p=>(p.pos==='SP/DH'||p.career.units[0].mu[4]>=49)===start);
       return enter(j<0?undefined:away.P.splice(j,1)[0],start)
      }
      let arm=pitcher(true),slot=0;
@@ -98,13 +105,13 @@ const Farm=(()=>{
  function summary(s){
   const totals={};
   for(const a of Object.values(s.farm||{}))for(const r of Object.values(a)){
-   const t=totals[r.l+(r.O?'P':'B')]??={};
-   for(const k in r)if(k!=='t')t[k]=(t[k]||0)+r[k]
+   const t=totals[r.l+(r.role||(r.O?'P':'B'))]??={};
+   for(const k in r)if(k!=='t'&&k!=='role')t[k]=(t[k]||0)+r[k]
   }
   s.minorAvg=Object.fromEntries(Object.entries(totals).map(([key,r])=>[key,rates(r)]))
  }
  function merit(s,p){
-  const rows=Object.values(s.farm?.[p.id]||{}).sort((a,b)=>b.n-a.n);
+  const rows=Object.values(s.farm?.[p.id]||{}).filter(r=>(r.role||p.r)===p.r).sort((a,b)=>b.n-a.n);
   const r=rows[0],lg=s.minorAvg?.[r?.l+p.r];
   if(!r||!lg)return null;
   const a=rates(r),arm=p.r==='P';

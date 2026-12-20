@@ -27,6 +27,24 @@ function create(p,m,seed=1){
  for(const u of result.units)u.initial=rating(u.v,u.r);
  return result
 }
+// Complete the missing skill set without rerolling the existing career or its history.
+function twoWay(s){
+ if(s.pid!==660271)return;
+ const units=['P','B'].map(role=>{
+  const old=s.units.find(u=>u.r===role);
+  if(old)return old;
+  const level=s.l||s.base||1;
+  const extra=create({pid:s.pid,role,pos:role==='P'?'P':'DH',age:s.age,level,starts:1,
+   vol:0,run_n:0,run:0,steal:0,def:0,ch3:0,quality:0,ml_k:0,ml_bb:0,ml_hr:0,ml_safe:0},
+   {y:s.cut},s.seed).units[0];
+  // Apply the ordinary historical development curve through the current age, never future seasons.
+  for(let age=22;age<=s.age;age++)Growth.grow({pid:s.pid,age:age-1},extra,extra.v.slice(),[],false);
+  extra.initial=rating(extra.v,role);
+  return extra
+ });
+ units[0].mu[4]=Math.max(49,units[0].mu[4]);
+ s.units=units
+}
 function scout(s,quality=0){
  const f=rng(s.key^Math.imul(s.year,2133451)^631);
  return s.units.map(u=>{
@@ -152,8 +170,9 @@ function advance(s,m,options={}){
   const usage=C((l===7?.65:.84)+.022*(grade-target)+.16*Z(f),.09,1);
   const part=newcomer?.02+.88*f()**2.4:s.debutY&&yr-s.debutY<=2?.55:s.debutY&&yr-s.debutY===3?.8:1,opportunity=Math.min(1,load*usage)*part*(multi&&pitch?.74:1);
   const planned=l?vol*opportunity*scale*(options.gmShare??1)*(l===1||l===2?.55:1):0;
-  const n=c.mlb?c.mlb.n:l?Math.max(1,R(planned*(1-days/182))):0;
-  const practice=Math.sqrt(c.mlb?Math.min(1,n/vol):opportunity)*(.48+.52*fit);
+  const actual=c.byRole?.[r];
+  const n=actual?actual.n:c.mlb?c.mlb.n:l?Math.max(1,R(planned*(1-days/182))):0;
+  const practice=Math.sqrt(actual||c.mlb?Math.min(1,n/vol):opportunity)*(.48+.52*fit);
   const band=[23,26,29,32,35].filter(x=>age>x).length,delta=m[r].age[band];
   const avg=v.map(()=>0);
   for(let j=0;j<6;j++){
@@ -173,7 +192,7 @@ function advance(s,m,options={}){
    }
   }
   Growth.grow(s,u,avg,tags,major);
-  const line=c.mlb||c.minor||play({...u,v:avg},m,l,n,games);
+  const line=actual||c.mlb||c.minor||play({...u,v:avg},m,l,n,games);
   u.vol=.65*u.vol+n;u.field=.7*u.field+line.ch;u.runN=.7*u.runN+n*.24;
   lines.push({...line,planned})
  });
@@ -214,6 +233,6 @@ function batch(p,m,seed,options={},count=300,years=35){
  const curves=stats.map((a,j)=>{a.sort((x,y)=>x-y);return {year:m.y+j+1,active:a.length,mlb:visits[j]/count,grades:[.1,.5,.9].map(q=>a[Math.floor((a.length-1)*q)])}});
  return {count,curves,deb:deb/count,used:used/count,seasons:last/count,retired:retired/count,inj:inj/count}
 }
-return {primaryRole:Growth.primaryRole,environment:Growth.env,levels,dim,config,center,create,advance,scout,run,batch,rates,chances};
+return {twoWay,primaryRole:Growth.primaryRole,environment:Growth.env,levels,dim,config,center,create,advance,scout,run,batch,rates,chances};
 })();
 if(typeof module==='object')module.exports=Dynasty;
