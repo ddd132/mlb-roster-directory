@@ -491,6 +491,16 @@ function advance(w,days,data){
  if(w.day===r.len)winter(w,data);
  return count
 }
+// Chapman entered on a major league contract in January 2010, outside
+// the amateur market. Use the regular winter bidding and 40-man rules.
+function internationalFA(w,model){
+ if(!model||!(w.year===2009&&w.phase==='winter'||w.year===2010&&w.phase==='season')||by(w,547973))return;
+ const p=make({pid:547973,name:'Aroldis Chapman',org:'FA',age:21,role:'P',pos:'P',level:6,
+  start:2010,sv:0,rate:0,opt:3,basis:'internationalFA',src:'prior',starts:.5,run:0,steal:0,vol:0,
+  ch3:0,run_n:0,total:0,def:0,quality:0,ml_k:0,ml_bb:0,ml_hr:0,ml_safe:0},model,w.seed);
+ p.career.year=2009;p.firstAge=22;
+ w.ps.push(p)
+}
 function winter(w,data){
  const y=w.year,len=rules(y).len;w.phase='winter';FarmStats.summary(w.season);
  H.finish(w,data,D);
@@ -542,6 +552,7 @@ function winter(w,data){
   if(p.t===w.me)note(w,p.name+' 合約期滿，進入自由市場');
   p.t='FA';p.s='F';p.pay=0;p.years=0;p.arb=null;
  }
+ internationalFA(w,data.model);
  note(w,'球季結束。請處理薪資仲裁、續約及 Rule 5 保護。')
 }
 function nextPay(p,w){
@@ -623,7 +634,8 @@ function newYear(w,data){
  const seen=new Set(w.ps.map(p=>p.id));
  for(const [pid,name,t,age,pos,layer] of data.intake[y]||[]){
   if(seen.has(pid))continue;seen.add(pid);
-  const role=pos==='P'||pos==='?'&&D.primaryRole(pid)==='P'?'P':'B';
+  // Match Ohtani's international listing on the unsigned intake path.
+  const role=pos==='P'||pid===660271&&pos==='DH/TWP'||pos==='?'&&D.primaryRole(pid)==='P'?'P':'B';
   const lv=({Rk:1,'A-':2,A:3,'A+':4,AA:5,AAA:6,MLB:6})[layer]||1;
   const p=make({pid,name,org:t,age:age-1,role,pos:role==='P'?'P':pos,level:lv,start:y,sv:0,rate:0,opt:3,basis:'intake',src:'prior',starts:role==='P'?.5:0,run:0,steal:0,vol:0,ch3:0,run_n:0,total:0,def:0,quality:0,ml_k:0,ml_bb:0,ml_hr:0,ml_safe:0},data.model,w.seed);
   p.career.year=y;p.age=age+1;p.career.age=age;p.firstAge=age;
@@ -756,7 +768,7 @@ function commit(w,d,x){
  const next=copyWorld(w);doAction(next,d,x);H.init(next);validate(next);return next
 }
 // Newly decoded save data is already detached from the active world.
-function migrate(raw,detached=false){
+function migrate(raw,detached=false,model){
  const w=detached?raw:copyWorld(raw);
  if(w.v===4)M.init(w,true);
  if(w.v===5){
@@ -772,6 +784,7 @@ function migrate(raw,detached=false){
   }
   health(w)
  }
+ internationalFA(w,model);
  H.init(w);H.history(w);validate(w);return w
 }
 return {M,contract,pendingFA,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,rule5Years,boardRows,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}

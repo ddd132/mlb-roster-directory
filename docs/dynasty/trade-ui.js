@@ -22,7 +22,6 @@ const TradeUI=(()=>{
   $('other').onchange=e=>{const outgoing=give;reset(e.target.value);give=outgoing;mount()};
   chooser();refresh()
  }
- const normalize=x=>String(x).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[\s.'’\-]+/g,'');
  function chooser(){
   const f=filters[side];
   $('chooser9').innerHTML='<div class="switch9">'+btn('t-side-get','選擇換入 · '+code(team),side==='get'?'active':'')+btn('t-side-give','選擇送出 · '+code(w.me),side==='give'?'active':'')+'</div>'+
@@ -33,10 +32,10 @@ const TradeUI=(()=>{
   for(const [key,id] of Object.entries({q:'q9',s:'tier9',position:'pos9',sort:'sort9'}))$(id).oninput=e=>{f[key]=e.target.value;offset=0;pool()}
  }
  function pool(keep=false){
-  const f=filters[side],q=normalize(f.q),league=side==='get'&&!!q;
+  const f=filters[side],q=playerQuery(f.q),league=side==='get'&&!!q;
   const players=league?w.ps:O.club(w,side==='get'?team:w.me);
   const rows=players.filter(p=>(!league||(p.t!==w.me&&w.teams[p.t]))&&level[p.s]&&!p.r5&&(!f.s||f.s===p.s)&&(!f.position||p.r===f.position||p.pos===f.position)&&
-   (!q||normalize(p.name).includes(q)||String(p.id).includes(q))).map(p=>({p,age:p.age,pay:p.pay,value:O.tradeGrade(w,p,league?p.t:team).total,grade:M.report(w,p).overall}));
+   matchesPlayer(p,q)).map(p=>({p,age:p.age,pay:p.pay,value:O.tradeGrade(w,p,league?p.t:team).total,grade:M.report(w,p).overall}));
   rows.sort((a,b)=>(f.sort==='age'?a.age-b.age:b[f.sort]-a[f.sort])||b.grade-a.grade||a.p.id-b.p.id);
   const pages=Math.max(1,Math.ceil(rows.length/size));
   offset=Math.max(0,Math.min(offset,pages-1));
@@ -48,7 +47,8 @@ const TradeUI=(()=>{
     '<button class="'+(on?'active':'')+'" data-c="t-add-'+p.id+'" aria-pressed="'+on+'" aria-label="'+(on?'移除 ':'加入 ')+esc(p.name)+'">'+(on?'移除':'＋ 加入')+'</button></div>'
   }).join('');
   $('pool9').innerHTML='<div class="flex count9"><small>'+(league?'全聯盟換入 · ':'')+rows.length+' 人　·　對方估值與年薪</small><div class="actions">'+(offset?btn('t-back','上頁','ghost'):'')+'<small>'+(offset+1)+' / '+pages+'</small>'+(offset+1<pages?btn('t-more','下頁','ghost'):'')+'</div></div>'+
-    '<div id="list9">'+(body||'<p>找不到符合條件的球員。</p>')+'</div><p class="footnote">點姓名查看球員。Rule 5、指定讓渡及讓渡中球員不可交易。單人估值尚未計入守位需求與多人折價。</p>';
+    (league?btn('r-find-trade','查球員去向（含不可交易球員）','ghost'):'')+
+    '<div id="list9">'+(body||'<p>沒有符合條件的可交易球員。</p>')+'</div><p class="footnote">點姓名查看球員。Rule 5、指定讓渡及讓渡中球員不可交易。單人估值尚未計入守位需求與多人折價。</p>';
   if(old)$('list9').scrollTop=old
  }
  function packageCard(ids,t,label){

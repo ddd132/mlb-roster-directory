@@ -30,7 +30,8 @@ const Amateur=(()=>{
   }))
  }
  function prospect(w,r,intl){
-  const [id,name,age0,pos0,hands,source,verified]=r;
+  const [id,name,age0,listed,hands,source,verified]=r;
+  const pos0=id===608597?'1B':listed;
   const key=id^Math.imul(w.seed,31415)^w.year,rand=n=>roll(key+17*n);
   const age=age0||(intl?18:21),pos=pos0==='?'?['RF','LF','SS','P','C','P'][Math.floor(rand(1)*6)]:pos0;
   const real=intl?I.bonuses[id]:0,ba=ranks.rank(w.year,id);
@@ -40,14 +41,34 @@ const Amateur=(()=>{
   const ask=real||thousand((w.year<2012?w.recruit.cap:w.year===2012?2900000:w.year<2017?3100000:w.recruit.cap)*Math.min(.73,.009*Math.pow(1.17,potential-40)*(.78+rand(6)*.42)));
   return {id,name,age,pos,hands,source,verified,intl,historical:!!real,estimated:!age0||pos0==='?',potential,current,ask,key}
  }
+ // Keep corrected signing years in one place for both scouting and lookup.
+ const corrections={
+  593934:2009,660670:2014
+ };
+ const acuna=[660670,'Ronald Acuña Jr.',16,'RF','RR','Venezuela',1];
+ function internationalRows(year,data){
+  const rows=[...(I.add[year]||[]),...data[1]];
+  if(year===2014)rows.unshift(acuna);
+  return rows.filter(([id])=>!corrections[id]||corrections[id]===year)
+ }
  function pool(w,d,kind){
   const data=d.classes?.[w.year]||(w.year>2026?fictional(w.year):null);
   if(!data)throw Error('本屆名單尚未載入，請重新開啟選秀與簽約。');
   const intl=kind==='intl',seen=new Set(w.ps.map(p=>p.id)),list=[];
-  for(const r of intl?[...(I.add[w.year]||[]),...data[1]]:data[0]){
-   if(intl&&r[0]===593934&&w.year===2010)continue;
+  for(const r of intl?internationalRows(w.year,data):data[0]){
    if(seen.has(r[0]))continue;
-   seen.add(r[0]);list.push(prospect(w,r[0]===608597?[...r.slice(0,3),'1B',...r.slice(4)]:r,intl))
+   seen.add(r[0]);list.push(prospect(w,r,intl))
+  }
+  // One more signing period for unsigned historical players. Reuse the original
+  // scouting seed and published bonus. The live roster includes intake, FA and retired IDs.
+  const y=w.year-1,previous=d.classes?.[y];
+  if(intl&&previous&&y>=1995&&y<=2026){
+   const old={year:y,seed:w.seed,recruit:w.recruit};
+   for(const r of internationalRows(y,previous)){
+    if(seen.has(r[0]))continue;
+    const p=prospect(old,r,true);
+    seen.add(p.id);p.age++;p.returning=y;list.push(p)
+   }
   }
   return list
  }
@@ -152,6 +173,6 @@ const Amateur=(()=>{
   delete a.payroll;note(w,result);
   if(intl?a.intlDone:a.draftDone)M.mail(w,intl?'國際業餘簽約結束':'新人選秀結束',result+' 已簽新秀可在農場及招募紀錄查看。','球探總監')
  }
- return {init,gate,pool,run,report,I,ranks}
+ return {init,gate,pool,run,report,I,ranks,internationalRows}
 })();
 if(typeof module==='object')module.exports=Amateur;

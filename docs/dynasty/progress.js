@@ -26,7 +26,7 @@ const Progress = (() => {
     return '瀏覽器無法存取進度，請重試。';
   }
   async function load(m) {
-    const value = O.migrate(await DynastyStore.load(m), true);
+    const value = O.migrate(await DynastyStore.load(m), true, d.model);
     if (!Object.hasOwn(d.teams, value.me) || value.me !== m.team)
       throw Error('存檔的球隊資料不符，請試用上一個進度。');
     return value;

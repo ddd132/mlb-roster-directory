@@ -1,10 +1,17 @@
 const O=Office,$=id=>document.getElementById(id),esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),money=n=>(n<0?'−':'')+'$'+Math.abs(n).toLocaleString('en-US'),short=n=>(n<0?'−':'')+'$'+(Math.abs(n)/1000000).toFixed(2)+'M';
 const line=(k,v)=>'<div class="line"><span>'+esc(k)+'</span><b>'+esc(v)+'</b></div>',btn=(k,v,cl='')=>'<button class="'+cl+'" data-c="'+k+'">'+esc(v)+'</button>',sel=(arr,id)=>'<select id="'+id+'">'+arr.map(([v,n])=>'<option value="'+esc(v)+'">'+esc(n)+'</option>').join('')+'</select>';
+function playerQuery(value){
+ const q=String(value).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[\s.,'’\-]+/g,'');
+ return q==='大谷'?'ohtani':q==='大谷翔平'?'shoheiohtani':q==='adolischapman'?'aroldischapman':q
+}
+function matchesPlayer(p,q){
+ return !q||playerQuery(p.name).includes(q)||String(p.id).includes(q)
+}
 let imported=null;
 let w,d,tab='A',page=0,current,candidate,undo=null;
 const tabs={A:'一軍',R:'40 人',M:'農場',I:'傷兵',N:'新秀榜',C:'合約',F:'自由市場',T:'交易',W:'讓渡',V:'Rule 5'};
 const policy={win:'即戰力優先',balance:'均衡經營',build:'重建養成'};
-const teamName=t=>w.teams[t]?.name||'自由市場',my=()=>O.club(w),winter=()=>w.phase==='winter',code=t=>O.codes[t]||t;
+const teamName=t=>t==='RET'?'已退休':w.teams[t]?.name||'自由市場',my=()=>O.club(w),winter=()=>w.phase==='winter',code=t=>O.codes[t]||t;
 const day=()=>winter()?w.year+' 年休季':O.date(w.year,w.day);
 const modal=(name,content)=>{$('subject').textContent=name;$('body').innerHTML=content;$('error').textContent='';if(!$('dlg').open)$('dlg').showModal();$('dlg').scrollTop=0};
 const close=()=>$('dlg').close();
@@ -40,7 +47,7 @@ function draw(){
  const scope=tab==='C'?contracts.value:'';
  if(tab==='N')return prospectBoard();
  if(tab==='T'){TradeUI.mount();return}
- const q=$('q').value.trim().toLowerCase(),r=$('role').value,k=$('order').value;
+ const q=playerQuery($('q').value),r=$('role').value,k=$('order').value;
  const all=w.ps.filter(p=>{switch(tab){
  case 'F':return p.s==='F';case 'W':return p.s==='W'||p.s==='D'&&p.t===w.me;case 'V':return O.eligible(p,w.year)&&(winter()||p.t===w.me);
  case 'R':return p.t===w.me&&O.forty(p);
@@ -48,7 +55,7 @@ function draw(){
  default:return p.t===w.me&&p.s===tab
  }});
  const grades=new Map(),rating=p=>{if(!grades.has(p.id))grades.set(p.id,M.report(w,p).overall);return grades.get(p.id)};
- const rows=all.filter(p=>(p.name+' '+p.id).toLowerCase().includes(q)&&(!r||p.r===r)).sort((a,b)=>(tab==='V'?Number(b.t===w.me)-Number(a.t===w.me):0)||(k==='grade'?rating(b)-rating(a):['age','opts'].includes(k)?a[k]-b[k]:b[k]-a[k])||a.id-b.id);
+ const rows=all.filter(p=>matchesPlayer(p,q)&&(!r||p.r===r)).sort((a,b)=>(tab==='V'?Number(b.t===w.me)-Number(a.t===w.me):0)||(k==='grade'?rating(b)-rating(a):['age','opts'].includes(k)?a[k]-b[k]:b[k]-a[k])||a.id-b.id);
  const max=Math.max(1,Math.ceil(rows.length/40));page=Math.max(0,Math.min(page,max-1));
  $('num').textContent=rows.length+' 名球員';$('title').textContent=tabs[tab]+'名單';
  $('guide').textContent=({I:'10／15 天 IL 不占現役，60 天 IL 另釋出 40 人名額。傷癒時若名單已滿，請騰出空位再復出。',A:'選擇球員處理下放、DFA 或續約。年資以整年加剩餘天數顯示。',R:'含一軍及 40 人預備。下放累計達 20 天才會消耗一個選擇權年度。',C:'點選球員查看次季預估。休季可提出仲裁、續約或不續約。',M:'加入 40 人名單可以保護球員。評分為球探估值，不代表最終成就。',F:'報價為一年合約的模擬要求。簽約需有 40 人空位與預算。',V:winter()?'自家球員列在前方。保護想留下的球員，也能從其他球團選一人。':'目前列出自家季末可能被選走的球員。休季開放選人。',W:'讓渡期為兩個模擬日。開季第五天起會有其他球團釋出球員。'})[tab];
@@ -121,7 +128,7 @@ function player(p){
  if(!TradeUI.ready())content+=tradeButton(p);
  if(p.s==='I')content+=line('傷兵名單',p.ilType+' 天 · '+(p.ilType===60?'不占 40 人':'保留 40 人資格'));
  if(p.last&&p.last.season!==w.year)content+='<p>'+p.last.season+(p.last.mlb===false?' 小聯盟　':' 模擬球季　')+p.last.n+(p.r==='P'?' BF':' PA')+'　'+p.last.k+' K　'+p.last.bb+' BB　'+p.last.hr+' HR</p>';
- content+='<details><summary>球探報告與資料依據</summary>'+Dynasty.dim[p.r].map((k,i)=>line(k,report.grades[i]+'　估計 '+report.bands[i].join('–'))).join('')+'<p class="muted">'+esc(({rights:'1995 開季權利候選',affiliate:'1994 附屬球隊推估',released:'歷史離隊事件',intake:'年度補入或落選後簽約',draft:'新人選秀簽約',intl:'國際業餘簽約'})[p.basis])+'。'+(p.src==='prior'?'能力依層級與當期可用資料估算。':'')+(p.initial?'1995 年薪資料 '+money(p.initial)+'。':'沒有配對到 1995 年薪。')+'年資、選擇權和合約長度為模擬估值。</p></details>';
+ content+='<details><summary>球探報告與資料依據</summary>'+Dynasty.dim[p.r].map((k,i)=>line(k,report.grades[i]+'　估計 '+report.bands[i].join('–'))).join('')+'<p class="muted">'+esc(({rights:'1995 開季權利候選',affiliate:'1994 附屬球隊推估',released:'歷史離隊事件',internationalFA:'國際自由球員',intake:'年度補入或落選後簽約',draft:'新人選秀簽約',intl:'國際業餘簽約'})[p.basis])+'。'+(p.src==='prior'?'能力依層級與當期可用資料估算。':'')+(p.initial?'1995 年薪資料 '+money(p.initial)+'。':'沒有配對到 1995 年薪。')+'年資、選擇權和合約長度為模擬估值。</p></details>';
  let action='';
  if(mine&&!winter()){
   if(p.s==='A')action+=O.canDown(w,p)?'<small>'+O.canDown(w,p)+'</small>':btn('down','下放小聯盟');
@@ -132,7 +139,7 @@ function player(p){
  }
  if(mine&&p.s==='M')action+=btn('protect','加入 40 人','go');
  if(!mine&&p.s==='W')action+=btn('claim','申領並承接合約','go');
- if(!mine&&winter()&&tab==='V')action+=btn('draft','Rule 5 選入 · '+money(r.fee),'go');
+ if(!mine&&winter()&&view==='roster'&&tab==='V'&&O.eligible(p,w.year))action+=btn('draft','Rule 5 選入 · '+money(r.fee),'go');
  if(winter()&&can&&p.years===1&&free&&!p.r5)action+=btn('nontender','不提出合約','warn');
  content+='<div class="actions">'+action+'</div>';
  if(TradeUI.ready()&&['A','R','M'].includes(p.s)&&!p.r5){
@@ -233,7 +240,7 @@ $('save').onclick=async()=>{try{const raw=new Blob([JSON.stringify(w)],{type:'ap
  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download='GM_'+w.me+'_'+w.year+'_'+w.day+(zip?'.gm':'.json');document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}catch(e){problem(e)}};
 $('load').onchange=async()=>{try{const file=$('load').files[0];if(!file)return;const buf=await file.arrayBuffer();if(new Uint8Array(buf)[0]===31&&typeof DecompressionStream!=='function')throw Error('這份舊存檔有壓縮。請用支援 gzip 的新版 Safari 或 Chrome 讀取。');
  const input=new Uint8Array(buf)[0]===31?await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text():new TextDecoder().decode(buf);
- const raw=JSON.parse(input),version=raw.v;const a=O.migrate(raw,true);if(!Object.keys(a.teams).every(t=>Object.hasOwn(d.teams,t))||!Object.hasOwn(d.teams,a.me)||!a.ps.every(p=>Number.isSafeInteger(p.id)&&Number.isInteger(p.age)&&Number.isInteger(p.grade)&&Number.isInteger(p.opts))||!Number.isSafeInteger(a.year)||!Number.isSafeInteger(a.day))throw Error('存檔格式不正確');
+ const raw=JSON.parse(input),version=raw.v;const a=O.migrate(raw,true,d.model);if(!Object.keys(a.teams).every(t=>Object.hasOwn(d.teams,t))||!Object.hasOwn(d.teams,a.me)||!a.ps.every(p=>Number.isSafeInteger(p.id)&&Number.isInteger(p.age)&&Number.isInteger(p.grade)&&Number.isInteger(p.opts))||!Number.isSafeInteger(a.year)||!Number.isSafeInteger(a.day))throw Error('存檔格式不正確');
  imported=candidate=a;modal('讀取存檔','<p>'+esc(a.teams[a.me].name)+'　'+a.year+' 年　'+esc(a.phase==='winter'?'休季':'球季中')+'</p>'+(version===5?'<p>舊存檔沒有逐場比分，戰績將從接續日開始計算。</p>':version===4?'<p>將保留原有名單、合約與進度，加入管理階層。季中接手當季僅試評。</p>':'')+btn('yes','確認讀取','go'))
  }catch(e){problem(e)}finally{$('load').value=''}};
 
@@ -250,9 +257,9 @@ function contractView(p){
 let rankTeam='';
 function prospectBoard(){
 
- const q=$('q').value.trim().toLowerCase(),role=$('role').value;
+ const q=playerQuery($('q').value),role=$('role').value;
  const all=O.boardRows(w,w.ps.filter(p=>w.teams[p.t]&&(!rankTeam||rankTeam===p.t)));
- const rows=all.map(({p,r},i)=>({p,r,i})).filter(({p})=>(!role||p.r===role)&&(p.name+' '+p.id).toLowerCase().includes(q));
+ const rows=all.map(({p,r},i)=>({p,r,i})).filter(({p})=>(!role||p.r===role)&&matchesPlayer(p,q));
  const max=Math.max(1,Math.ceil(rows.length/40));page=Math.min(page,max-1);
  $('title').textContent=w.year+' 新秀榜';$('num').textContent='已對應 BA '+all.filter(a=>a.r.rank).length+' 人';
  $('guide').innerHTML=sel([['','全聯盟'],...Object.keys(w.teams).map(t=>[t,teamName(t)])],'rankTeam')+btn('myProspects','本隊新秀')+
