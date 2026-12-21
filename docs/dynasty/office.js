@@ -171,9 +171,12 @@ function fillMine(w,losses=[]){
   const loss=losses[active.length-c.n],plan=w.teams[w.me].arms;
   let pick;
   if(plan&&loss?.r==='P'){
-   const role=plan.role[loss.id],back=plan.back[role]||[],sp=!Season.bull(role)&&Season.starter(loss);
-   const reserves=plan.order.filter(id=>!Season.bull(plan.role[id])&&(Season.starter(by(w,id)||loss)||['SP','SW'].includes(plan.role[id]))).slice(5);
-   const ids=sp?reserves:[...back,...plan.order.filter(id=>Season.bull(plan.role[id])&&plan.role[id]!=='OFF')];
+   const arms=a.filter(q=>q.r==='P'&&forty(q));
+   const ranked=plan.order.map(id=>a.find(q=>q.id===id&&(forty(q)||q.s==='I'))).filter(Boolean);
+   const starters=ranked.filter(q=>!Season.bull(plan.role[q.id])&&(Season.starter(q)||plan.role[q.id]==='SW'));
+   const reserves=starters.slice(5).map(q=>q.id);
+   const sp=starters.slice(0,5).includes(loss);
+   const ids=sp?reserves:arms.filter(q=>!starters.slice(0,5).includes(q)).sort(sort).map(q=>q.id);
    pick=ids.map(id=>[...choices,...fallback.filter(valid)].find(q=>q.id===id)).find(Boolean);
    if(pick&&!available.includes(pick))available.push(pick)
   }
@@ -885,6 +888,7 @@ function commit(w,d,x){
 function migrate(raw,detached=false,model){
  const w=detached?raw:copyWorld(raw);
  if(w.v===4)M.init(w,true);
+ if(w.teams?.[w.me]?.arms)Season.migrateArms(w);
  if(w.v===5){
   Season.init(w);
   M.mail(w,'已啟用逐場戰績','保留原有名單與合約。舊檔缺少逐場比分，戰績及個人數據從讀檔日開始累計。')

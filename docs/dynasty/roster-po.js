@@ -1,4 +1,4 @@
-import { starter, bull } from './arms.js';
+import { starter, bull } from './arms.js?v=34';
 import { canField } from '../draft/fielding.js';
 export function positionsFor(q) {
   const profile = {

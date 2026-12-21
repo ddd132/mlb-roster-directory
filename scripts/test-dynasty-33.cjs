@@ -103,7 +103,54 @@ const d = {
     config,
     rel.filter((q) => q !== rel[1]),
   );
-  assert.equal(config.assignment.CL, rel[2].id);
+  assert.equal(config.assignment.CL, rel[0].id);
+  assert.equal(config.assignment.SU, rel[2].id);
+  config.rotation = [rel[0].id];
+  bullpen(w, config, rel.slice(3).concat(rel[0]));
+  assert(!Object.values(config.assignment).includes(rel[0].id));
+  assert.equal(config.assignment.CL, rel[3].id);
+  assert.equal(config.assignment.SU, rel[4].id);
+  assert.deepEqual(
+    new Set(order),
+    new Set(
+      O.club(w)
+        .filter((p) => p.r === 'P' && O.forty(p))
+        .map((p) => p.id),
+    ),
+  );
+  const legacy = structuredClone(w),
+    old = legacy.teams[w.me].arms;
+  delete old.version;
+  old.back = { CL: [rel[2].id] };
+  old.role[rel[3].id] = 'CL';
+  old.role[rel[4].id] = 'FIRE';
+  old.order.push(
+    ...O.club(legacy)
+      .filter((q) => q.r === 'P' && q.s === 'M')
+      .map((q) => q.id),
+  );
+  const migrated = O.migrate(legacy, true, d.model).teams[w.me].arms;
+  assert.equal(migrated.back, undefined);
+  assert.deepEqual(migrated.order, order);
+  assert.equal(migrated.role[rel[3].id], 'RP');
+  assert.equal(migrated.role[rel[4].id], 'RP');
+  assert.throws(
+    () => O.commit(w, d, { op: 'arms', plan: { order, role: { ...roles, [rel[3].id]: 'CL' } } }),
+    /只能指定一人/,
+  );
+  console.log('PASS 40-man filter, legacy plan, distinct CL/SU and automatic replacements');
+  const injured = structuredClone(w);
+  injured.season.usage[a[1].id] = { until: 60, ilType: 60 };
+  O.health(injured);
+  assert(!Season.planFor(injured).order.includes(a[1].id));
+  assert.equal(Season.slots(injured, Season.planFor(injured))[1], rel[0].id);
+  const tired = structuredClone(w);
+  tired.day = 10;
+  tired.season.usage[rel[1].id] = { pitches: [[9, 30]] };
+  bullpen(tired, config, rel);
+  assert.notEqual(config.assignment.CL, rel[1].id);
+  assert.equal(config.assignment.SU, rel[2].id);
+  console.log('PASS long IL hidden, SP slot retained, tired closer covered');
   const expected = Season.slots(w, Season.planFor(w));
   assert.equal(expected[1], a[1].id);
   w.season.usage[a[1].id] = { until: 15, ilType: 15 };

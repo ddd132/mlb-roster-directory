@@ -57,8 +57,31 @@ const server = http.createServer((req, res) => {
     await click('z-nav-arms');
     await page.waitForSelector('#returnMode');
     await shot('arms');
+    const primary = async (key) => page.locator('#primary' + key).inputValue();
+    const cl = await primary('CL'),
+      su = await primary('SU');
+    assert(+cl && +su && cl !== su);
+    assert.equal(await page.locator('#primaryCL option[value="' + su + '"]').count(), 0);
+    assert.equal(
+      (await page.locator('[data-rank]').count()) + 2,
+      await page.evaluate(() => O.club(w).filter((p) => p.r === 'P' && O.forty(p)).length),
+    );
+    const other = await page
+      .locator('#primaryCL option')
+      .evaluateAll((rows) => rows.find((r) => +r.value && !r.selected).value);
+    await page.selectOption('#primaryCL', other);
+    assert.equal(await primary('SU'), su);
+    const first = await page.locator('[data-rank]').first().getAttribute('data-rank');
+    await page.locator('[data-rank]').first().selectOption('2');
+    assert.equal(await page.locator('[data-rank]').nth(1).getAttribute('data-rank'), first);
     await move('gm-save');
     assert(await page.evaluate(() => w.teams[w.me].arms.order.length > 10));
+    await page.reload();
+    await ready();
+    await click('z-nav-arms');
+    assert.equal(await primary('CL'), other);
+    assert.equal(await primary('SU'), su);
+    assert.equal(await page.locator('[data-rank]').nth(1).getAttribute('data-rank'), first);
     await move('gm-reset');
     await click('z-nav-october');
     await page.waitForSelector('#poYear');

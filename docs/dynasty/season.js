@@ -9,8 +9,8 @@ import {addGameTotals,blankStats,BAT_KEYS,PITCH_KEYS,rates,innings,fieldTotals} 
 import {warEnvironment,playerWar} from '../draft/war.js';
 const divisions={'美東':'BAL BOS DET NYA TOR','美中':'CHA CLE KCA MIN ML4','美西':'CAL OAK SEA TEX','國東':'ATL FLO MON NYN PHI','國中':'CHN CIN HOU PIT SLN','國西':'COL LAN SDN SFN'};
 const teams=Object.values(divisions).join(' ').split(' ');
-import {planFor,manage,bullpen,bull} from './arms.js';
-export {planFor,slots,roles,savePlan,starter,bull} from './arms.js';
+import {planFor,manage,bullpen,bull} from './arms.js?v=34';
+export {planFor,rotationPool,migrateArms,slots,roles,savePlan,starter,bull} from './arms.js?v=34';
 import {alignment,groups,league,calendar,rename} from './history.js';
 export {groups};
 export {expand,expansionPool,expansionDue} from './expansion.js';
@@ -268,7 +268,7 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
   const recent=(s.usage[p.id]?.starts||[]).filter(d=>day-d<=10).length;
   if(recent<9)config.dynastyBats.set(p.id,20-recent)
  }
- bullpen(w,config,pen);
+ bullpen(w,config,pen.length?pen:short);
  config.dynastyPen=new Set(arms.filter(p=>focus.has(p.id)&&!canStart(p)).map(p=>p.id));
  const roster=[...new Set(ids([...hitters,...arms.filter(p=>p.id===starterId||config.rotation.includes(p.id)||available(p)||short.includes(p))]))];
  club.roster=roster;
@@ -411,8 +411,8 @@ export function beginPlayoffs(w){
  w.phase='postseason';
  return true
 }
-import {rosterDay,eligible} from './roster-po.js';
-export {positionsFor,eligible,autoRoster,quota,registerPO} from './roster-po.js';
+import {rosterDay,eligible} from './roster-po.js?v=34';
+export {positionsFor,eligible,autoRoster,quota,registerPO} from './roster-po.js?v=34';
 const isStarter=q=>q.r==='P'&&(q.pos==='SP/DH'||q.career.units[0].mu[4]>=49);
 export function availableStarters(w){
  const p=w.season.post,game=nextGames(p).find(g=>g.pair.includes(w.me));

@@ -12,17 +12,84 @@ const Dugout = (() => {
   let draft;
   function rotation() {
     draft = Season.planFor(w);
+    const pool = Season.rotationPool(draft);
+    const pen = draft.list
+      .filter((q) => q.s === 'A' && !pool.slice(0, 5).includes(q) && !['CL', 'SU'].includes(draft.role[q.id]))
+      .sort((a, b) => Number(pool.includes(a)) - Number(pool.includes(b)) || b.grade - a.grade);
+    if (!w.teams[w.me].arms)
+      for (const key of ['CL', 'SU']) {
+        const q = pen.shift();
+        if (q) draft.role[q.id] = key;
+      }
     return paint();
   }
   function paint() {
-    const { role, order, list, back } = draft,
-      arms = list.map((q) => [q.id, q.name]),
-      r = w.season.byTeam[w.me];
+    const { list, role } = draft;
+    const depth = Season.rotationPool(draft),
+      starters = depth.slice(0, 5);
+    const primary = (q) => ['CL', 'SU'].includes(role[q.id]);
+    const label = (q) =>
+      q.s === 'I' || w.season.usage[q.id]?.until > w.day ? '傷停' : q.s === 'A' ? '一軍' : '40 人';
+    const rows = list.filter((q) => !primary(q) && !depth.includes(q));
+    const choices = Object.entries(Season.roles)
+      .map(([key, title]) => {
+        const selected = list.find((q) => role[q.id] === key);
+        const options = list
+          .filter((q) => !starters.includes(q) && (!primary(q) || q === selected))
+          .map((q) => [q.id, q.name + ' · ' + label(q)]);
+        return (
+          '<label>' +
+          title +
+          '　' +
+          key +
+          select('primary' + key, [[0, '自動安排'], ...options], selected?.id || 0) +
+          '</label>'
+        );
+      })
+      .join('');
+    const rank = (q, i) => {
+      const numbers = Array.from({ length: depth.length + (i < 0 ? 1 : 0) }, (_, n) => [
+        n + 1,
+        (n < 5 ? '先發 ' : '備位 ') + (n + 1),
+      ]);
+      return (
+        '<div class="arow" id="a' +
+        q.id +
+        '"><div><b>' +
+        esc(q.name) +
+        '</b><small>' +
+        label(q) +
+        ' · ' +
+        (Season.starter(q) ? 'SP' : 'RP') +
+        ' · ' +
+        q.grade +
+        '</small></div><select aria-label="' +
+        esc(q.name) +
+        ' 先發順位" data-rank="' +
+        q.id +
+        '">' +
+        opt([[0, '自動後援'], ...numbers], i + 1) +
+        '</select></div>'
+      );
+    };
     const slots = Season.slots(w, draft);
-    const dates = next6(w.season, w.me).slice(0, 7);
+    const soon = next6(w.season, w.me)[0],
+      r = w.season.byTeam[w.me];
+    const next = soon
+      ? '<p>下場先發　' + O.date(w.year, soon.day).slice(5) + '　' + name(slots[(r.w + r.l) % 5]) + '</p>'
+      : '';
     return (
-      head('PITCHING STAFF　/　' + code(w.me), '先發輪值與牛棚') +
-      '<section class="panel"><div class="flex"><h3>預定先發</h3>' +
+      head('PITCHING STAFF　/　' + code(w.me), '投手調度') +
+      '<div class="panel"><div class="arsave"><b>一軍與 40 人名單 · ' +
+      list.length +
+      ' 人</b>' +
+      btn('gm-reset', '交給教練') +
+      btn('gm-save', '儲存調度', 'go') +
+      '</div>' +
+      '<div class="primary34">' +
+      choices +
+      '</div><p>兩位正選各一人。缺陣時，由其餘可用的後援投手遞補。</p>' +
+      '<div class="flex"><h3>先發輪值</h3>' +
       select(
         'returnMode',
         [
@@ -31,92 +98,44 @@ const Dugout = (() => {
         ],
         draft.mode,
       ) +
-      '</div><div class="upcoming">' +
-      dates
-        .map(({ day, pair }, i) => {
-          const n = (r.w + r.l + i) % 5;
-          return (
-            '<article><small>' +
-            O.date(w.year, day).slice(5) +
-            '　' +
-            pair.map(code).join(' @ ') +
-            '</small><b>SP' +
-            (n + 1) +
-            '　' +
-            name(slots[n]) +
-            '</b></article>'
-          );
-        })
-        .join('') +
-      '</div><p>前五名先發輪替，後續順位依序補缺。純後援改為固定先發時採短局數開局。預覽依目前健康及登錄狀態，實際出賽會檢查休息日。</p></section>' +
-      '<section class="panel"><h3>牛棚替補順序</h3><p>先在下方指定固定角色，這裡設定原人選缺陣時的遞補順序。</p>' +
-      ['CL', 'SU', 'FIRE', 'LR', 'MR']
-        .map(
-          (key) =>
-            '<div class="arow"><b>' +
-            Season.roles[key] +
-            '</b>' +
-            [0, 1, 2].map((i) => select(key + i, [[0, '替補 ' + (i + 1)], ...arms], back[key]?.[i])).join('') +
-            '</div>',
-        )
-        .join('') +
-      '</section>' +
-      '<div class="panel"><div class="arsave"><b>全組織投手 · ' +
-      arms.length +
-      '</b>' +
-      btn('gm-reset', '交給教練') +
-      btn('gm-save', '儲存調度', 'go') +
       '</div>' +
-      list
-        .map(
-          (q, i) =>
-            '<div class="arow" id="a' +
-            q.id +
-            '"><input aria-label="順位" type="number" min="1" max="' +
-            list.length +
-            '" data-rank="' +
-            q.id +
-            '" value="' +
-            (i + 1) +
-            '"><div><b>' +
-            esc(q.name) +
-            '</b><small>' +
-            esc(O.status[q.s]) +
-            ' · ' +
-            (Season.starter(q) ? 'SP' : 'RP') +
-            ' · ' +
-            q.grade +
-            '　' +
-            (w.season.usage[q.id]?.until > w.day ? '傷停' : q.s === 'A' ? '可用' : '') +
-            '</small></div>' +
-            select('role' + q.id, Object.entries(Season.roles), role[q.id]) +
-            '<div>' +
-            btn('gm-up-' + q.id, '↑') +
-            btn('gm-down-' + q.id, '↓') +
-            '</div></div>',
-        )
-        .join('') +
+      next +
+      starters.map(rank).join('') +
+      (depth.length > 5
+        ? '<h3>先發備位</h3>' +
+          depth
+            .slice(5)
+            .map((q, i) => rank(q, i + 5))
+            .join('')
+        : '') +
+      '<h3>自動後援</h3><p>前五順位負責先發。第六順位起依序補缺，未排先發時可支援牛棚。40 人名單球員須登錄一軍才能出賽。</p>' +
+      rows.map((q) => rank(q, -1)).join('') +
       '</div>'
     );
   }
   function collect() {
     draft.mode = $('returnMode').value;
-    for (const id of draft.order) draft.role[id] = $('role' + id).value;
-    for (const key of ['CL', 'SU', 'FIRE', 'LR', 'MR'])
-      draft.back[key] = [0, 1, 2].map((i) => +$(key + i).value).filter(Boolean);
-  }
-  function reorder(id, to) {
-    collect();
-    const a = draft.list,
-      i = a.findIndex((q) => q.id === id);
-    if (!Season.starter(a[i]) && (!draft.role[id] || draft.role[id] === 'auto')) draft.role[id] = 'SW';
-    a.splice(Math.max(0, Math.min(to, a.length - 1)), 0, ...a.splice(i, 1));
-    draft.order = a.map((q) => q.id);
-    $('orgview').innerHTML = paint();
-    $('a' + id).scrollIntoView({ block: 'center' });
   }
   document.addEventListener('change', (e) => {
-    if (e.target.dataset.rank) reorder(+e.target.dataset.rank, +e.target.value - 1);
+    const el = e.target;
+    if (!el.dataset.rank && !['primaryCL', 'primarySU'].includes(el.id)) return;
+    collect();
+    const id = +el.dataset.rank;
+    if (id) {
+      const depth = Season.rotationPool(draft).filter((q) => q.id !== id);
+      const q = draft.list.find((q) => q.id === id),
+        target = +el.value;
+      draft.role[id] = target ? 'SW' : 'RP';
+      if (target) depth.splice(target - 1, 0, q);
+      draft.list = depth.concat(draft.list.filter((q) => !depth.includes(q)));
+      draft.order = draft.list.map((q) => q.id);
+    } else {
+      const key = el.id.slice(-2);
+      for (const q of draft.list) if (draft.role[q.id] === key) draft.role[q.id] = 'RP';
+      if (+el.value) draft.role[+el.value] = key;
+    }
+    $('orgview').innerHTML = paint();
+    if (id) $('a' + id)?.scrollIntoView({ block: 'nearest' });
   });
   function expansion() {
     const a = w.expansion,
@@ -305,12 +324,11 @@ const Dugout = (() => {
   function command(k) {
     if (Progress.pending) throw Error('進度儲存中，請稍候');
     const [, op, id] = k.split('-');
-    if (op === 'up' || op === 'down') return reorder(+id, draft.order.indexOf(+id) + (op === 'up' ? -1 : 1));
     if (op === 'save' || op === 'reset') {
       collect();
       return move({
         op: 'arms',
-        plan: op === 'reset' ? null : { order: draft.order, back: draft.back, role: draft.role, mode: draft.mode },
+        plan: op === 'reset' ? null : { order: draft.order, role: draft.role, mode: draft.mode },
       });
     }
     if (op === 'expand' || op === 'auto')
@@ -494,9 +512,17 @@ const Dugout = (() => {
       let item = summaries.get(year);
       if (!item || item.raw !== raw) {
         const p = raw.includes('"post":') ? JSON.parse(raw).post : null;
-        item = { raw, year: Number(year), post: p && {
-          field: p.field, byTeam: p.byTeam, winner: p.winner, names: p.names, rounds: p.rounds
-        }};
+        item = {
+          raw,
+          year: Number(year),
+          post: p && {
+            field: p.field,
+            byTeam: p.byTeam,
+            winner: p.winner,
+            names: p.names,
+            rounds: p.rounds,
+          },
+        };
       }
       next.set(year, item);
       add(item);
@@ -546,7 +572,7 @@ const Dugout = (() => {
         const a = stat[role];
         if (!a.G) continue;
         for (const [k, n] of Object.entries(a)) totals[k] = (totals[k] || 0) + n;
-        items += line(y + ' ' + franchiseCode(t,y) + (win ? ' 🏆' : ''), display(a));
+        items += line(y + ' ' + franchiseCode(t, y) + (win ? ' 🏆' : ''), display(a));
       }
       if (items) body += items + line('生涯', display(totals));
     }
