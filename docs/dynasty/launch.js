@@ -19,7 +19,7 @@ async function startLeague(){
   try {
     if(typeof Office==='undefined'||typeof render5!=='function'||typeof render!=='function')throw Error('遊戲程式載入不完整');
     status.textContent='讀取 1995 年聯盟資料…';
-    globalThis.Season=await import('./season.js?v=29-pen');
+    globalThis.Season=await import('./season.js?v=33');
     const [talent,ranks,league]=await Promise.all(['talent','ranks','league'].map(dataFile));
     Growth.load(talent);Prospects.load(ranks);
     const {columns,counts,...meta}=league;
@@ -38,6 +38,7 @@ async function startLeague(){
     if(!w)return;
     O.validate(w);
     const honors = !w.dismissed && new URLSearchParams(location.search).get('view') === 'honors';
+    if(october())view='october';
     if(honors) Front.openHonors();
     render();
     showGame();
@@ -54,7 +55,7 @@ async function startLeague(){
 async function simulate(action){
   if(working)return;
   working=true;
-  $('busy-label').textContent=action.op==='next'?'正在準備新球季…':'正在推進聯盟日曆…';
+  $('busy-label').textContent=action.op==='playoffs'?'正在模擬季後賽…':action.op==='next'?'正在準備新球季…':'正在推進聯盟日曆…';
   $('busy').hidden=false;
   document.querySelector('header').inert=true;
   $('game').inert=true;
@@ -70,7 +71,8 @@ async function simulate(action){
       d.intake=data
     }
     const result=await calculate(action);
-    preview(action,result)
+    if(action.manual&&result.season.post?.live){candidate=result;working=false;cmd('yes')}
+    else preview(action,result)
   }catch(err){problem(err)}
   finally{
     $('busy').hidden=true;
@@ -82,11 +84,11 @@ async function simulate(action){
 startLeague();
 
 async function calculate(action){
- if(action.op!=='clock'||typeof Worker==='undefined'||!globalThis.structuredClone)return O.commit(w,d,action);
- const end=Math.min(w.day+action.days,O.rules(w.year).len);
+ if(!['clock','playoffs'].includes(action.op)||typeof Worker==='undefined'||!globalThis.structuredClone)return O.commit(w,d,action);
+ const end=Math.min(w.day+(action.days||0),O.rules(w.year).len);
  let worker;
  try{
-  worker=new Worker('./simulate.js?v=29-pen');
+  worker=new Worker('./simulate.js?v=33');
   return await new Promise((resolve,reject)=>{
    worker.onerror=e=>{e.preventDefault();resolve(null)};
    worker.onmessage=({data})=>{

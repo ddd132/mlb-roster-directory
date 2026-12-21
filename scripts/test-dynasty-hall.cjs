@@ -52,6 +52,9 @@ for (let i = 0; i < 30 && w.phase === 'season'; i++) {
   else move('clock', { days: 200 });
   assert(O.club(w).every((p) => !club().retiredNumbers.includes(p.jerseyNumber)));
 }
+assert.equal(w.phase, 'postseason');
+move('playoffs', { scope: 'all' });
+move('offseason');
 assert.equal(w.phase, 'winter');
 assert(w.season.series.mvp);
 assert(

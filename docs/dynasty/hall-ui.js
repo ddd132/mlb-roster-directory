@@ -73,7 +73,7 @@ const HallUI = (() => {
       ) +
       '<input id="hMin" type="number" placeholder="最低 WAR" aria-label="最低 WAR"></div></div>' +
       '<section id="hGrid"></section><p class="muted">效力季數與終身效力標記僅依存檔內的大聯盟出賽紀錄判定，背號由遊戲分配。舊球季缺少的獎項不回推。自創成員不列入模擬成績。</p>' +
-      '<details><summary>評獎與世界大賽規則</summary><p>各聯盟按單隊 WAR 選出 MVP、投手 WAR 選賽揚，另選 16 名野手與 12 名投手為全明星。各守位依 DRS 選金手套，依壘打數加保送與觸身球選銀棒。完整球季由兩聯盟戰績第一名進行七戰四勝制世界大賽，冠軍隊出賽者取得冠軍，依系列賽投打貢獻選出 MVP。季後賽不併入例行賽總帳。</p></details>'
+      '<details><summary>評獎與世界大賽規則</summary><p>各聯盟按單隊 WAR 選出 MVP、投手 WAR 選賽揚，另選 16 名野手與 12 名投手為全明星。各守位依 DRS 選金手套，依壘打數加保送與觸身球選銀棒。由兩聯盟冠軍進行七戰四勝制世界大賽，冠軍隊在世界大賽出賽的球員取得冠軍，依系列賽投打貢獻選出 MVP。季後賽不併入例行賽總帳。</p></details>'
     );
   }
   function filter() {

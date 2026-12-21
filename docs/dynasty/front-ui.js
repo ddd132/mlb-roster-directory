@@ -366,7 +366,7 @@ const Front = (() => {
     if (years.some((x) => x.manager && x.manager !== w.me)) scopes.managed = '歷任球隊';
     scopes.all = '全聯盟';
     const league = awardScope === 'all';
-    const keys = ['cy', 'mvp', 'wsMvp', 'glove', 'silver', 'star', 'champion'];
+    const keys = ['cy', 'mvp', 'csMvp', 'wsMvp', 'glove', 'silver', 'star', 'champion'];
     const counts = Object.fromEntries(keys.map((k) => [k, 0]));
     const seasons = years.map((x) => {
       const club = awardScope === 'managed' ? x.manager : w.me;

@@ -1,5 +1,6 @@
 'use strict';
 const Amateur=(()=>{
+ const pros={"112681": [1996, "Francisco Cordova", 23, "P"], "114080": [1996, "Osvaldo Fernandez", 27, "P"], "115586": [1997, "Shigetoshi Hasegawa", 28, "P"], "121215": [1997, "Ricardo Rincon", 26, "P"], "134180": [1998, "Masato Yoshii", 32, "P"], "277408": [2000, "Kazuhiro Sasaki", 31, "P"], "400085": [2001, "Ichiro Suzuki", 27, "RF"], "408193": [2002, "Kaz Ishii", 28, "P"], "425686": [2003, "Hideki Matsui", 28, "LF"], "430565": [2004, "Kazuo Matsui", 28, "SS"], "430788": [2004, "Akinori Otsuka", 31, "P"], "435338": [2005, "Tadahito Iguchi", 30, "2B"], "492706": [2006, "Kenji Johjima", 29, "C"], "493137": [2007, "Daisuke Matsuzaka", 26, "P"], "506606": [2007, "Hideki Okajima", 31, "P"], "493120": [2008, "Kosuke Fukudome", 30, "RF"], "493131": [2008, "Masa Kobayashi", 33, "P"], "493133": [2008, "Hiroki Kuroda", 32, "P"], "493351": [2008, "Alexei Ramirez", 26, "2B"], "493157": [2009, "Koji Uehara", 33, "P"], "499877": [2009, "Kenshin Kawakami", 33, "P"], "612672": [2012, "Wei-Yin Chen", 26, "P"], "547874": [2012, "Hisashi Iwakuma", 30, "P"], "493128": [2012, "Munenori Kawasaki", 30, "SS"], "506433": [2012, "Yu Darvish", 25, "P"], "493114": [2012, "Norichika Aoki", 29, "RF"], "547943": [2013, "Hyun Jin Ryu", 25, "P"], "628329": [2014, "Rusney Castillo", 26, "CF"], "547989": [2014, "José Abreu", 26, "1B"], "547888": [2014, "Masahiro Tanaka", 25, "P"], "628356": [2015, "Jung Ho Kang", 27, "3B"], "628317": [2016, "Kenta Maeda", 27, "P"], "493200": [2016, "Seunghwan Oh", 33, "P"], "579328": [2019, "Yusei Kikuchi", 27, "P"], "673451": [2020, "Shogo Akiyama", 31, "LF"], "547942": [2020, "Kwang Hyun Kim", 31, "P"], "685493": [2020, "Shun Yamaguchi", 32, "P"], "673490": [2021, "Ha-Seong Kim", 25, "SS"], "660261": [2023, "Shintaro Fujinami", 28, "P"], "807799": [2023, "Masataka Yoshida", 29, "LF"], "673540": [2023, "Kodai Senga", 29, "P"], "684007": [2024, "Shota Imanaga", 30, "P"], "673513": [2024, "Yuki Matsui", 28, "P"], "808982": [2024, "Jung Hoo Lee", 25, "CF"], "672960": [2026, "Kazuma Okamoto", 29, "3B"], "547973": [2010, "Aroldis Chapman", 22, "P"], "808967": [2024, "Yoshinobu Yamamoto", 25, "P"], "673548": [2022, "Seiya Suzuki", 27, "RF"]};
  const I=typeof require==='function'?require('./international'):International;
  const ranks=typeof require==='function'?require('./prospects'):Prospects;
  const opening='CAL SDN SEA CHN OAK FLO TEX COL ML4 PIT DET SLN MIN PHI BOS SFN TOR NYN KCA LAN BAL HOU CLE CHA ATL NYA MON CIN'.split(' ');
@@ -49,7 +50,7 @@ const Amateur=(()=>{
  function internationalRows(year,data){
   const rows=[...(I.add[year]||[]),...data[1]];
   if(year===2014)rows.unshift(acuna);
-  return rows.filter(([id])=>!corrections[id]||corrections[id]===year)
+  return rows.filter(([id])=>!pros[id]).filter(([id])=>!corrections[id]||corrections[id]===year)
  }
  function pool(w,d,kind){
   const data=d.classes?.[w.year]||(w.year>2026?fictional(w.year):null);
@@ -175,6 +176,6 @@ const Amateur=(()=>{
   delete a.payroll;note(w,result);
   if(intl?a.intlDone:a.draftDone)M.mail(w,intl?'國際業餘簽約結束':'新人選秀結束',result+' 已簽新秀可在農場及招募紀錄查看。','球探總監')
  }
- return {init,gate,pool,run,report,I,ranks,internationalRows}
+ return {init,pros,gate,pool,run,report,I,ranks,internationalRows}
 })();
 if(typeof module==='object')module.exports=Amateur;

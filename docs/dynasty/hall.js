@@ -2,6 +2,7 @@
 const TeamHall = (() => {
   const labels = {
     champion: '世界大賽冠軍',
+    csMvp:'聯盟冠軍賽 MVP',
     wsMvp: '世界大賽 MVP',
     mvp: 'MVP',
     cy: '賽揚獎',
@@ -42,11 +43,11 @@ const TeamHall = (() => {
     const records = {},
       teams = {},
       players = {};
-    for (const id of Season.teams) {
+    for (const id of Object.keys(s.byTeam)) {
       const team = s.byTeam[id],
         by = (role) => Object.fromEntries(Object.entries(team.stats).map(([pid, a]) => [pid, a[role]]));
       records[id] = { regular: team, bat: by('bat'), awardPitch: by('pitch'), field: by('field') };
-      teams[id] = { id, league: Season.league(id) };
+      teams[id] = { id, league: Season.league(id,s) };
       for (const pid in team.stats) players[pid] = { defense: {}, roles: ['hitting'], fieldPositions: [] };
     }
     const env = Season.warEnvironment({ year: s.year, league: { records } }, { players }, { teams });
@@ -74,7 +75,7 @@ const TeamHall = (() => {
       if (!row.includes(key)) row.push(key);
     }
     for (const lg of ['AL', 'NL']) {
-      const pool = candidates.filter((x) => Season.league(x.team) === lg);
+      const pool = candidates.filter((x) => Season.league(x.team,s) === lg);
       function best(list, k, award, count = 1) {
         const seen = new Set();
         for (const x of list.sort((a, b) => b[k] - a[k] || a.id - b.id)) {
@@ -103,6 +104,7 @@ const TeamHall = (() => {
         if (pos !== 'DH') best(group, 'defense', 'glove');
       }
     }
+    for(const x of s.post?.rounds.find(r=>r.key==='CS')?.series||[])if(x.mvp)grant(x.winner,x.mvp,'csMvp');
     if (series) {
       for (const id of series.players) grant(series.winner, id, 'champion');
       grant(series.winner, series.mvp, 'wsMvp');
@@ -144,7 +146,7 @@ const TeamHall = (() => {
   function finish(w, d, D) {
     const s = w.season,
       war = warFor(s);
-    s.series = Season.worldSeries(w, d, D);
+    s.series ??= null;
     s.honors = awards(s, war, s.series);
     record(w, s, war);
   }

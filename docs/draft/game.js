@@ -1,7 +1,7 @@
 import { baserunningProfile, clamp, countAfterCall, matchup, samplePitch, seeded, stealChances } from "./model.js";
 import { battingValue } from "./draft.js";
 import { canRemovePitcher, chooseReliever, defenseSlots, eligibleSlot, fieldTeam, leagueStarter, pitcherFatigue, recentLoad,
-  injuryReplacement, restingReliever } from "./lineup.js?v=27-dev";
+  injuryReplacement, restingReliever } from "./lineup.js?v=33";
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { boxScore } from "./box-score.js";
 import { fieldingPlay, fieldingSkill, fieldingValue, fieldingZone, isOutfield, positionFit } from "./fielding.js";
@@ -142,7 +142,7 @@ function considerPitcher(context, team, opening = false, forced = "") {
     && (current.entry.inning <= 5 || current.entry.inning <= 7 && Math.abs(lead) >= 4 && pitcherUsage(pitcher).longRelief);
   // A clean outing earns extra runway. Use pitches, not a fixed inning boundary.
   // Substitutions happen between hitters. Reserve one average PA below the ceiling.
-  const startLimit = isStarter ? workloadPlan.maxPitches - 4 : 0;
+  const startLimit = isStarter ? Math.min(pitcher.opener?42:125,team.pitchLimit||125,workloadPlan.maxPitches) - 4 : 0;
   const limit = isStarter ? Math.min(startLimit, dominant ? startLimit :
     workloadPlan.pitches + clamp(15 - current.outs, 0, 2) + clamp(workloadPlan.target - 16, -2, 1))
     : bulk ? 42 : schedule.postseason ? 32 : 27;
@@ -186,7 +186,7 @@ function considerPitcher(context, team, opening = false, forced = "") {
     && current.id !== team.closer && team.active.has(team.closer) && !team.used.has(team.closer);
   if (!forced && !relay && !preserve && current.pitches + workload * 0.30 < limit) return;
   const choice = chooseReliever(team, pool, usage[team.side], schedule,
-    { inning: state.inning, lead, outs: state.outs, runners, crisis, homeTie }, Boolean(forced));
+    { inning: state.inning, lead, outs: state.outs, runners, crisis, homeTie, left:pool.players[context.teams[other(team.side)].lineup[context.teams[other(team.side)].order%9].id].bats==='L' }, Boolean(forced));
   if (!choice && schedule.dynasty && forced) {
     // No mid-game call-ups. Only unused, healthy members of the game-day bench.
     const blowout = context.year >= 2023 ? lead <= -8 || (state.inning >= 9 && lead >= 10) : Math.abs(lead) >= 6;
@@ -343,7 +343,7 @@ function runEvent(context, batting, pitching) {
   const lead = state.score[batting.side] - state.score[pitching.side];
   const chances = stealChances(profile, { base, inning: state.inning, outs: state.outs, lead,
     pitcherFactor: pitcher.pitcherFactor, throwing: catchSkill.throwing, stealDefense: catchSkill.stealDefense });
-  if (!chances || !sample(context, event.detail, "嘗試盜壘", chances.attempt)) return;
+  if (!chances || context.command!=="steal" && !sample(context, event.detail, "嘗試盜壘", chances.attempt)) return;
   state.bases[base] = null;
   const stole = sample(context, event.detail, "盜壘成功", chances.success);
   const neutralStole = event.detail.at(-1).roll < chances.neutral;
@@ -613,12 +613,12 @@ function plateAppearance(context, batting, pitching) {
   const newRunner = runnerFor(batter.id, pitcher.id);
   const margin = Math.abs(state.score[batting.side] - state.score[pitching.side]);
   const first = !state.balls && !state.strikes;
-  if (first && state.inning >= 4 && margin <= 3 && !state.bases[0] && (state.bases[1] || state.bases[2])
+  if (context.command==="ibb"||first && state.inning >= 4 && margin <= 3 && !state.bases[0] && (state.bases[1] || state.bases[2])
       && batter.hitting.ability >= 75 && sample(context, event.detail, "故意四壞", 0.215)) {
     firstBase(state, newRunner, event.scored);
     event.outcome = "IBB";
-  } else if (first && state.inning >= 6 && margin <= 1 && state.outs < 2 && state.bases[0] && !state.bases[2]
-      && sample(context, event.detail, "嘗試觸擊", 0.15)) {
+  } else if (first && (context.command==="bunt"||state.inning >= 6 && margin <= 1 && state.outs < 2 && state.bases[0] && !state.bases[2])
+      && (context.command==="bunt"||sample(context, event.detail, "嘗試觸擊", 0.15))) {
     event.pitches.push({ type: "FF", result: 4, balls: state.balls, strikes: state.strikes, afterBalls: 0, afterStrikes: 0 });
     current.pitches++;
     state.outs++;
@@ -693,7 +693,7 @@ function adjustLeagueMatchup(match, context, batter, pitcher, batting, pitching,
   const conversion = !starter && canStart(pitcher) ? arm?.conversion ?? 0 : 0;
   const reliefDelta = (forcedRest ? 0.50 : 0) + (overuse ? 0.33 : 0) - conversion;
   const pitcherFip = (arm?.projection ?? 4.90) + reliefDelta;
-  const edge = state.home === batting.side ? 0.035 : -0.035;
+  const edge = schedule.neutral ? 0 : state.home === batting.side ? 0.035 : -0.035;
   // matchup already combines both handedness splits. Only game conditions move all four rates.
   const situation = exposure + edge + reliefDelta * 1.085 / 4.40;
   const { league } = pool;
@@ -739,6 +739,38 @@ function beginHalf(context) {
   for (const slot of pitching.lineup) {
     if (!pool.players[slot.id]) throw new Error("守備球員未出現在本局快照");
   }
+}
+
+// Replay an immutable game seed up to the next requested decision. Never commit a partial box.
+function dugout(context,bat,pit){
+ const {schedule,state,pool}=context, control=schedule.control;
+ if(!control)return;
+ const i=context.turn=(context.turn??-1)+1,team=context.teams[control.side],off=team===bat;
+ const slot=bat.lineup[bat.order%9],arm=pit.pitching.at(-1),bench=team.bench.filter(id=>team.active.has(id)&&!team.used.has(id)&&!team.injured.has(id));
+ const key=state.inning*2+state.side;
+ const canChange=context.year<2020 ? arm.bf>0||state.inning>(arm.entry?.inning??1) : canRemovePitcher(arm,state.inning);
+ const critical=state.inning>9||state.inning>=7&&Math.abs(state.score[0]-state.score[1])<=1||state.bases.every(Boolean)||arm.pitches>=90;
+ if(i>=control.from&&(control.mode==='start'||i>control.from&&(control.mode==='pa'||control.mode==='half'&&key!==control.half||control.mode==='key'&&critical))){
+  const live={i,key,off,state,arm,slot,lineup:team.lineup,bench,canChange,lines:context.lines,
+   events:context.events.filter(e=>e.type==='pa'||e.type==='run'||e.type==='change'&&e.from).slice(-5).map(e=>[e.batter||e.to||e.runner,e.outcome])};
+  throw Object.assign(Error('戰術暫停'),{live:structuredClone(live)})
+ }
+ const x=control.actions[i];context.command=x?.op;
+ if(!x||x.op==='auto')return;
+ const p=pool.players[x.id];
+ if(x.op==='bunt'&&(!state.bases.some(Boolean)||state.outs>=2))throw Error('犧牲觸擊需要壘上有人且不足兩出局');
+ if(x.op==='steal'&&!(state.bases[1]&&!state.bases[2]||state.bases[0]&&!state.bases[1]))throw Error('目前沒有可盜二壘或三壘的跑者');
+ if(x.id&&!bench.includes(x.id))throw Error('替補已出賽或不在名單');
+ if(x.op==='pitch'){
+  if(off||!p?.roles.includes('pitching')||!canChange||team.locked?.[x.id]==='SP'||restingReliever(context.usage[team.side][x.id],schedule.day)||schedule.day-(context.usage[team.side][x.id]?.lastStart??-10)<4)throw Error('請確認投手休息天數及最低打席限制');
+  switchPitcher(context,team,p,'GM 指定換投')
+ }
+ if(['hit','run','def'].includes(x.op)){
+  const at=x.op==='run'?state.bases.findIndex(r=>r?.id===x.out):null;
+  const old=x.op==='hit'?slot:team.lineup.find(a=>a.id===x.out);
+  if(!old||at===-1||!p?.roles.includes('hitting')||!(old.position==='DH'||p.fieldPositions.includes(old.position)))throw Error('請選可接替原守位的野手');
+  swapHitter(context,team,old,p,x.op==='hit'?'PH':x.op==='run'?'PR':'DEF','GM 指定換人',at)
+ }
 }
 
 export function simulateGame(save, pool, schedule) {
@@ -794,8 +826,9 @@ export function simulateGame(save, pool, schedule) {
       continue;
     }
     if (!schedule.clubs) checkInjury(context, batting, pitching);
-    considerPitcher(context, pitching);
-    tactics(context, batting, pitching);
+    dugout(context,batting,pitching);
+    if(!['pitch','hold','ibb'].includes(context.command))considerPitcher(context, pitching);
+    if(!context.command||context.command==='auto')tactics(context, batting, pitching);
     const outsBeforeRunning = state.outs;
     runEvent(context, batting, pitching);
     if (state.outs < 3 && !gameIsOver(state)) {

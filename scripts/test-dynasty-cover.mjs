@@ -41,7 +41,7 @@ for(const pos of ['LF','CF','RF']){
  for(const k of ['LF','CF','RF'])assert(field.includes(k));
 }
 console.log('PASS all three outfield directions with no roster change');
-const moduleText=source('season').replaceAll("'../draft/","'"+new URL('../docs/draft/',import.meta.url).href)+'\nexport {makePlayer}';
+const moduleText=source('season').replaceAll("'./","'"+new URL('../docs/dynasty/',import.meta.url).href).replaceAll("'../draft/","'"+new URL('../docs/draft/',import.meta.url).href)+'\nexport {makePlayer}';
 const {makePlayer}=await import('data:text/javascript;base64,'+Buffer.from(moduleText).toString('base64'));
 for(const pos of ['LF','CF','RF']){
  const p=makePlayer({...w.ps[5],pos},{},D,2012,{});

@@ -54,11 +54,11 @@ export function catcherRest(player, row, day, postseason) {
 export function leagueStarter(ids, config, pool, usage, scheduled, side) {
   const club = scheduled.clubs[side];
   const rotation = config.rotation.slice(0, scheduled.postseason ? 4 : 5);
-  const offset = scheduled.postseason ? 0 : club.games % rotation.length;
+  const offset = config.chosen || scheduled.postseason ? 0 : club.games % rotation.length;
   const rotated = rotation.slice(offset).concat(rotation.slice(0, offset));
   const arms = orderPitchers(starterDepth(ids.filter(id => !config.openingRoster?.hitters.includes(id)).map(id => pool.players[id])),
     pitchingPreference(config, club));
-  const rested = player => well(usage, scheduled.day, player.id) && scheduled.day - (usage[player.id]?.lastStart ?? -10) >= 5
+  const rested = player => (!config.depth || ['auto','SW','SP',undefined].includes(config.depth.role[player.id])) && well(usage, scheduled.day, player.id) && scheduled.day - (usage[player.id]?.lastStart ?? -10) >= (config.shortRest ? 4 : 5)
     && !restingReliever(usage[player.id], scheduled.day)
     && pitchingRoom(player, usage[player.id], { starter: true, postseason: scheduled.postseason }) >= 3;
   const starter = [...new Set([...rotated, ...arms.map(player => player.id)])]
@@ -375,6 +375,10 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
   const same = lineup.every(row => battingPlan.find(slot => slot.position === row.position)?.id === row.id);
   const order = same || manual ? battingPlan.map(row => lineup.find(slot => slot.position === row.position))
       : [1, 0, 3, 2, 4, 5, 6, 7, 8].map(i => lineup.find(row => row.id === powerOrder[i].id));
+  if(config.batOrder?.length){
+    const pos=id=>config.batOrder.includes(id)?config.batOrder.indexOf(id):99;
+    order.sort((a,b)=>pos(a.id)-pos(b.id))
+  }
   const used = new Set([starter, ...assigned]);
   const appearances = [...new Set([...ids, ...active])].map(id => ({ id,
     status: !well(usage, scheduled.day, id) ? "unavailable" : used.has(id) ? "starter" : active.has(id) ? "bench" : "reserve",
@@ -383,7 +387,7 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
   return { side, ids, active, lineup: order, original: order.map(slot => ({ ...slot })), expected, starter, pitcher: starter, used,
     appearances, reasons, order: 0, bench: [...new Set([...config.bench, ...active])], closer: config.closer, rotation,
     limit: 26, pitchingLimit: 13, platoon: opposingHand, high, activePitch, strategy: config.strategy,
-    dynastyPen: config.dynastyPen, manualPitching: Boolean(openingRoster), pitcherCallups: config.pitcherCallups,
+    assign: config.assignment, locked: config.depth?.role, pitchLimit:config.limit, dynastyPen: config.dynastyPen, manualPitching: Boolean(openingRoster), pitcherCallups: config.pitcherCallups,
     pitching: [{ id: starter, pitches: 0, outs: 0, bf: 0, entry: null }], injured: new Set(), removed: new Set(),
     hitters: new Set(assigned), abs: 2, reviews: 1 };
 }
@@ -489,12 +493,12 @@ export function chooseReliever(team, pool, usage, scheduled, situation, forced) 
   const setup = inning >= 7 && lead >= 0 && lead <= 3;
   const rotation = new Set(team.rotation.slice(0, 5));
   const eligible = player => {
-    if (rotation.has(player.id)) return false;
+    if (team.locked?.[player.id]==='SP'||rotation.has(player.id)) return false;
     const lastStart = usage[player.id]?.lastStart;
     if (lastStart != null && scheduled.day - lastStart < 5) return false;
     // Rotation membership and actual starts determine relief eligibility.
     if (scheduled.postseason || !scheduled.clubs) return true;
-    return (usage[player.id]?.seasonStarts ?? 0) < 3;
+    return !!team.locked?.[player.id] || (usage[player.id]?.seasonStarts ?? 0) < 3;
   };
   const bullpen = natural.filter(eligible);
   // If the designated closer is unavailable, give the next high-leverage arm the save.
@@ -504,6 +508,10 @@ export function chooseReliever(team, pool, usage, scheduled, situation, forced) 
     const high = team.high?.has(player.id);
     const recent = rested(player);
     const usageCost = recent * (team.strategy === "rest" ? 1.5 : setup ? 0.8 : 1);
+    const duty=team.assign;
+    const desired=finish||homeTie?'CL':situation.crisis?'FIRE':setup?'SU':Math.abs(lead)>=5?'MOP':inning<=5?'LR':situation.left?'LRP':'MR';
+    if(duty?.[desired]===player.id)return 5000;
+    if(duty?.CL===player.id||duty?.SU===player.id)return -1000;
     const role = player.id === closer?.id ? (finish ? 100 : homeTie ? 55 : -65)
       : high ? (setup ? (team.strategy === "leverage" ? 32 : 24) : -14)
       : inning < 6 && pitcherUsage(player).longRelief ? 18 : 0;

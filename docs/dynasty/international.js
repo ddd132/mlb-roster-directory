@@ -6,7 +6,7 @@ const International=(()=>{
  const add={2009:[[593934,'Miguel Sanó',16,'3B','RR','Dominican Republic',1]],2023:[[806956,'Ethan Salas',16,'C','LR','Venezuela',1]],2025:[[808963,'Roki Sasaki',23,'P','RR','Japan',1]]};
  const mode=y=>y<2012?'自由競標':y<2017?'軟上限':'硬上限';
  const fraction=y=>y<2013||y>=2020&&y<=2022?0:y<2017?.5:y<=2018?.75:.6;
- // Map current franchise codes onto the 28 founding organizations.
+ // Teams without a listed adjustment use the annual base pool.
  const published={
   2021:[5348100,[6431000,'CIN DET FLO ML4 MIN'],[5889600,'BAL CLE COL KCA PIT SDN SLN'],[4732700,'CAL PHI'],[4232700,'NYA']],
   2022:[5179700,[6262600,'SLN CLE BAL SDN PIT COL KCA'],[5721500,'ML4 FLO CIN DET MIN'],[4644000,'LAN TOR']],
@@ -20,7 +20,7 @@ const International=(()=>{
   a.small={};a.base={};a.received={};a.sent={};a.tax={};a.high={};a.cash={};a.used={};
   for(const [i,t] of a.order.entries()){
    const fixed=published[y],historical=fixed?.slice(1).find(([,codes])=>codes.split(" ").includes(t))?.[0]??fixed?.[0];
-   const base=historical??(y<2012?0:y===2012?2900000:y<2017?Math.round((5.1-3.3*i/27)*1000)*1000:
+   const base=historical??(y<2012?0:y===2012?2900000:y<2017?Math.round((5.1-3.3*i/Math.max(1,a.order.length-1))*1000)*1000:
     Math.round((([4.75,4.9835,5.3983,5.3481,5.3481,5.1797,5.284,5.925,6.2616,6.6792][Math.min(9,y-2017)])+(i<6?1:i<12?.5:0))*1e6));
    a.small[t]=[];a.base[t]=legacy?Math.max(base,a.spent[t]):base;
    a.sent[t]=a.received[t]=a.tax[t]=a.high[t]=0;

@@ -1,0 +1,161 @@
+// Run with Playwright using CHROMIUM_PATH or WEBKIT=1. Optional PO_SCREEN saves screenshots.
+'use strict';
+const { chromium, webkit } = require('playwright');
+const assert = require('node:assert/strict');
+const http = require('node:http'),
+  fs = require('node:fs'),
+  path = require('node:path');
+const root = path.resolve(__dirname, '../docs');
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const file = path.resolve(root, '.' + url.pathname + (url.pathname.endsWith('/') ? 'index.html' : ''));
+  if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile())
+    return res.writeHead(404).end();
+  res.setHeader(
+    'Content-Type',
+    { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' }[
+      path.extname(file)
+    ] || 'application/octet-stream',
+  );
+  fs.createReadStream(file).pipe(res);
+});
+(async () => {
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const browser = process.env.WEBKIT
+    ? await webkit.launch({ executablePath: process.env.WEBKIT_PATH || undefined })
+    : await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  try {
+    const page = await browser.newPage({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true });
+    const errors = [];
+    page.on('pageerror', (e) => {
+      errors.push(e.message);
+      console.error(e.message);
+    });
+    const url = 'http://127.0.0.1:' + server.address().port + '/dynasty/';
+    const ready = () => page.waitForSelector('#saveNow');
+    const saved = () => page.waitForFunction(() => !Progress.pending && $('progressLine').dataset.state === 'ok');
+    page.setDefaultTimeout(15000);
+    await page.goto(url);
+    await ready();
+    const click = (k) =>
+      page
+        .locator('[data-c="' + k + '"]')
+        .first()
+        .click();
+    const move = async (k) => {
+      await click(k);
+      await page.waitForSelector('#dlg[open]');
+      if (await page.locator('#error').innerText()) throw Error(await page.locator('#error').innerText());
+      await click('yes');
+      await saved();
+    };
+    const shot = async (name) => {
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      if (process.env.PO_SCREEN)
+        await page.screenshot({ path: process.env.PO_SCREEN + '/' + name + '.png', fullPage: true });
+    };
+    await click('z-nav-arms');
+    await page.waitForSelector('#returnMode');
+    await shot('arms');
+    await move('gm-save');
+    assert(await page.evaluate(() => w.teams[w.me].arms.order.length > 10));
+    await move('gm-reset');
+    await click('z-nav-october');
+    await page.waitForSelector('#poYear');
+    await page.evaluate(() => {
+      // A test standings fixture with one real regular-season date left to simulate.
+      w.day = 159;
+      w.recruit.draftDone = w.recruit.intlDone = true;
+      for (const [i, t] of Season.teams.entries()) {
+        const r = w.season.byTeam[t];
+        r.w = t === w.me ? 100 : 55 + i;
+        r.l = 143 - r.w;
+      }
+      render();
+    });
+    await move('end');
+    assert.equal(await page.evaluate(() => w.phase), 'postseason');
+    await shot('opening');
+    const id = await page.locator('#poStarter option').last().getAttribute('value');
+    assert(+id);
+    await page.selectOption('#poStarter', id);
+    await move('po-day');
+    assert(
+      await page.evaluate((id) => {
+        const g = w.season.post.results.find((g) => g.pair.includes(w.me));
+        return g.box[g.pair.indexOf(w.me)].some((line) => line[0] === +id && line[1] === 1 && line[3] === 1);
+      }, id),
+    );
+    await page.reload();
+    await ready();
+    await page.waitForSelector('#poStarter');
+    assert.equal(await page.evaluate(() => w.season.post.results.length), 4);
+    await shot('first');
+    await click('gm-roster');
+    await page.waitForSelector('#count33');
+    await move('gm-confirm');
+    await click('gm-start');
+    await page.waitForSelector('#call33');
+    await saved();
+    await shot('live');
+    await click('gm-pa');
+    await page.waitForFunction(() => w.season.post.live.i === 1);
+    await saved();
+    await page.reload();
+    await ready();
+    await page.waitForSelector('#call33');
+    await move('gm-finish');
+    assert.equal(await page.evaluate(() => w.season.post.results.length), 8);
+    await page.locator('.poGames button').first().click();
+    assert((await page.locator('#dlg table').count()) === 5);
+    await page.click('#close');
+    await click('po-tab-stats');
+    await click('s-view-pitch');
+    await click('s-sort-SO');
+    assert((await page.locator('.grid6 tbody tr').count()) > 0);
+    await shot('pitch');
+    await click('po-tab-seeds');
+    assert.equal(await page.locator('.poTeam').count(), 8);
+    await click('po-tab-division');
+    await move('po-round');
+    assert.equal(await page.evaluate(() => w.season.post.rounds.at(-1).key), 'CS');
+    await move('po-all');
+    const champion = await page.evaluate(() => w.season.series.winner);
+    assert(champion);
+    await shot('final');
+    await page.setViewportSize({ width: 1250, height: 900 });
+    await shot('desktop');
+    await move('po-offseason');
+    assert.equal(await page.evaluate(() => w.phase), 'winter');
+    assert.equal(await page.evaluate(() => w.season.series.winner), champion);
+    await click('z-nav-october');
+    assert.equal(await page.locator('.poCard').count(), 7);
+    await click('po-tab-records');
+    assert(await page.locator('#orgview').getByText('全聯盟生涯紀錄').count());
+    await page.evaluate(() => {
+      w = O.start(d, 'LAN');
+      w.year = w.season.year = w.recruit.year = 2000;
+      w.day = 187;
+      w.phase = 'winter';
+      w = O.migrate(w, true, d.model);
+      view = 'roster';
+      render();
+    });
+    await click('tabJ');
+    await page.locator('#q').fill('鈴木一朗');
+    await page.waitForSelector('tr[data-id="400085"]');
+    await page.locator('tr[data-id="400085"]').click();
+    await page.waitForSelector('#amount');
+    await page.click('#close');
+    assert.deepEqual(errors, []);
+    console.log(
+      'PASS mobile & desktop: clock worker, starting pitcher, reload, box scores, stats, rounds, champion, offseason',
+    );
+  } finally {
+    await browser.close();
+    server.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

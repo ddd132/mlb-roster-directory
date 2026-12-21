@@ -22,7 +22,7 @@ function exchange({ club, by, check, M, info, tradeGrade, deal, note, date, rule
     };
   }
   function pct(w, t) {
-    const r = w.season.byTeam[t];
+    const r = w.season.byTeam[t]||{w:0,l:0};
     return (r.w + 12) / (r.w + r.l + 24);
   }
   function mood(w, p) {
@@ -265,7 +265,7 @@ function exchange({ club, by, check, M, info, tradeGrade, deal, note, date, rule
       delete p.listing;
       delete p.requested;
       p.joined = { year, day: year === w.year ? w.day : 0 };
-      const prior = year === w.year ? w.season.byTeam[t].stats[p.id] : null;
+      const prior = year === w.year ? w.season.byTeam[t]?.stats[p.id] : null;
       return { id: p.id, base: prior ? JSON.parse(JSON.stringify(prior)) : null, cost: 0 };
     };
     e.trades.push({
@@ -293,7 +293,7 @@ function exchange({ club, by, check, M, info, tradeGrade, deal, note, date, rule
           const p = map.get(r.id);
           if (p?.t !== t) {
             r.end = w.year;
-            r.final = JSON.parse(JSON.stringify(w.season.byTeam[t].stats[r.id] || null));
+            r.final = JSON.parse(JSON.stringify(w.season.byTeam[t]?.stats[r.id] || null));
           } else if (paid) r.cost += p.pay / rules(w.year).len;
         }
   }

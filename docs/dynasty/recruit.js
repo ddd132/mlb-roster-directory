@@ -9,7 +9,7 @@ function recruitNotice(){
  $('top').insertAdjacentHTML('afterbegin','<div class="legacy6">日曆已暫停。請先完成'+(Amateur.gate(w)==='draft'?'新人選秀':'國際業餘簽約')+'，或委託球探處理。</div>')
 }
 const marketName=kind=>kind==='draft'?'新人選秀':'國際業餘簽約';
-const pickLabel=(n,c=w.recruit.comp?.length||0)=>(n>28&&n<=28+c?'補償輪':'第 '+(1+Math.floor((n-1-(n>28?c:0))/28))+' 輪')+' · 總第 '+n+' 順位';
+const pickLabel=(n,c=w.recruit.comp?.length||0,size=w.recruit.order.length)=>(n>size&&n<=size+c?'補償輪':'第 '+(1+Math.floor((n-1-(n>size?c:0))/size))+' 輪')+' · 總第 '+n+' 順位';
 function entrySummary(p){
  const e=p.entry;
  return '<div class="summary"><b>'+e.year+'　'+esc(code(e.team))+'　'+marketName(e.kind)+'</b>'+line(e.pick?pickLabel(e.pick,e.compCount||0):'簽約金',money(e.price))+line('打擊 / 投球',e.hands.split('').join(' / '))+'</div>'

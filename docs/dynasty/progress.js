@@ -30,7 +30,7 @@ const Progress = (() => {
   }
   async function load(m) {
     const value = O.migrate(await DynastyStore.load(m), true, d.model);
-    if (!Object.hasOwn(d.teams, value.me) || value.me !== m.team)
+    if (!Object.hasOwn(value.teams, value.me) || value.me !== m.team)
       throw Error('存檔的球隊資料不符，請試用上一個進度。');
     return value;
   }
@@ -69,7 +69,7 @@ const Progress = (() => {
       at: Date.now(),
       team: world.me,
       record: r.w + ' 勝 ' + r.l + ' 敗',
-      date: world.phase === 'winter' ? world.year + ' 休季' : O.date(world.year, world.day),
+      date: world.phase === 'winter' ? world.year + ' 休季' : world.phase === 'postseason' ? world.year + ' 季後賽 · ' + world.season.post.results.length + ' 場' : O.date(world.year, world.day),
       rev: id(),
     };
   }
@@ -315,7 +315,7 @@ const Progress = (() => {
     w = value;
     current = candidate = imported = undo = null;
     resetStats();
-    view = 'roster';
+    view = october() ? 'october' : 'roster';
     close();
     if (saveCopy) save(true);
     jump('A');

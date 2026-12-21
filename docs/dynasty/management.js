@@ -66,7 +66,7 @@ function management({D,R,cap,min,club,info,note,check,rules}){
   return w
  }
  function validate(w){
-  check(w.teams&&Object.keys(w.teams).length===28&&w.teams[w.me]&&['winter','season'].includes(w.phase)&&Number.isSafeInteger(w.year)&&w.year>=1995&&Number.isInteger(w.day)&&w.day>=0&&w.day<=rules(w.year).len,'聯盟資料不完整');
+  check(w.teams&&Object.keys(w.teams).length===(w.teams.ARI&&w.teams.TBA&&w.year>=1997?30:28)&&w.teams[w.me]&&['winter','season','postseason'].includes(w.phase)&&Number.isSafeInteger(w.year)&&w.year>=1995&&Number.isInteger(w.day)&&w.day>=0&&w.day<=rules(w.year).len,'聯盟資料不完整');
   check(Array.isArray(w.inbox)&&Array.isArray(w.jobs)&&Array.isArray(w.tenure)&&typeof w.dismissed==='boolean','管理資料不完整');
   const ids=new Set();
   function unique(s,k){check(s&&s.k===k&&typeof s.id==='string'&&!ids.has(s.id)&&Number.isInteger(s.style)&&s.style>=0&&s.style<=2&&s.skill>=35&&s.skill<=90&&Number.isInteger(s.cost)&&s.cost>0,'人員身分錯誤或重複');ids.add(s.id)}
@@ -191,10 +191,14 @@ function management({D,R,cap,min,club,info,note,check,rules}){
  function verdict(b,rank,g){
   const o=b.owner,weights={contend:[55,20,25],develop:[25,50,25],cash:[25,20,55]}[o.aim];
   const part=[cap(85+(o.rank-rank)*4.5,0,100),cap(85+(g.youth-o.youth)*4,0,100),cap(85+(o.limit-g.cost)*3,0,100)];
+  if(g.oct){
+   weights.splice(0,3,...({contend:[30,15,20,35],develop:[20,40,20,20],cash:[20,15,45,20]})[o.aim]);
+   part.push(g.oct.points)
+  }
   const overall=R(part.reduce((a,v,i)=>a+v*weights[i]/100,0));
   const delta=overall>=85?10:overall>=73?4:overall>=62?-3:overall>=52?-10:-18;
-  const trust=b.partial?b.trust:cap(b.trust+delta,0,100);
-  const warnings=b.partial?b.warnings:overall<62?b.warnings+1:0;
+  const trust=b.partial?b.trust:cap(b.trust+delta+(g.oct?.bonus||0),0,100);
+  const warnings=b.partial?b.warnings:g.oct?.shield?0:g.oct?.round==='CS'?Math.max(0,b.warnings-1):overall<62?b.warnings+1:0;
   const fired=!b.partial&&trust<36&&warnings>=Math.max(2,o.patience)&&b.warnings>=1;
   return {rank,...g,overall,weights,part:part.map(R),before:b.trust,trust,warnings,fired,partial:!!b.partial}
  }
@@ -203,13 +207,24 @@ function management({D,R,cap,min,club,info,note,check,rules}){
   const clubs=Season.order(w.season);
   for(const [i,t] of clubs.entries()){
    const b=board(w,t),g=snapshot[t]||goals(w,t);g.youth=g.youth??0;
+   const post=w.season.post;
+   if(post?.winner){
+    const rounds=post.rounds.filter(r=>r.series.some(x=>x.clubs.includes(t)));
+    const round=post.winner===t?'champ':rounds.at(-1)?.key||'out';
+    const streak=round==='out'?0:(b.record.at(-1)?.oct?.streak||0)+1;
+    if(round==='champ')b.safeUntil=w.year+(b.record.at(-1)?.oct?.round==='champ'?2:1);
+    const shield=round==='WS'||b.safeUntil>=w.year;
+    const bonus=(streak>=3?3:0)+(i+5<b.owner.rank&&b.owner.aim!=='contend'?3:0);
+    const base={champ:100,WS:95,CS:85,DS:75,WC:65,out:b.owner.aim==='contend'?30:cap(85+(b.owner.rank-i-1)*4,30,95)}[round];
+    g.oct={round,streak,bonus,shield,points:Math.min(100,base+(round!=='out'&&b.owner.rank>=15?12:0))}
+   }
    const result={year:w.year,record:[w.season.byTeam[t].w,w.season.byTeam[t].l],gm:w.me===t?'你':b.gm.name,...verdict(b,i+1,g)};
    b.record.push(result);b.trust=result.trust;b.warnings=result.warnings;
    b.factor=cap(1+(b.trust-65)*.001+(b.owner.spend-60)*.0005,.935,1.055);
    b.partial=false;
    const change=result.fired?'解除職務':result.partial?'接手試評':b.warnings?'改善通知':'年度考核';
    if(t===w.me){
-    const body='勝率排名第 '+result.rank+' 名，青年登錄 '+g.youth+'%，支出 '+g.cost+'%。考核 '+result.overall+' 分，信任 '+result.before+' → '+result.trust+'。'+(result.fired?'連續 '+result.warnings+' 季未達標，董事會決定更換總經理。':result.partial?'本季不調整信任。':result.warnings?'連續 '+b.warnings+' 季低於 62 分，請優先改善最弱的項目。':'本季考核已結束，下一季預算將反映信任與老闆的投資意願。');
+    const body='勝率排名第 '+result.rank+' 名，青年登錄 '+g.youth+'%，支出 '+g.cost+'%。'+(g.oct?'季後賽 '+g.oct.round+' '+g.oct.points+' 分'+(g.oct.shield?'（免解職）':'')+'。':'')+'考核 '+result.overall+' 分，信任 '+result.before+' → '+result.trust+'。'+(result.fired?'連續 '+result.warnings+' 季未達標，董事會決定更換總經理。':result.partial?'本季不調整信任。':result.warnings?'連續 '+b.warnings+' 季低於 62 分，請優先改善最弱的項目。':'本季考核已結束，下一季預算將反映信任與老闆的投資意願。');
     mail(w,change,body,b.owner.name);note(w,body);
     if(result.fired){
      w.dismissed=true;w.jobs=clubs.filter(k=>k!==t).reverse().slice(0,3);
@@ -242,6 +257,6 @@ function management({D,R,cap,min,club,info,note,check,rules}){
   }
   welcome(w)
  }
- return {roles,keys,departments,unit,board,init,budget,hire,allocate,validate,report,context,tick,recordDay,coaching,assignment,breakdown,goals,bulletin,verdict,review,renew,join,aims,mail}
+ return {stamp,roles,keys,departments,unit,board,init,budget,hire,allocate,validate,report,context,tick,recordDay,coaching,assignment,breakdown,goals,bulletin,verdict,review,renew,join,aims,mail}
 }
 if(typeof module==='object')module.exports=management;

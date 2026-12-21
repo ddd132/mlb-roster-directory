@@ -1,0 +1,214 @@
+.poBanner,
+.poMeta,
+.poTeam {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.poBanner {
+  padding: 21px 23px;
+  border-radius: 13px;
+  background: #103447;
+  color: white;
+  border-left: 5px solid #dfa94d;
+  flex-wrap: wrap;
+}
+.poBanner small,
+.poBanner label {
+  color: #b6dfdb;
+  font-weight: 600;
+}
+.poBanner h2 {
+  color: #ffe2a8;
+  margin: 6px 0;
+}
+.poBanner select {
+  margin-left: 9px;
+}
+.poBanner .go {
+  background: #f4cb81;
+  color: #113547;
+  border-color: #f4cb81;
+}
+.poBanner .go:hover {
+  background: #ffe2a8;
+}
+.poActions {
+  display: grid;
+  gap: 10px;
+  justify-items: end;
+  min-width: 0;
+  max-width: 100%;
+}
+.poGrid,
+.poSeeds {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.poGrid,
+.poSeeds h3 {
+  margin-top: 9px;
+}
+.poCard,
+.poSeeds section {
+  padding: 14px 17px;
+  border: 1px solid #d4e0e2;
+  border-radius: 12px;
+  background: white;
+}
+.poHome {
+  border-color: #13806c;
+  box-shadow: inset 4px 0 #13806c;
+}
+.poMeta {
+  color: #416275;
+  font-size: 13px;
+  padding-bottom: 7px;
+}
+.poTeam {
+  font-size: 16px;
+  border-top: 1px solid #e3eaec;
+  padding: 9px 0;
+}
+.poTeam span {
+  flex: 1;
+}
+.poTeam strong {
+  font-size: 20px;
+}
+.poTeam > :first-child {
+  min-width: 20px;
+  text-align: center;
+}
+.poWon,
+.poMine {
+  color: #05654d;
+  font-weight: 700;
+  background: #edfaf5;
+}
+.poGames {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 9px;
+}
+.poGames button {
+  font-size: 13px;
+  padding: 7px 9px;
+}
+#orgview details.panel p {
+  margin-top: 10px;
+  line-height: 1.7;
+}
+@media (max-width: 760px) {
+  .poGrid,
+  .poSeeds {
+    grid-template-columns: 1fr;
+  }
+  .poBanner {
+    padding: 15px;
+  }
+  .poActions,
+  .poActions label {
+    width: 100%;
+    justify-items: start;
+  }
+  .poActions select {
+    display: block;
+    margin: 5px 0 0;
+    width: 100%;
+  }
+  .poActions .actions {
+    gap: 6px;
+  }
+  .poActions .actions button {
+    padding: 9px 8px;
+    font-size: 13px;
+  }
+  .poTeam {
+    font-size: 15px;
+    gap: 6px;
+  }
+  .poTeam small {
+    font-size: 12px;
+  }
+  .poCard,
+  .poSeeds section {
+    padding: 11px 12px;
+  }
+}
+.arow {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid #dbe4ea;
+  padding: 9px 0;
+}
+.arow > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.arow select,
+.arow input {
+  width: 100%;
+  padding: 7px 3px;
+}
+.arow small,
+.upcoming b {
+  display: block;
+}
+.arow button {
+  padding: 6px 10px;
+}
+.pick33 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+}
+.pick33 input {
+  width: 19px;
+  height: 19px;
+  accent-color: #09786f;
+}
+.upcoming {
+  display: flex;
+  overflow: auto;
+  gap: 8px;
+}
+.upcoming article {
+  background: #e8f4f2;
+  color: #173841;
+  padding: 12px;
+  border-radius: 8px;
+  min-width: 175px;
+}
+.arsave {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  background: white;
+  position: sticky;
+  top: 0;
+  padding: 8px 0;
+  z-index: 2;
+}
+.arsave b {
+  margin-right: auto;
+}
+@media (max-width: 600px) {
+  .arow:has(input) {
+    grid-template-columns: 46px 1fr 96px 54px;
+    font-size: 13px;
+  }
+  .arow button {
+    padding: 5px;
+  }
+  .arow select {
+    font-size: 13px;
+  }
+}

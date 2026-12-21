@@ -65,7 +65,7 @@ function museum(w, H) {
         b.years++;
         if (s.series?.winner === t) b.ws++;
         if ([s.series?.winner, s.series?.loser].includes(t)) b.pennant++;
-        if (Object.values(Season.divisions).some((group) => order.find((q) => group.split(' ').includes(q)) === t))
+        if (Object.values(s.alignment||Season.divisions).some((group) => order.find((q) => group.split(' ').includes(q)) === t))
           b.division++;
       }
       for (const [id, a] of Object.entries(row.stats)) {
