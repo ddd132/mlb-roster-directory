@@ -88,6 +88,8 @@ function box6(i,s=selectedSeason()){
  if(g.injuries?.length)html+='<h3>傷情報告</h3>'+g.injuries.map(([id,n])=>line(s.names[id]||id,'預計休息 '+n+' 天')).join('');
  if(g.box)for(const [side,lines] of g.box.entries()){
   html+='<h3>'+esc(teamName(g.pair[side]))+'</h3>';
+  const starters=g.starters?.[side];
+  if(starters)html+='<details open><summary>先發打線與守位</summary>'+starters.map(([id,k],j)=>line((j+1)+' 棒　'+k,s.names[id])).join('')+'</details>';
   for(const pitch of [0,1]){
    const columns=pitch?['IP','H','R','ER','BB','SO','HR','P','BF']:['PA','AB','R','H','2B','3B','HR','RBI','BB','SO','SB'];
    const keys=pitch?Season.PITCH_KEYS:Season.BAT_KEYS;

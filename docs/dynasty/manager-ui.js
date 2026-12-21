@@ -9,6 +9,57 @@ const Dugout = (() => {
       .join('');
   const select = (id, items, v) => '<select id="' + id + '">' + opt(items, v) + '</select>';
   const head = (sub, h) => '<div class="brief flex"><div><small>' + sub + '</small><h2>' + h + '</h2></div></div>';
+  const labels = { C: '捕手', '1B': '一壘', '2B': '二壘', '3B': '三壘', SS: '游擊', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊' };
+  function field() {
+    if (w.phase === 'postseason')
+      return head('POSTSEASON', '先發野手') + '<section class="panel">季後賽使用獨立的系列賽名單與守位。 ' +
+        btn('z-nav-october', '前往季後賽', 'go') + '</section>';
+    const plan = w.teams[w.me].fieldPlan || {};
+    const ready = my().filter(q => Season.readyBat(w, q)).sort((a, b) => b.grade - a.grade);
+    const resting = my().filter(q => plan[q.id] && ['I','R','A'].includes(q.s) && !ready.includes(q));
+    let count = 0;
+    const rows = Object.entries(labels).map(([k, title]) => {
+      const choices = ready.filter(q => Season.positionsFor(q).includes(k));
+      const selected = choices.find(q => plan[q.id] === k);
+      if (selected) count++;
+      const options = choices.map(q => {
+        const shift = k !== 'DH' && !Season.originals(q).includes(k);
+        return [q.id, q.name + (shift ? ' · 轉守' : '')];
+      });
+      return '<label class="' + (selected ? 'picked36' : '') + '"><b>' + k + '　' + title +
+        '</b><select data-field="' + k + '" aria-label="先發' + title + '">' +
+        opt([['', choices.length ? '教練安排' : '無合適人選'], ...options], selected?.id || '') +
+        '</select></label>';
+    }).join('');
+    const list = ready.map(q => '<div class="line"><span>' + esc(q.name) + '　<small>' +
+      (Season.originals(q).join(' / ') || '—') + ' · ' + q.grade + '</small></span><b data-start="' + q.id + '">' +
+      (plan[q.id] || '自動') + '</b></div>').join('');
+    return head('STARTING LINEUP　/　' + code(w.me), w.day === 0 ? '開季先發野手' : '先發野手') +
+      '<section class="panel field36"><div class="arsave"><b id="fieldCount">已指定 ' + count + ' / 9</b>' +
+      btn('gm-fieldReset', '交給教練') + btn('gm-fieldSave', '儲存先發', 'go') + '</div>' +
+      '<p>從一軍選擇每個守位的先發。從下一場起生效，未指定的守位和棒次由教練安排。</p>' +
+      '<div id="fieldStatus" role="status"></div><div id="fieldBoard">' + rows + '</div>' +
+      '<small>轉守會扣守備能力。傷停、下放或捕手輪休時自動補位，回到一軍後恢復原安排。季後賽另排。</small>' +
+      (resting.length ? '<p class="warn">暫停指定　' + resting.map(q => esc(q.name) + ' (' + esc(plan[q.id]) + ')').join('、') + '</p>' : '') +
+      '<h3>一軍可出賽野手　' + ready.length + ' 人</h3>' + list +
+      '<details><summary>常守位置如何認定？</summary><p>採用截至 2025 年的 MLB 例行賽紀錄，單季至少 20 場或生涯至少 50 場。無達標資料時沿用遊戲登錄守位。只有常守捕手能蹲捕，轉守一壘不會再取得外野資格。</p>' +
+      '<small>Lahman Baseball Database © SABR · CC BY-SA 3.0 ／ Chadwick Bureau Register · ODC-By</small></details></section>';
+  }
+  function fieldChoices() {
+    return [...document.querySelectorAll('[data-field]')];
+  }
+  document.addEventListener('change', e => {
+    const el = e.target;
+    if (!el.dataset.field) return;
+    const fields = fieldChoices();
+    const former = el.value && fields.find(f => f !== el && f.value === el.value);
+    if (former) former.value = '';
+    for (const f of fields) f.parentElement.classList.toggle('picked36', !!f.value);
+    for (const row of document.querySelectorAll('[data-start]'))
+      row.textContent = fields.find(f => f.value === row.dataset.start)?.dataset.field || '自動';
+    $('fieldCount').textContent = '已指定 ' + fields.filter(f => f.value).length + ' / 9';
+    $('fieldStatus').textContent = (former ? labels[former.dataset.field] + '已改回教練安排。' : '') + '尚未儲存';
+  });
   let draft;
   function rotation() {
     draft = Season.planFor(w);
@@ -324,6 +375,11 @@ const Dugout = (() => {
   function command(k) {
     if (Progress.pending) throw Error('進度儲存中，請稍候');
     const [, op, id] = k.split('-');
+    if (op === 'fieldReset') return move({ op: 'fieldPlan', positions: null });
+    if (op === 'fieldSave') {
+      const positions = Object.fromEntries(fieldChoices().filter(el => el.value).map(el => [el.value, el.dataset.field]));
+      return move({ op: 'fieldPlan', positions });
+    }
     if (op === 'save' || op === 'reset') {
       collect();
       return move({
@@ -578,5 +634,5 @@ const Dugout = (() => {
     }
     return '<details class="panel"><summary>季後賽生涯</summary>' + body + '</details>';
   }
-  return { rotation, command, expansion, live, scout, recap, race, career, museum };
+  return { field, rotation, command, expansion, live, scout, recap, race, career, museum };
 })();

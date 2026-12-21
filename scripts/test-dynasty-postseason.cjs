@@ -127,7 +127,8 @@ async function main() {
     [2026, 6, [4, 4, 2, 1]],
   ]) {
     // Reuse one roster to isolate year-specific rules and seed pairings.
-    const a = { ...start, year, day: O.rules(year).len, season: { ...start.season, post: null, year, byTeam: {} } };
+    // Don't carry 1995 day-160 injuries back in time to the end of the 67-day 2020 season.
+    const a = { ...start, year, day: O.rules(year).len, season: { ...start.season, usage: {}, post: null, year, byTeam: {} } };
     for (const [i, t] of Season.teams.entries()) {
       const wins = Season.games(year) - i - 5;
       a.season.byTeam[t] = { w: wins, l: Season.games(year) - wins, r: 1, ra: 1 };

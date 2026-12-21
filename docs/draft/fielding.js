@@ -80,6 +80,7 @@ export function positionFit(player, position) {
   const known = player.fieldPositions ?? fieldPositions.filter(pos =>
     pos === player.position || player.defense[pos]?.recorded || player.defense[pos]?.games > 0);
   if (known.includes(position)) return "recorded";
+  if (player.dynastyField) return null; // Dynasty profiles already list every permitted transfer.
   if (position === "1B" && (player.position === "IF" || known.some(pos => infield.includes(pos)))) return "infield-to-first";
   if (isOutfield(position) && known.some(isOutfield)) return position === "CF" ? "corner-to-center" : "outfield";
   if (infield.includes(position) && known.includes("SS")) return "shortstop";

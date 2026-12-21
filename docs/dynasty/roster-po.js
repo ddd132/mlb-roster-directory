@@ -1,14 +1,6 @@
 import { starter, bull } from './arms.js?v=34';
-import { canField } from '../draft/fielding.js';
-export function positionsFor(q) {
-  const profile = {
-    roles: ['hitting'],
-    position: q.pos,
-    fieldPositions:
-      q.pos === 'IF' ? ['2B', '3B', '1B'] : q.pos === 'OF' ? ['LF', 'RF'] : q.pos === 'SP/DH' ? [] : [q.pos],
-  };
-  return ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'].filter((k) => canField(profile, k));
-}
+import { coverBats, positionsFor, validatePositions } from './positions.js?v=36';
+export { positionsFor };
 export const quota = (y) => (y < 2020 ? 25 : y === 2020 ? 28 : 26);
 export function eligible(w, t, day) {
   const p = w.season.post,
@@ -52,8 +44,10 @@ export function autoRoster(w, t, day, choice) {
   pick(() => true, 4, sp);
   pick((q) => !starter(q) || bull(plan?.role[q.id]), Math.max(1, Math.floor(n / 2) - chosen.size), pitching);
   if (chosen.size < Math.floor(n / 2)) pick(() => true, Math.floor(n / 2) - chosen.size, pitching);
-  for (const pos of ['C', 'SS', 'CF', '2B', '3B', 'RF', 'LF', '1B'])
-    pick((q) => q.pos === pos, pos === 'C' ? 2 : 1, bats);
+  const { assigned } = coverBats(bats);
+  for (const id of assigned.keys()) chosen.add(id);
+  if (chosen.size < n && [...assigned.keys()].filter(id => positionsFor(bats.find(q => q.id === id)).includes('C')).length < 2)
+    pick(q => positionsFor(q).includes('C'), 1, bats);
   if (chosen.size < n) pick(() => true, n - chosen.size, bats);
   if (chosen.size < n && w.year < 2022) pick(() => true, n - chosen.size, pitching);
   return [...chosen];
@@ -73,10 +67,12 @@ export function registerPO(w, x, game) {
     players.filter((q) => q.r === 'B').length < 9 ||
     players.filter((q) => q.r === 'P').length < 4 ||
     (w.year >= 2022 && players.filter((q) => q.r === 'P' && q.pos !== 'SP/DH').length > 13) ||
-    !players.some((q) => q.pos === 'C') ||
+    !players.some((q) => positionsFor(q).includes('C')) ||
     !players.some((q) => q.r === 'P' && starter(q))
   )
     throw Error('請確認資格、人數、捕手與投手配置');
+  const positions = x.positions || {};
+  validatePositions(players, positions);
   if (game.series.games.length && old) {
     const lost = old.filter((id) => !ids.includes(id)),
       added = players.filter((q) => !old.includes(q.id));
@@ -96,16 +92,6 @@ export function registerPO(w, x, game) {
     for (const id of lost) (p.banned ??= {})[id] = p.rounds.length + 1;
   }
   (r.rosters ??= {})[w.me] = ids;
-  const positions = x.positions || {},
-    entries = Object.entries(positions);
-  if (
-    entries.some(
-      ([id, k]) =>
-        !players.some((q) => q.id === +id && (q.r === 'B' || q.pos === 'SP/DH') && positionsFor(q).includes(k)),
-    ) ||
-    new Set(Object.values(positions)).size !== entries.length
-  )
-    throw Error('守位重複或球員無法擔任該守位');
   w.teams[w.me].strategyPO = {
     positions,
     size: x.size === 3 ? 3 : 4,
@@ -124,10 +110,12 @@ export function rosterDay(w, p, fixtures, day, choice) {
     const team = ids.map((id) => a.find((q) => q.id === id)).filter(Boolean);
     for (const id of ids.slice())
       if (!team.some((q) => q.id === id)) {
+        const need = coverBats(team).gaps;
         const old = w.ps.find((q) => q.id === id),
           sub = a
             .filter((q) => !ids.includes(q.id) && q.r === old.r)
-            .sort((x, y) => Number(y.pos === old.pos) - Number(x.pos === old.pos) || y.grade - x.grade)[0];
+            .sort((x, y) => (need.length && old.r === 'B' ? coverBats([...team,x]).gaps.length - coverBats([...team,y]).gaps.length : 0)
+              || Number(y.pos === old.pos) - Number(x.pos === old.pos) || y.grade - x.grade)[0];
         if (sub) {
           (p.banned ??= {})[id] = p.rounds.length + 1;
           ids[ids.indexOf(id)] = sub.id;

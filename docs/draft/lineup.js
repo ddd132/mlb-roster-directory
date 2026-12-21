@@ -1,7 +1,7 @@
 import { callupInfo } from "./callups.js";
 import { POSITIONS, clamp } from "./model.js";
 import { battingValue, eligibleLineup, pitchingValue, positionValue, starterDepth } from "./draft.js";
-import { canField, fieldingValue, positionFit } from "./fielding.js";
+import { canField, fieldingValue, positionFit } from "./fielding.js?v=36";
 import { canStart, pitcherUsage, pitchingRoom } from "./pitching-roles.js";
 import { RATING_POINTS } from "./rating.js";
 
@@ -97,11 +97,11 @@ function completeLineup(lineup, pool, scheduled, side, eligible, reasons) {
   return lineup;
 }
 
-function bestLineup(players, preferred, eligible, { required = new Set(), dynastyBats, designatedHitter = battingValue, value = fieldingValue } = {}) {
+function bestLineup(players, preferred, eligible, { required = new Set(), dynastyBats, dynastyPositions, designatedHitter = battingValue, value = fieldingValue } = {}) {
   const slots = preferred.length;
   const states = 1 << slots;
   const filled = new Uint8Array(states);
-  const retained = new Uint8Array(states);
+  const retained = new Uint16Array(states);
   const projected = new Float64Array(states).fill(-Infinity);
   const hitting = new Float64Array(states);
   const continuity = new Uint8Array(states);
@@ -121,6 +121,8 @@ function bestLineup(players, preferred, eligible, { required = new Set(), dynast
     const keep = dynastyBats?.get(player.id) ?? Number(required.has(player.id));
     const starter = incumbent.has(player.id) ? slots + 1 : 0;
     const options = preferred.flatMap(({ position, id }, slot) => eligible(player, position) ? [{
+      // Maximize legal assignments before development priorities (at most 9 x 20).
+      fixed: dynastyPositions?.[player.id] === position ? 200 : 0,
       bit: 1 << slot, slot, runs: position === "DH" ? 0 : value(player, position), same: starter + Number(id === player.id),
       bat: position === "DH" ? designatedHitter(player) : 0,
     }] : []);
@@ -130,7 +132,7 @@ function bestLineup(players, preferred, eligible, { required = new Set(), dynast
       for (const option of options) {
         if (mask & option.bit) continue;
         const next = mask | option.bit;
-        const nextKeep = retained[mask] + keep;
+        const nextKeep = retained[mask] + keep + option.fixed;
         const nextRuns = projected[mask] + option.runs;
         const nextBat = hitting[mask] + option.bat;
         const nextSame = continuity[mask] + option.same;
@@ -313,6 +315,7 @@ function leagueFieldTeam(ids, config, pool, usage, scheduled, side, start, oppos
   const manualDH = manual ? battingPlan.find(slot => slot.position === "DH")?.id : null;
   const scoring = {
     dynastyBats: config.dynastyBats,
+    dynastyPositions: config.dynastyPositions,
     designatedHitter: player => player.id === manualDH ? Infinity : hitting(player),
     value: manual && injuredStarter ? fieldingValue : automaticLineupValue(hitters, usage, scheduled.day, hand),
   };

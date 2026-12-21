@@ -226,3 +226,31 @@
   margin-top: 7px;
   font-size: 16px;
 }
+#fieldBoard {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+#fieldBoard label {
+  background: #f1f5f6;
+  border-radius: 8px;
+  padding: 10px;
+  color: #526876;
+  font-size: 15px;
+}
+#fieldBoard .picked36 { background: #dff3ec; color: #075847; }
+.field36 details, .field36 h3 { margin-top: 14px; }
+#fieldStatus { color: #92510e; }
+@media (max-width: 850px) {
+  #fieldBoard { grid-template-columns: 1fr; gap: 5px; }
+  #fieldBoard label {
+    display: grid;
+    grid-template-columns: 98px minmax(0, 1fr);
+    align-items: center;
+    padding: 5px 7px;
+    font-size: 14px;
+  }
+  #fieldBoard select { margin: 0; padding: 8px 4px; }
+  .field36 .arsave button { padding: 8px; }
+}

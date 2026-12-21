@@ -170,6 +170,48 @@ const server = http.createServer((req, res) => {
     await page.locator('tr[data-id="400085"]').click();
     await page.waitForSelector('#amount');
     await page.click('#close');
+    await page.evaluate(() => {
+      w = O.start(d, 'OAK');
+      view = 'roster';
+      tab = 'A';
+      render();
+    });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.locator('#guide [data-c="z-nav-field"]').click();
+    const slot = k => page.locator('[data-field="' + k + '"]');
+    assert.equal(await page.locator('[data-field]').count(), 9);
+    for (const k of ['C', 'CF', 'SS', '3B', '2B'])
+      assert.equal(await slot(k).locator('option[value="118743"]').count(), 0);
+    await slot('1B').selectOption('118743');
+    await slot('RF').selectOption('118743');
+    assert.equal(await slot('1B').inputValue(), '');
+    const nine = {C:115725,'1B':110119,'2B':114654,'3B':111515,SS:111234,LF:118743,CF:114545,RF:115749,DH:122722};
+    for (const [k,id] of Object.entries(nine)) await slot(k).selectOption(String(id));
+    assert.match(await page.locator('#fieldCount').innerText(), /9 \/ 9/);
+    await shot('opening-nine');
+    await move('gm-fieldSave');
+    await page.reload();
+    await ready();
+    await click('z-nav-field');
+    for (const [k,id] of Object.entries(nine)) assert.equal(await slot(k).inputValue(),String(id));
+    await move('day');
+    const starters = await page.evaluate(() => {
+      const g = w.season.results.find(g => g.pair.includes(w.me));
+      return Object.fromEntries(g.starters[g.pair.indexOf(w.me)].map(([id,pos])=>[pos,id]));
+    });
+    assert.deepEqual(starters,nine);
+    await click('z-nav-stand');
+    await click('s-view-schedule');
+    await page.locator('[data-c^="s-box-"]').first().click();
+    assert.match(await page.locator('#body').innerText(),/先發打線與守位/);
+    assert.match(await page.locator('#body').innerText(),/Mark McGwire/);
+    await page.click('#close');
+    await page.setViewportSize({width:1280,height:900});
+    await click('z-nav-field');
+    await shot('starters-desktop');
+    await move('gm-fieldReset');
+    assert.equal(await slot('LF').inputValue(),'');
+    console.log('PASS opening nine, mobile selections, reload, simulation worker, box score, desktop reset');
     assert.deepEqual(errors, []);
     console.log(
       'PASS mobile & desktop: clock worker, starting pitcher, reload, box scores, stats, rounds, champion, offseason',

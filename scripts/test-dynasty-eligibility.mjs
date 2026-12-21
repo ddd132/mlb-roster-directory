@@ -13,12 +13,12 @@ const start=O.start(d,'OAK')
 const play=w=>O.commit(w,d,{op:'clock',days:1})
 function setup(room=true){
  const w=structuredClone(start),a=O.club(w)
- for(const p of a)if(p.pos==='C'){
+ for(const p of a)if(S.positionsFor(p).includes('C')){
   if(p.s==='A')w.season.usage[p.id]={until:4}
   else p.s='M'
  }
- const chosen=a.find(p=>p.s==='M'&&p.r==='B');chosen.pos='C'
- for(const p of a)if(p!==chosen&&p.pos==='C'&&p.s==='M')p.recall=4
+ const chosen=a.find(p=>p.s==='M'&&S.positionsFor(p).includes('C'))
+ for(const p of a)if(p!==chosen&&S.positionsFor(p).includes('C')&&p.s==='M')p.recall=4
  if(room)Object.assign(a.find(p=>p.s==='A'&&p.pos==='LF'),{s:'R',opts:3,sv:0})
  return {w,a,chosen}
 }

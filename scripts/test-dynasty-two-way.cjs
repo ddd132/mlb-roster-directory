@@ -27,6 +27,8 @@ const develop=(w,id)=>O.commit(w,d,{op:'develop',id});
   assert.deepEqual(p.career.units.map(u=>u.r),['P','B']);
   assert.deepEqual(p.career.units[0].v,O.by(raw,id).career.units[0].v);
   assert.deepEqual(O.by(O.migrate(w,false,d.model),id).career,p.career);
+  // A fixed game seed with a first-week 60-day injury under the historical position profiles.
+  if(year===2023)w.seed=174;
   const a=play(w,15)[id],lines=w.season.results.map(g=>g.box[0].filter(x=>x[0]===id));
   if(year===2023){assert.equal(w.season.usage[id].ilType,60);assert.ok(lines.slice(5).every(x=>!x.length))}
   else assert.ok(a.pitch.GS>=2&&a.bat.PA>=25);

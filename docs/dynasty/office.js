@@ -443,7 +443,9 @@ function registerForGame(w,remember,t,role,candidates,keep){
  // A controlled club can option a spare, but must never auto-waive a player.
  const short=!mine&&!pitch&&a.filter(p=>live(p)&&p.r==='B'&&!(w.season.usage[p.id]?.until>w.day)).length<9;
  // Only after the entire organization has been checked for a healthy bat.
- const incoming=pick||eligible[0]||(short&&role==='DH'&&w.ps.filter(p=>p.s==='F'&&p.t==='FA'&&
+ const needFielder=!mine&&!pitch&&role!=='DH';
+ const incoming=pick||eligible[0]||((short&&role==='DH'||needFielder)&&w.ps.filter(p=>p.s==='F'&&p.t==='FA'&&
+  (role==='DH'||(typeof Season!=='undefined'?Season.positionsFor(p).includes(role):p.pos===role))&&
   p.r==='B'&&!p.r5&&!p.ext&&ready(w,p)&&salary(p,w.year)<=c.free)
   .sort((a,b)=>salary(a,w.year)-salary(b,w.year)||sort(a,b))[0]);
  if(!incoming)return false;
@@ -454,12 +456,13 @@ function registerForGame(w,remember,t,role,candidates,keep){
  let down=full&&a.filter(p=>expendable(p)&&!canDown(w,p))
   .sort((x,y)=>Number(ready(w,x))-Number(ready(w,y))||Number(x.focusTeam===t)-Number(y.focusTeam===t)||Number(x.r!==incoming.r)-Number(y.r!==incoming.r)||sort(y,x))[0];
  if(mine&&full&&!down)throw Object.assign(Error('缺少可用的'+role+'，沒有可合法下放的替補。請先調整名單。'),{rosterPause:true});
- if(full&&!down&&!pitch&&a.filter(p=>live(p)&&p.r==='B'&&ready(w,p)).length>=9)return false;
+ if(full&&!down&&!pitch&&!needFielder&&a.filter(p=>live(p)&&p.r==='B'&&ready(w,p)).length>=9)return false;
  const cut=full&&!down?a.filter(expendable).sort(sort).pop():null;
  if(full&&!down&&!cut)return false;
  if(!forty(incoming)&&room<=0&&!cut){
   // September: short IL can fill the 40 even with no reserves. AI only.
   const spare=a.filter(p=>p.s==='R'&&!p.r5&&!p.ext&&p.years<=1).sort(sort).pop()||
+   (needFielder&&a.filter(p=>expendable(p)&&!p.ext&&p.years<=1).sort(sort).pop())||
    (short&&a.filter(p=>expendable(p)&&spareArm(p)).sort(sort).pop())||
    (!mine&&role==='先發投手'&&a.filter(p=>expendable(p)&&p.years<=1&&!p.ext&&
     p.r==='P'&&p.career.units[0].mu[4]<49).sort(sort).pop());
@@ -810,6 +813,7 @@ function doAction(w,d,x){
  if(w.expansion?.round>0&&w.expansion.round<3)check(['expand','next','hof','job'].includes(x.op),'請先完成三輪擴編選秀');
  switch(x.op){
  case 'rosterPO':Season.registerPO(w,x,Season.nextGames(w.season.post).find(g=>g.pair.includes(t)));note(w,'本輪名單已更新');return;
+ case 'fieldPlan':Season.savePositions(w,x.positions);note(w,x.positions?'野手守位已更新':'野手守位交給教練');return;
  case 'arms':Season.savePlan(w,x.plan);note(w,'投手調度已更新');return;
  case 'expand':Season.expand(w,x.ids,M.stamp);note(w,'擴編選秀第 '+w.expansion.round+' 輪完成');return;
  case 'amateur':A.run(w,d,x.action,{make,check,note,min,D,M});return;
