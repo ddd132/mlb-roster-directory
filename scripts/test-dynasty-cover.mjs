@@ -243,3 +243,47 @@ for(const mode of ['tired','rotation','two missing']){
  assert.equal(JSON.stringify(x.ps),before);
  console.log('PASS OAK 2013 25/25 14 arms 11 bats 40/40, temporary LF, unchanged roster')
 }
+
+// Isolate a short start and an exhausted bullpen without relying on any private save.
+function depleted(t,bench=true,short=false){
+ const x=world(['LF','CF','RF']),a=O.club(x,t);
+ const starters=a.filter(p=>p.pos==='SP'),relievers=a.filter(p=>p.pos==='RP');
+ const u=x.season.usage;
+ for(const p of starters)u[p.id]={seasonStarts:25,outs:531,lastStart:60}; // 3 outs left
+ for(const p of relievers)u[p.id]={outs:231,reliefOuts:231};
+ const left=short?3:12;
+ u[relievers[0].id]={outs:231-left,reliefOuts:231-left};
+ if(!bench)for(const p of a.slice(9,14))u[p.id]={until:90};
+ return {x,a,arm:relievers[0]}
+}
+{
+ const {x,a,arm}=depleted('CLE',true,true);
+ const before=JSON.stringify(x.ps);
+ game(x,[['OAK','CLE']]);
+ const stats=x.season.byTeam.CLE.stats;
+ assert(stats[arm.id].pitch.G&&x.season.usage[arm.id].outs<=231);
+ const backups=a.filter(p=>p.r==='B'&&stats[p.id]?.pitch.G);
+ assert(backups.length&&backups.every(p=>p.s==='A'&&!stats[p.id].bat.G));
+ assert.equal(JSON.stringify(x.ps),before);
+ assert.equal(x.season.results.length,1);
+ console.log('PASS short relief, then unused registered emergency bat, no role or roster changes')
+}
+{
+ const {x,a}=depleted('CLE');
+ const rp=a.slice(25,29);
+ for(const p of rp){p.r='P';p.pos='RP';p.career.units[0].mu[4]=35}
+ rp[0].recall=x.day+1;
+ const oak=JSON.stringify(O.club(x));
+ game(x,[['CLE','OAK']]);
+ assert.equal(rp[0].s,'R');assert(rp.slice(1).every(p=>p.s==='A'));
+ assert.equal(O.info(x,'CLE').n,25);assert.equal(O.info(x,'CLE').n40,39);
+ assert(!a.some(p=>p.s==='W'||p.s==='D'));assert.equal(JSON.stringify(O.club(x)),oak);
+ console.log('PASS AI refills to four legal arms, recall wait and full active roster respected')
+}
+for(const [t,pair,me] of [['CLE',['OAK','CLE'],'OAK'],['CLE',['CLE','OAK'],'OAK'],['OAK',['CLE','OAK'],'OAK'],['CLE',['OAK','CLE'],'DET']]){
+ const {x}=depleted(t,false);x.me=me;
+ assert.throws(()=>game(x,[pair]),e=>e.rosterPause&&e.team===t&&e.message.includes('（'+t+'）')&&
+   e.message.includes(t===me?'請調整一軍後援':'你的球隊不需調整'));
+ assert.equal(x.season.results.length,0);assert.equal(x.season.byTeam[t].w+x.season.byTeam[t].l,0);
+ console.log('PASS exhausted side '+t+', '+pair.join('-')+', GM '+me+', no partial game')
+}

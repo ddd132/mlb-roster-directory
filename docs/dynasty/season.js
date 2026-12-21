@@ -1,5 +1,5 @@
 // The existing pitch-by-pitch engine and official scorer are shared with the draft game.
-import {simulateGame} from '../draft/game.js?v=27-dev';
+import {simulateGame} from '../draft/game.js?v=29-pen';
 import {seeded,shuffle,POSITIONS,clamp} from '../draft/model.js';
 import {eligibleLineup} from '../draft/draft.js';
 import {canField,fieldingSkill,isOutfield} from '../draft/fielding.js';
@@ -133,11 +133,12 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
   return Boolean(result)
  }
  const rebuild=()=>prepare(w,t,ctx,depth,register,loans);
+ let startingBats=[];
  for(let n=0;n<18;n++){
   const rested=p=>!catcherRest(p,s.usage[p.id],day,false);
   const backup=hitters.some(p=>canField(p,'C')&&rested(p));
   const lineup=eligibleLineup(hitters,undefined,(p,k)=>canField(p,k)&&(k!=='C'||!backup||rested(p))),gap=lineup.find(x=>!x.id);
-  if(!gap)break;
+  if(!gap){startingBats=lineup.map(x=>x.id);break}
   const keep=t!==w.me&&hitters.length<9?hitters.map(p=>p.id):lineup.map(x=>x.id);
   if(promote(gap.position,p=>canField(p,gap.position),keep))return rebuild();
   // Emergency defense uses only a player already on the active roster.
@@ -162,7 +163,7 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
     arms.splice(arms.indexOf(sub),1);
     const rates=convert([.42,.035,.006,.22]);
     const hitting={...sub.hitting,ability:5,rates,splits:{L:{rates},R:{rates}}};
-    hitters.push(pool.players[sub.id]={...sub,roles:['hitting'],position:'DH',fieldPositions:['DH'],hitting});
+    hitters.push(pool.players[sub.id]={...sub,emergencyBat:true,roles:['hitting'],position:'DH',fieldPositions:['DH'],hitting});
     continue
    }
   }
@@ -212,7 +213,9 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
   config.rotation=[opener.id,...config.rotation.filter(id=>id!==opener.id).slice(0,4)];
   starterId=starter().starter
  }
- const available=p=>p.id!==starterId&&!config.rotation.slice(0,5).includes(p.id)&&(s.usage[p.id]?.seasonStarts||0)<3&&day-(s.usage[p.id]?.lastStart??-10)>=5&&pitchingRoom(p,s.usage[p.id],{starter:false,high:true})>=12;
+ const eligible=p=>p.id!==starterId&&!config.rotation.includes(p.id)&&(s.usage[p.id]?.seasonStarts||0)<3&&day-(s.usage[p.id]?.lastStart??-10)>=5;
+ const room=p=>pitchingRoom(p,s.usage[p.id],{starter:false,high:true});
+ const available=p=>eligible(p)&&room(p)>=12;
  const relief=p=>available(p)&&pitchingRoom(p,s.usage[p.id],{starter:false})>=12;
  const pen=arms.filter(relief);
  // After September expansion a thin AI bullpen can run out of legal pitchers in extras.
@@ -221,9 +224,16 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
     w.ps.filter(p=>p.t===t&&p.s==='A').length<40&&
     promote('後援投手',p=>p.roles.includes('pitching')&&!canStart(p)&&relief(p)&&restedArm(p)&&
       healthy.some(q=>q.id===p.id&&q.s==='R'),ids(active)))return rebuild();
- if((!arms.some(available)||t!==w.me&&pen.length<4)&&
+ // Four innings is a planning buffer, not the minimum for a short appearance.
+ // The engine still enforces the actual workload at each pitching change.
+ const short=t!==w.me&&pen.length<4?arms.filter(p=>eligible(p)&&!canStart(p)&&room(p)>=3&&room(p)<12):[];
+ // Build depth before first pitch. Protect the rotation, primary bullpen and lineup.
+ if(t!==w.me&&register&&pen.length<4&&
+    promote('備援投手',p=>p.roles.includes('pitching')&&!canStart(p)&&relief(p)&&restedArm(p),
+     [starterId,...config.rotation,...ids(pen),...startingBats]))return rebuild();
+ if(!pen.length&&!short.length&&
     promote('後援投手',p=>p.roles.includes('pitching')&&!canStart(p)&&relief(p),[starterId,...config.rotation,...ids(pen)]))return rebuild();
- config.closer=arms.filter(available).sort((a,b)=>b.pitching.ability-a.pitching.ability)[0]?.id;
+ config.closer=(pen.length?pen:short).sort((a,b)=>b.pitching.ability-a.pitching.ability)[0]?.id;
  // Start a focused bat when there is a legal fit. Rotate competing priorities by recent use.
  config.dynastyBats=new Map();
  for(const p of hitters){
@@ -239,7 +249,7 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
   if(recent<9)config.dynastyBats.set(p.id,20-recent)
  }
  config.dynastyPen=new Set(arms.filter(p=>focus.has(p.id)&&!canStart(p)).map(p=>p.id));
- const roster=[...new Set(ids([...hitters,...arms.filter(p=>p.id===starterId||config.rotation.slice(0,5).includes(p.id)||available(p))]))];
+ const roster=[...new Set(ids([...hitters,...arms.filter(p=>p.id===starterId||config.rotation.includes(p.id)||available(p)||short.includes(p))]))];
  club.roster=roster;
  return {club,config,roster,loans,usage:Object.fromEntries(roster.filter(id=>s.usage[id]).map(id=>[id,s.usage[id]]))}
 }
@@ -261,9 +271,13 @@ function playDay(w,d,D,len,depth,fixtures=schedule(w.year,w.seed,len)[w.day],reg
   if(sides.some((v,i)=>v.roster.some(id=>!allowed(id,i))))throw Error('出賽名單包含未登錄球員');
   let out;
   try{
-   out=simulateGame({seed:w.seed+'|'+w.year,year:w.year,configs:sides.map(a=>a.config),rosters:sides.map(a=>a.roster),usage:sides.map(a=>a.usage),callupBoard:{},clubIds:pair},ctx.pool,{number,day,home:1,clubs:sides.map(a=>a.club)});
+   out=simulateGame({seed:w.seed+'|'+w.year,year:w.year,configs:sides.map(a=>a.config),rosters:sides.map(a=>a.roster),usage:sides.map(a=>a.usage),callupBoard:{},clubIds:pair},ctx.pool,{number,day,home:1,clubs:sides.map(a=>a.club),dynasty:true});
   }catch(e){
-   if(register&&pair.includes(w.me)&&e.message.includes('投球局數上限'))throw Object.assign(Error('牛棚局數不足，請先調整一軍後援投手。'),{rosterPause:true});
+   if(e.code==='PITCHING_EXHAUSTED'&&pair[e.side]){
+    const t=pair[e.side],name=w.teams[t].name;
+    const hint=t===w.me?'請調整一軍後援投手。':'電腦球隊已無法遞補，你的球隊不需調整。';
+    throw Object.assign(Error(name+'（'+t+'）第 '+e.inning+' 局牛棚局數不足。'+hint),{rosterPause:true,team:t})
+   }
    throw e
   }
   for(const [i,team] of out.game.teams.entries())for(const row of team.appearances){

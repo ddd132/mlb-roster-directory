@@ -354,11 +354,31 @@ function settle(w,p){
 // Resolve actual game-day vacancies through the same contract and roster states as manual moves.
 function registerForGame(w,remember,t,role,candidates,keep){
  const mine=t===w.me,a=club(w,t),c=info(w,t),pitch=role.endsWith('投手');
+ const depth=!mine&&role==='備援投手';
  const room=40-c.n40-(mine?reserveSlots(a):0);
  // Match fillMine when the GM already trimmed the temporary 1995 opening roster.
  const limit=mine&&w.year===1995&&w.day<20&&c.n===25?25:c.limit;
  const full=c.n>=limit||pitch&&c.pitch>=c.pitchLimit;
  const eligible=candidates.filter(p=>p.t===t&&['R','M'].includes(p.s)&&ready(w,p));
+ // Optional bullpen depth must never cost a waiver, a protected spot or a starting bat.
+ if(depth){
+  if(c.pitch>=Math.min(13,c.pitchLimit))return false;
+  const arm=eligible.find(p=>p.s==='R'||room>reserveSlots(a)&&c.free>=Math.max(0,min(w.year)-p.pay));
+  if(!arm)return false;
+  if(full){
+   const bats=a.filter(q=>live(q)&&q.r==='B'&&ready(w,q)).length;
+   const swapRole=bats>13&&c.pitch<11?'B':'P';
+   const spare=a.filter(p=>live(p)&&!keep.has(p.id)&&!canDown(w,p)&&!p.ext&&
+    (p.r==='P'||p.pos!=='C'&&bats>11))
+    .sort((x,y)=>Number(x.r!==swapRole)-Number(y.r!==swapRole)||sort(y,x))[0];
+   if(!spare)return false;
+   remember(spare);send(w,spare)
+  }
+  remember(arm);
+  if(arm.s==='M')select(arm,w);
+  arm.s='A';
+  return true
+ }
  const pick=eligible.find(p=>p.s==='R'||room>0&&(!mine||p.pay>=min(w.year)||c.free>=min(w.year)-p.pay||c.n<24));
  if(mine){
   const reason=!eligible.length?'沒有可立即登錄的人選':!pick?(room<=0?'40 人名單沒有可用空位':'薪資預算不足'):'';

@@ -187,7 +187,19 @@ function considerPitcher(context, team, opening = false, forced = "") {
   if (!forced && !relay && !preserve && current.pitches + workload * 0.30 < limit) return;
   const choice = chooseReliever(team, pool, usage[team.side], schedule,
     { inning: state.inning, lead, outs: state.outs, runners, crisis, homeTie }, Boolean(forced));
-  if (!choice && seasonalLimitReached) throw new Error("投球局數上限已到，球隊可用投手與遞補皆已耗盡");
+  if (!choice && schedule.dynasty && forced) {
+    // No mid-game call-ups. Only unused, healthy members of the game-day bench.
+    const blowout = context.year >= 2023 ? lead <= -8 || (state.inning >= 9 && lead >= 10) : Math.abs(lead) >= 6;
+    if (seasonalLimitReached || ((blowout || state.inning > 9) && current.pitches >= (isStarter ? startLimit : 42))) {
+      const backup = team.bench.filter(id => team.active.has(id) && !team.used.has(id) && !team.injured.has(id))
+        .map(id => pool.players[id]).filter(p => p.roles.includes("hitting") && !p.roles.includes("pitching")
+          && !p.emergencyBat && pitchingRoom(p, usage[team.side][p.id], { starter: false }) >= 3)
+        .sort((a, b) => Number(a.position === "C") - Number(b.position === "C") || battingValue(a) - battingValue(b))[0];
+      if (backup) return switchPitcher(context, team, backup, "牛棚已用盡，替補野手緊急登板");
+    }
+  }
+  if (!choice && seasonalLimitReached) throw Object.assign(new Error("投球局數上限已到，球隊可用投手與遞補皆已耗盡"),
+    { code: "PITCHING_EXHAUSTED", side: team.side, inning: state.inning });
   if (!choice) return;
   const reason = forced || relay || (preserve ? "高張力局面，安排終結者" :
     isStarter ? "先發接近用球上限" : "後援用球與近期負荷偏高");
