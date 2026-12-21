@@ -122,6 +122,37 @@ function contract(w,p){
  const arb=Math.max(p.super?y+1:when(516),base+years);
  return {years,total,arb:arb<fa?arb:null,fa}
 }
+function ownRecruit(w,p){
+ return p?.entry?.team===w.me&&['draft','intl'].includes(p.entry.kind)
+}
+function personal(w,p){
+ return ownRecruit(w,p)&&(p.entry.manual===true||p.entry.manual==null&&p.entry.confirmed===true)
+}
+// Only warn about decisions still pending with the current club.
+function retention(w){
+ const winter=w.phase==='winter',risks=[];
+ if(w.dismissed)return risks;
+ const expansion=winter&&Season.expansionDue(w);
+ const pool=expansion?new Set(Season.expansionPool(w,w.me).map(p=>p.id)):null;
+ for(const p of club(w)){
+  if(!personal(w,p))continue;
+  const reasons=[];
+  if(!winter){
+   if(pendingFA(w,p)||p.s==='I'&&p.ilType===60&&p.years===1&&!p.ext&&!p.r5&&contract(w,p).fa===w.year+1)reasons.push('fa');
+   if(p.s==='M'&&p.minorDeal<=w.year&&!p.years&&!p.ext)reasons.push('minor');
+   const b=p.terms;
+   if(!p.ext&&p.years>=2&&(b?.kind==='player'&&p.years===2||b?.kind==='exit'&&w.year===b.start+Math.ceil(b.years/2)-1))reasons.push('optOut');
+  }
+  if(eligible(p,w.year)&&!reasons.includes('minor'))reasons.push('rule5');
+  if(winter&&p.optionDue)reasons.push('option');
+  if(expansion&&pool.has(p.id)&&!w.expansion?.protected?.[w.me]?.includes(p.id)&&!w.expansion?.picks.some(q=>q.id===p.id))reasons.push('expansion');
+  if(reasons.length)risks.push({p,reasons})
+ }
+ if(winter)for(const p of w.ps){
+  if(p.s==='F'&&p.entry?.marketYear===w.year&&personal(w,p)&&!w.exchange.bids.some(b=>b.id===p.id))risks.push({p,reasons:['market']})
+ }
+ return risks
+}
 function pendingFA(w,p){
  return w.phase!=='winter'&&p.t===w.me&&forty(p)&&p.years===1&&!p.ext&&p.arb==null&&
   (!p.r5||p.r5.days+rules(w.year).len-w.day>=90)&&contract(w,p).fa===w.year+1
@@ -566,6 +597,7 @@ function internationalFA(w,model){
  if(added.length)M.mail(w,'國際職業自由球員開放報價',added.join('、')+' 已進入自由市場。請在開季前至球員名單 → 國際自由球員提出報價。')
 }
 function winter(w,data){
+ const watched=club(w).filter(p=>personal(w,p));
  N.decide(w,true);E.init(w).offers=[];
  const y=w.year,len=rules(y).len;w.phase='winter';FarmStats.summary(w.season);
  H.finish(w,data,D);
@@ -631,6 +663,7 @@ function winter(w,data){
   if(p.t===w.me)note(w,p.name+' 合約期滿，進入自由市場');
   p.t='FA';p.s='F';p.pay=0;p.years=0;p.arb=null;
  }
+ for(const p of watched)if(p.s==='F')p.entry.marketYear=y;
  internationalFA(w,data.model);
  note(w,'球季結束。請處理薪資仲裁、續約及 Rule 5 保護。')
 }
@@ -764,7 +797,7 @@ function doAction(w,d,x){
  if(['restore','withdraw','down','up','protect','direct','dfa','waive','nontender','arb'].includes(x.op))check(mine,'無此球員權利');
  check(!w.dismissed||x.op==='job','已解除 GM 職務，請先接受新球團聘書');
  if(w.phase==='postseason'&&w.season.post.live&&x.op!=='playoffs')throw Error('請先完成當場比賽');
- if(w.phase==='postseason')check(['rosterPO','arms','playoffs','offseason','develop','extend','hof','hofEdit','hofRemove'].includes(x.op),'季後賽期間名單已凍結，請在季後賽頁面推進。');
+ if(w.phase==='postseason')check(['rosterPO','arms','playoffs','offseason','develop','personal','extend','hof','hofEdit','hofRemove'].includes(x.op),'季後賽期間名單已凍結，請在季後賽頁面推進。');
  if(x.out){
   check(mine&&['up','protect','restore'].includes(x.op),'無效的升遷操作');
   const options=spaceOptions(w,p,x.op)?.options;
@@ -784,6 +817,11 @@ function doAction(w,d,x){
  case 'job':E.init(w).bids=[];M.join(w,x.team);H.history(w);return;
  case 'staff':M.hire(w,x.role,x.candidate);return;
  case 'alloc':M.allocate(w,x.alloc);return;
+ case 'personal':{
+  check(ownRecruit(w,p)&&p.entry.manual==null,'只能補標舊檔中未記錄選擇方式的球員');
+  p.entry.confirmed=!p.entry.confirmed;
+  note(w,p.name+(p.entry.confirmed?' · 已補標為親選球員':' · 已移除補標'));return
+ }
  case 'develop':{
   check(mine&&['A','R','M','I'].includes(p.s),'只能指定本隊在籍球員');
   if(p.focusTeam===t)delete p.focusTeam;else p.focusTeam=t;
@@ -910,6 +948,6 @@ function migrate(raw,detached=false,model){
  }
  E.init(w);E.prune(w);H.init(w);H.history(w);validate(w);return w
 }
-return {M,E,N,contract,pendingFA,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,rule5Years,boardRows,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
+return {M,E,N,contract,pendingFA,personal,ownRecruit,retention,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,rule5Years,boardRows,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
 })();
 if(typeof module==='object')module.exports=Office;

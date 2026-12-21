@@ -1,0 +1,39 @@
+.picked35 {
+  display: inline-block !important;
+  background: #daefec;
+  color: #075e55 !important;
+  border-radius: 5px;
+  padding: 3px 7px;
+  margin: 3px 4px 3px 0;
+  font-weight: 700;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.notice35 {
+  margin: 12px 0 4px;
+  background: #fff6e2;
+  color: #69420e;
+  border-left: 4px solid #cc8824;
+  border-radius: 8px;
+  padding: 12px 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.notice35 small,
+.decision35 small:not(.picked35) {
+  display: block;
+  color: inherit;
+  margin-top: 4px;
+}
+.decision35 {
+  padding: 14px 0;
+  border-bottom: 1px solid #dbe4ea;
+  overflow-wrap: anywhere;
+}
+.decision35 p {
+  margin: 7px 0 12px;
+  line-height: 1.55;
+}
+.decision35 + .actions {
+  margin-top: 16px;
+}

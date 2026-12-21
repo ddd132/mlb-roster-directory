@@ -44,7 +44,7 @@ const TradeUI=(()=>{
   const old=keep?$('list9')?.scrollTop:0;
   const body=rows.slice(offset*size,(offset+1)*size).map(({p,value,grade})=>{
    const on=selected(p);
-   return '<div class="row9'+(on?' picked9':'')+'"><button class="person9" data-c="p'+p.id+'"><b>'+esc(p.name)+'</b><small>'+(league?esc(code(p.t)+' · '+teamName(p.t))+' · ':'')+esc(p.pos)+' · '+p.age+' 歲 · '+esc(rosterName(p))+'</small></button>'+
+   return '<div class="row9'+(on?' picked9':'')+'"><button class="person9" data-c="p'+p.id+'"><b>'+esc(p.name)+'</b>'+Retention.badge(p)+'<small>'+(league?esc(code(p.t)+' · '+teamName(p.t))+' · ':'')+esc(p.pos)+' · '+p.age+' 歲 · '+esc(rosterName(p))+'</small></button>'+
     '<div class="grade9"><b>'+grade+'</b><small>球探</small></div><div class="cost9"><b>'+value+' 分</b><small>'+money(p.pay)+'</small></div>'+
     '<button class="'+(on?'active':'')+'" data-c="t-add-'+p.id+'" aria-pressed="'+on+'" aria-label="'+(on?'移除 ':'加入 ')+esc(p.name)+'">'+(on?'移除':'＋ 加入')+'</button></div>'
   }).join('');
@@ -108,7 +108,7 @@ const TradeUI=(()=>{
   const group=(title,items)=>'<h3>'+title+'</h3>'+items.map(p=>line(p.name+' · '+p.pos,money(p.pay))).join('');
   candidate=next;completed.add(next);
   modal('確認交易　'+give.length+' 換 '+get.length,
-   '<p>'+esc(teamName(team))+' 同意提案，球員合約與年資將隨交易移轉。</p>'+
+   Retention.warning(next)+'<p>'+esc(teamName(team))+' 同意提案，球員合約與年資將隨交易移轉。</p>'+
    group('我方送出',quote.out)+'<hr>'+group('我方換入',quote.incoming)+
    '<div class="summary">'+planHTML(quote.mine)+'</div><div class="summary">'+planHTML(quote.rival)+'</div>'+
    '<div class="actions">'+btn('yes','確認執行','go')+btn('cancel','返回調整')+'</div>')

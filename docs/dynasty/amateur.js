@@ -105,7 +105,7 @@ const Amateur=(()=>{
     u.v[i]=limit(p.current+tool);u.mu[i]=u.v[i];u.ceiling[i]=limit(Math.max(u.v[i],p.potential+tool))
    }
    const rep=D.scout(c,1)[0];rookie.grade=rep.overall;rookie.grades=rep.grades;
-   rookie.entry={year:w.year,day:w.day,team:t,kind,pick,price,hands:p.hands,source:p.source,verified:!!p.verified,estimated:p.estimated};
+   rookie.entry={manual:t===owner&&p.id===x.id&&x.op===(intl?'bid':'pick'),year:w.year,day:w.day,team:t,kind,pick,price,hands:p.hands,source:p.source,verified:!!p.verified,estimated:p.estimated};
    if(!intl&&a.comp?.length)rookie.entry.compCount=a.comp.length;
    w.ps.push(rookie);
    if(t===owner)chosen.push(p.name)

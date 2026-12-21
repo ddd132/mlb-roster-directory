@@ -170,7 +170,7 @@ const Dugout = (() => {
             ' ' +
             (q.sv >= 1720 && q.tenure >= 5 ? 'disabled' : '') +
             '>' +
-            esc(q.name) +
+            esc(q.name) + Retention.badge(q) +
             ' · ' +
             q.pos +
             '　' +

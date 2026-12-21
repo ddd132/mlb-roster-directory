@@ -118,7 +118,7 @@ function records8(kind){
   .sort((a,b)=>b.entry.year-a.entry.year||a.entry.day-b.entry.day||a.entry.pick-b.entry.pick);
  const html=rows.map(p=>{
   const e=p.entry;
-  return '<tr class="'+(e.team===w.me?'focus6':'')+'">'+cells6([btn('p'+p.id,p.name,'team6')+'<small>'+e.year+'　'+esc(p.pos)+'</small>',code(e.team),e.pick?'#'+e.pick:'國際',money(e.price),esc(code(p.t))+' '+esc(O.status[p.s]),p.age,M.report(w,p).overall])+'</tr>'
+  return '<tr class="'+(e.team===w.me?'focus6':'')+'">'+cells6([btn('p'+p.id,p.name,'team6')+Retention.badge(p)+'<small>'+e.year+'　'+esc(p.pos)+'</small>',code(e.team),e.pick?'#'+e.pick:'國際',money(e.price),esc(code(p.t))+' '+esc(O.status[p.s]),p.age,M.report(w,p).overall])+'</tr>'
  }).join('');
  return '<section class="panel"><h3>'+(kind?'本屆全聯盟結果':'本隊歷年簽約')+'　·　'+rows.length+' 人</h3>'+(rows.length?table6(['球員','簽約球隊','順位','簽約金','現況','年齡','球探'],html):'<p>尚無招募紀錄。</p>')+'</section>'
 }
