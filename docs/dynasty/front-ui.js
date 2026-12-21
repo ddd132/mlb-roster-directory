@@ -360,7 +360,8 @@ const Front = (() => {
   }
   function awardPage(m) {
     const years = m.years.filter((x) => x.complete).sort((a, b) => b.y - a.y);
-    if (!years.length) return desc('第一個球季結束後會列出本隊得獎球員。');
+    if (!years.length)
+      return desc('目前存檔還沒有已結算的球季。若你已有其他進度，請在原本遊玩的瀏覽器開啟「我的存檔」。');
     const scopes = { team: '本隊 · ' + code(w.me) };
     if (years.some((x) => x.manager && x.manager !== w.me)) scopes.managed = '歷任球隊';
     scopes.all = '全聯盟';
@@ -604,5 +605,11 @@ const Front = (() => {
     if (['keep', 'cut'].includes(op)) return preview({ op: 'option', keep: op === 'keep', id });
     return preview({ op, id, key: id });
   }
-  return { desk, profile, clauses, initTerms, fields, command, page };
+  function openHonors() {
+    mode = 'honors';
+    awardScope = 'team';
+    awardType = 'all';
+    view = 'museum';
+  }
+  return { desk, profile, clauses, initTerms, fields, command, page, openHonors };
 })();

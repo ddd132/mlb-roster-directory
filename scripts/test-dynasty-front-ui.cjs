@@ -80,6 +80,13 @@ const server = http.createServer((req, res) => {
     await ok();
     assert(await page.evaluate((pid) => O.by(w, pid).t !== w.me, pid));
     console.log('PASS 7-day worker, incoming offer, counter, shop, trade');
+    const before = await page.evaluate(() => [w.me, w.year, w.day, w.exchange.trades.length]);
+    await page.goto(new URL('index.html?v=30.1&view=honors', page.url()).href);
+    await page.waitForSelector('#orgview [data-c="f-page-honors"].active');
+    assert.deepEqual(await page.evaluate(() => [w.me, w.year, w.day, w.exchange.trades.length]), before);
+    console.log('PASS honors direct entry restores the same club, day and transaction history');
+    await page.goto(new URL('./?v=30.1', page.url()).href);
+    await page.waitForSelector('[data-c="z-nav-roster"].active');
     await click('z-nav-museum');
     await page.waitForSelector('#orgview .front-grid');
     for (const mode of ['club', 'records', 'honors', 'draft', 'trades']) {

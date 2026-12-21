@@ -108,7 +108,9 @@ async function notifyPage(event) {
 async function networkFirst(event, key, cacheName, navigation, data) {
   let response;
   try {
-    response = await fetch(event.request);
+    // Check the dynasty entry document even when the browser still considers it fresh.
+    const revalidate = navigation && event.request.url.startsWith(absolute("dynasty/"));
+    response = await fetch(event.request, revalidate ? { cache: "no-cache" } : undefined);
   } catch {
     // A failed connection can still use the last successful response.
   }
@@ -133,12 +135,16 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET" || request.cache === "no-store" || request.headers.has("Authorization")
     || request.headers.has("Range")) return;
   const url = new URL(request.url);
+  // Never serve a previous build as the fallback for a versioned dynasty resource.
+  const key = url.origin + url.pathname +
+    (url.href.startsWith(absolute("dynasty/")) && url.searchParams.has("v")
+      ? "?v=" + encodeURIComponent(url.searchParams.get("v")) : "");
   if (request.mode === "navigate" && inScope(url)) {
-    event.respondWith(networkFirst(event, url.origin + url.pathname, CORE, true, false));
+    event.respondWith(networkFirst(event, key, CORE, true, false));
   } else if (isPublicStatRequest(url)) {
     event.respondWith(networkFirst(event, request, STATS, false, true));
   } else if (inScope(url) && /\.(?:js|css|json|gz|csv|webmanifest|png|webp|woff2)$/i.test(url.pathname)) {
     const data = /\.(?:json|gz|csv)$/i.test(url.pathname);
-    event.respondWith(networkFirst(event, url.origin + url.pathname, CORE, false, data));
+    event.respondWith(networkFirst(event, key, CORE, false, data));
   }
 });

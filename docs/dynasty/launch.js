@@ -37,8 +37,11 @@ async function startLeague(){
     w=location.search==='?layout-test=1'?O.start(d):await Progress.resume();
     if(!w)return;
     O.validate(w);
+    const honors = !w.dismissed && new URLSearchParams(location.search).get('view') === 'honors';
+    if(honors) Front.openHonors();
     render();
-    showGame()
+    showGame();
+    if(honors) $('orgview').scrollIntoView({block:'start'})
   } catch(err){
     status.dataset.failed='true';
     status.textContent='無法啟動王朝模式';
