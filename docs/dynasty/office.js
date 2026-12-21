@@ -30,7 +30,9 @@ function service(p){return Math.floor(p.sv/172)+'.'+String(p.sv%172).padStart(3,
 function market(p,y){return R(min(y)*cap(2.35*Math.exp((p.grade-46)*.147)*cap(1+(30-p.age)*.023,.65,1.13),1,46)/1000)*1000}
 function salary(p,y){return p.sv>=1032?market(p,y):p.sv>=516||p.super?Math.max(min(y),R(Math.max(p.pay*.86,market(p,y)*cap(.45+(p.sv/172-3)*.18,.33,.9))/1000)*1000):min(y)}
 function decision(p){return p.years>1?'保障合約':p.sv>=1032?'可成為 FA':p.super?'Super Two':p.sv>=516?'薪資仲裁':'球團控制'}
+const POSADA_ID=120691;
 function make(q,m,seed){
+ if(q.pid===POSADA_ID)q={...q,pos:'C'};
  if(q.pid===660271)q={...q,role:'P',pos:'SP/DH',starts:1};
  let s=D.create(q,m,seed);D.twoWay(s);const rep=D.scout(s,1)[0];
  return {id:q.pid,name:q.name,pos:q.pos,r:q.role,t:q.org,s:q.org==='FA'?'F':'M',basis:q.basis,src:q.src,age:q.age+1,level:q.level,start:q.start,firstAge:q.age-(1994-q.start),sv:q.sv,opts:q.opt,initial:q.rate,pay:0,years:0,grade:rep.overall,grades:rep.grades,vol:q.total,used:false,md:0,active:0,recall:0,times:0,super:false,career:s,priorTeam:null}
@@ -941,6 +943,12 @@ function migrate(raw,detached=false,model){
   health(w)
  }
  internationalFA(w,model);
+ // The 1995 affiliate record incorrectly listed Jorge Posada as DH.
+ const posada=by(w,POSADA_ID);
+ if(posada){
+  posada.pos='C';
+  for(const unit of posada.career.units)if(unit.r==='B')unit.pos='C'
+ }
  const dual=by(w,660271);
  if(dual){
   D.twoWay(dual.career);
