@@ -246,6 +246,8 @@ const Front = (() => {
     mode = 'club',
     stat = 'war',
     scope = 'team',
+    awardScope = 'team',
+    awardType = 'all',
     season = 0;
   const pages = {
     club: '隊史總覽',
@@ -356,6 +358,63 @@ const Front = (() => {
       )
     );
   }
+  function awardPage(m) {
+    const years = m.years.filter((x) => x.complete).sort((a, b) => b.y - a.y);
+    if (!years.length) return desc('第一個球季結束後會列出本隊得獎球員。');
+    const scopes = { team: '本隊 · ' + code(w.me) };
+    if (years.some((x) => x.manager && x.manager !== w.me)) scopes.managed = '歷任球隊';
+    scopes.all = '全聯盟';
+    const league = awardScope === 'all';
+    const keys = ['cy', 'mvp', 'wsMvp', 'glove', 'silver', 'star', 'champion'];
+    const counts = Object.fromEntries(keys.map((k) => [k, 0]));
+    const seasons = years.map((x) => {
+      const club = awardScope === 'managed' ? x.manager : w.me;
+      const groups = new Map();
+      for (const a of x.awards) {
+        if (!league && a.t !== club) continue;
+        if (!groups.has(a.label)) groups.set(a.label, []);
+        groups.get(a.label).push(a);
+        counts[a.label] = (counts[a.label] || 0) + 1;
+      }
+      return { ...x, groups, club };
+    });
+    const label = (k) => k === 'champion' ? '冠軍成員' : TeamHall.labels[k] || k;
+    const filters = { all: '全部獎項' };
+    for (const k of Object.keys(counts)) filters[k] = label(k) + ' ' + counts[k];
+    const winner = (a) => {
+      const title = a.name + (league ? ' · ' + code(a.t) : '');
+      return a.linked ? btn('p' + a.id, title, 'person28') : '<span>' + esc(title) + '</span>';
+    };
+    const missing = [];
+    const list = seasons.map(({y, series, recorded, groups, club}) => {
+      if (!recorded) missing.push(y);
+      if (awardType !== 'all' && !groups.has(awardType)) return '';
+      if (!recorded && !groups.size && !series) return '';
+      const title = [y + ' 年'];
+      if (awardScope === 'managed' && club) title.push(code(club));
+      if (series && league) title.push(code(series.winner) + '  4 – ' + series.losses + '  ' + code(series.loser));
+      else if (series?.winner && series.winner === club) title.push('世界大賽冠軍');
+      const row = (k) => {
+        const players = groups.get(k);
+        if (!players?.length) return '';
+        return '<div class="award-row" data-award="' + esc(k) + '"><strong>' + esc(label(k)) +
+          '</strong><div>' + players.map(winner).join('') + '</div></div>';
+      };
+      const primary = league && awardType === 'all' ? keys.slice(0, 3) :
+        awardType === 'all' ? Object.keys(counts) : [awardType];
+      let body = primary.map(row).join('');
+      if (league && awardType === 'all') {
+        const other = Object.keys(counts).slice(3).map(row).join('');
+        if (other) body += '<details><summary>全聯盟其他獲獎球員</summary>' + other + '</details>';
+      }
+      return card(title.join(' · '), body || desc(recorded ? '本隊本季未獲獎。' : '未保存個人獎項。'));
+    }).join('');
+    return buttons(scopes, 'awardScope', awardScope) +
+      desc('依得獎當年效力的球隊列出。數字為得獎人次，點選姓名可查看球員生涯。') +
+      buttons(filters, 'awardType', awardType) +
+      '<div class="award-list">' + (list || desc('已保存的紀錄中沒有符合條件的獎項。')) + '</div>' +
+      (missing.length ? desc(missing.reverse().join('、') + ' 年未保存完整獎項，不列為未獲獎。') : '');
+  }
   function history(m) {
     const all = [...m.totals.values()],
       t = scope === 'team' ? w.me : 'all';
@@ -372,31 +431,7 @@ const Front = (() => {
         )
       );
     }
-    if (mode === 'honors')
-      return (
-        m.years
-          .filter((y) => y.complete)
-          .map(({ y, series: s, awards }) =>
-            card(
-              y + ' 年 · ' + (s ? code(s.winner) + '  4 – ' + s.losses + '  ' + code(s.loser) : '無系列賽紀錄'),
-              ['mvp', 'cy', 'wsMvp']
-                .map((k) =>
-                  line(
-                    TeamHall.labels[k],
-                    awards
-                      .filter((r) => r.label === k)
-                      .map((r) => name(r.id) + ' (' + code(r.t) + ')')
-                      .join('、') || '—',
-                  ),
-                )
-                .join('') +
-                '<details><summary>全部獲獎名單</summary>' +
-                awards.map((a) => line(TeamHall.labels[a.label] + ' · ' + code(a.t), name(a.id))).join('') +
-                '</details>',
-            ),
-          )
-          .join('') || desc('球季結束後顯示獎項。')
-      );
+    if (mode === 'honors') return awardPage(m);
     if (mode === 'trades') {
       const list = w.exchange.trades
         .filter((x) => t === 'all' || [x.a, x.b].includes(t))
@@ -486,6 +521,8 @@ const Front = (() => {
   function page() {
     if (owner !== w) {
       index = null;
+      awardScope = 'team';
+      awardType = 'all';
       owner = w;
       const original = w,
         m = museum(w, TeamHall),
@@ -518,7 +555,13 @@ const Front = (() => {
   function command(k) {
     const [, op, arg] = k.split('-'),
       id = +arg;
-    if (['page', 'stat', 'scope', 'year'].includes(op)) {
+    if (['page', 'stat', 'scope', 'year', 'awardScope', 'awardType'].includes(op)) {
+      if (op === 'page' && arg === 'honors') {
+        awardScope = 'team';
+        awardType = 'all';
+      }
+      if (op === 'awardScope') awardScope = arg;
+      if (op === 'awardType') awardType = arg;
       if (op === 'page') mode = arg;
       if (op === 'stat') stat = arg;
       if (op === 'scope') scope = arg;

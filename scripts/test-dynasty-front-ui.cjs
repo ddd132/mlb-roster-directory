@@ -94,6 +94,49 @@ const server = http.createServer((req, res) => {
     await width();
     await page.setViewportSize({ width: 1280, height: 850 });
     await click('f-page-club');
+    // Synthetic archive: the same player wins for different clubs. One champion has no regular-season line.
+    await page.setViewportSize({ width: 393, height: 852 });
+    const names = await page.evaluate(() => {
+      const [a, b] = w.ps.filter((p) => p.t === 'NYA');
+      const c = w.ps.find((p) => p.t === w.me);
+      const season = (year, manager, honors, series) =>
+        JSON.stringify({ ...w.season, year, manager, honors, series, names: {} });
+      b.s = 'X';
+      b.t = 'RET';
+      w = {
+        ...w, year: 2000, phase: 'season', season: { ...w.season, year: 2000 },
+        archive: {
+          1996: season(1996, w.me),
+          1997: season(1997, 'NYA', { NYA: { [a.id]: ['cy'] } }),
+          1998: season(1998, w.me, { [w.me]: { [a.id]: ['cy', 'star'], [b.id]: ['glove'] },
+            NYA: { [c.id]: ['cy'] } }),
+          1999: season(1999, w.me, { [w.me]: { [a.id]: ['cy'], [b.id]: ['champion','wsMvp'] } },
+            { winner: w.me, loser: 'NYA', losses: 2, players: [b.id, 987654321], mvp: b.id, name: b.name }),
+        },
+      };
+      return [a.name, b.name, c.name];
+    });
+    await click('f-page-honors');
+    await page.waitForSelector('.award-list');
+    const winners = (type) => page.locator('.award-list [data-award="' + type + '"] button').allTextContents();
+    assert.deepEqual(await winners('cy'), [names[0], names[0]]);
+    assert.deepEqual(await winners('glove'), [names[1]]);
+    assert.deepEqual(await winners('wsMvp'), [names[1]]);
+    assert.deepEqual(await winners('champion'), [names[1]]);
+    assert.match(await page.locator('.award-list').innerText(), /球員 #987654321/);
+    assert.match(await page.locator('#orgview').innerText(), /1996 年未保存/);
+    await click('f-awardType-cy');
+    assert.equal(await page.locator('.award-row').count(), 2);
+    await click('f-awardScope-managed');
+    assert.equal((await winners('cy')).length, 3);
+    await click('f-awardScope-all');
+    assert.equal((await winners('cy')).length, 4);
+    await click('f-page-records');
+    await click('f-page-honors');
+    assert.equal((await winners('cy')).length, 2);
+    assert.equal((await winners('star')).length, 1);
+    await width();
+    console.log('PASS team award years, former clubs, retirees, series-only players, filters and deduplication');
     assert.equal(errors.length, 0);
     console.log('PASS history pages, full league, 393px and desktop');
   } finally {

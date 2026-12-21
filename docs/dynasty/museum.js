@@ -7,6 +7,19 @@ function museum(w, H) {
     teams = {},
     lines = [],
     stints = new Map();
+  // Awards belong to the club at the time of the award, including postseason-only players.
+  const known = new Set(names.keys());
+  const managed = new Map((w.history || []).map((h) => [h.year, h.club]));
+  const saved = new Map();
+  for (const [t, club] of Object.entries(w.teams)) {
+    for (const [id, seasons] of Object.entries(club.hofBook?.players || {})) {
+      for (const row of seasons) {
+        if (!row.awards?.length) continue;
+        if (!saved.has(row.year)) saved.set(row.year, []);
+        saved.get(row.year).push({ t, id, labels: row.awards });
+      }
+    }
+  }
   const assets = new Map();
   for (const x of w.exchange.trades)
     for (const [t, set] of [
@@ -26,6 +39,24 @@ function museum(w, H) {
       awards = [];
     const value = (id, a, t) => (a ? war(id, a, t).total || 0 : 0);
     const complete = y < w.year || w.phase === 'winter';
+    const seen = new Set();
+    function grant(t, id, label) {
+      const pid = Number(id), key = t + '/' + pid + '/' + label;
+      if (!complete || !w.teams[t] || !Number.isSafeInteger(pid) || seen.has(key)) return;
+      seen.add(key);
+      const name = s.names?.[pid] || names.get(pid) ||
+        (Number(s.series?.mvp) === pid && s.series?.name) || '球員 #' + pid;
+      awards.push({ id: pid, t, label, name, linked: known.has(pid) });
+    }
+    for (const [t, players] of Object.entries(s.honors || {}))
+      for (const [id, labels] of Object.entries(players))
+        for (const label of labels) grant(t, id, label);
+    for (const {t, id, labels} of saved.get(y) || [])
+      if (!s.honors?.[t]) for (const label of labels) grant(t, id, label);
+    if (s.series?.winner) {
+      for (const id of s.series.players || []) grant(s.series.winner, id, 'champion');
+      if (s.series.mvp != null) grant(s.series.winner, s.series.mvp, 'wsMvp');
+    }
     for (const [t, row] of Object.entries(s.byTeam)) {
       const b = (teams[t] ??= { w: 0, l: 0, ws: 0, pennant: 0, division: 0, mvp: 0, cy: 0, years: 0 });
       b.w += row.w;
@@ -59,10 +90,6 @@ function museum(w, H) {
         };
         lines.push(z);
         const honors = s.honors?.[t]?.[id] || [];
-        for (const label of honors) {
-          if (label === 'mvp' || label === 'cy') b[label]++;
-          if (label !== 'champion') awards.push({ id: pid, t, label });
-        }
         for (const scope of [t, 'all']) {
           const k = scope + '/' + id;
           const v = totals.get(k) || {
@@ -99,7 +126,11 @@ function museum(w, H) {
         }
       }
     }
+    for (const { t, label } of awards)
+      if (teams[t] && (label === 'mvp' || label === 'cy')) teams[t][label]++;
     years.unshift({
+      manager: managed.get(y) || s.manager,
+      recorded: !!s.honors,
       y,
       series: s.series,
       awards,
