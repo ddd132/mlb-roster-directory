@@ -3,6 +3,8 @@ const Progress = (() => {
   let active = null,
     pending = false,
     dirty = false,
+    listed = [],
+    removal = null,
     preview = null;
   const id = () => crypto.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2);
   const state = (label, tone = '') => {
@@ -11,6 +13,7 @@ const Progress = (() => {
   };
   const stamp = (m) =>
     new Date(m.at).toLocaleString('zh-TW', {
+      year: 'numeric',
       month: 'numeric',
       day: 'numeric',
       hour: '2-digit',
@@ -18,7 +21,7 @@ const Progress = (() => {
       second: '2-digit',
       hour12: false,
     });
-  const label = (m) => code(m.team) + '　' + m.date + '　' + m.record;
+  const label = (m) => (m.name ? m.name + ' · ' : '') + code(m.team) + '　' + m.date + '　' + m.record;
   function message(e) {
     if (e?.name === 'QuotaExceededError') return '裝置空間不足。';
     if (e?.name === 'SyntaxError') return '存檔內容不完整，請試用上一個進度。';
@@ -57,7 +60,18 @@ const Progress = (() => {
   }
   function lock(value) {
     pending = value;
-    $('saveNow').disabled = $('localList').disabled = $('restore').disabled = value;
+    $('new').disabled = $('saveNow').disabled = $('localList').disabled = $('restore').disabled = value;
+  }
+  function metadata(world, name = '') {
+    const r = world.season.byTeam[world.me];
+    return {
+      name,
+      at: Date.now(),
+      team: world.me,
+      record: r.w + ' 勝 ' + r.l + ' 敗',
+      date: world.phase === 'winter' ? world.year + ' 休季' : O.date(world.year, world.day),
+      rev: id(),
+    };
   }
   async function save(fresh = false, manual = false) {
     if (location.search === '?layout-test=1') {
@@ -72,20 +86,13 @@ const Progress = (() => {
     lock(true);
     state('儲存中，完成前請勿離開…', 'busy');
     try {
-      const r = w.season.byTeam[w.me];
-      const data = {
-        at: Date.now(),
-        team: w.me,
-        record: r.w + ' 勝 ' + r.l + ' 敗',
-        date: w.phase === 'winter' ? w.year + ' 休季' : O.date(w.year, w.day),
-        rev: id(),
-      };
+      const data = metadata(w, target?.name);
       active = await DynastyStore.write(w, target, unchanged, data);
       dirty = false;
       state(
         (manual ? '已儲存' : '已自動儲存') +
           '　' +
-          code(active.team) +
+          (active.name ? active.name + ' · ' : '') + code(active.team) +
           ' ' +
           active.date +
           '　·　' +
@@ -107,31 +114,131 @@ const Progress = (() => {
       (backup ? '上一次備份' : here ? '目前進度' : '已儲存') +
       '　' +
       stamp(m) +
-      '</small></div>' +
+      '</small></div><div class="saveButtons">' +
       (here && !dirty
         ? '<strong>遊玩中</strong>'
         : btn('local-' + esc(m.rev), backup ? '還原為新檔' : '繼續遊戲', 'go')) +
-      '</article>'
+      (backup ? '' : btn('deleteSave-' + esc(m.rev), '刪除', 'deleteSave')) +
+      '</div></article>'
     );
   }
   const actions = () =>
-    '<div class="actions">' + btn('saveList', '重新整理') + btn('importSave', '從檔案匯入') + '</div>';
+    '<div class="actions saveTools">' + btn('newSave', '建立新存檔', 'go') +
+    btn('importSave', '從檔案匯入') + btn('saveList', '重新整理') + '</div>';
   function loading(text) {
     preview = null;
     modal('我的存檔', '<p id="loadingSave" role="status">' + esc(text) + '</p>');
     const marker = $('loadingSave');
     return () => $('dlg').open && marker.isConnected;
   }
-  async function menu() {
+  function newGame(fromList = false) {
     if (pending || working) return;
+    const cancel = btn(fromList ? 'saveList' : 'cancel', '取消');
+    if (dirty) {
+      modal('尚有未儲存的進度', '<p>請先關閉視窗並按「立即儲存」。若無法儲存，請先匯出備份再重新載入。</p>' + cancel);
+      return;
+    }
+    modal(
+      '建立新存檔',
+      '<p>從 1995 年 4 月 25 日開局。原有存檔會保留在「我的存檔」。</p>' +
+        '<label class="saveField">選擇球隊' + sel(Object.entries(d.teams), 'team') + '</label>' +
+        '<label class="saveField">存檔名稱（選填）' +
+        '<input id="saveName" maxlength="30" placeholder="例如：運動家重建計畫" autocomplete="off"></label>' +
+        '<div class="actions">' + btn('restart', '建立並開始遊戲', 'go') + cancel + '</div>',
+    );
+    $('team').value = w?.me || 'LAN';
+  }
+
+  async function create() {
+    if (pending || working || dirty || !$('team')) return;
+    if (location.search === '?layout-test=1') return problem(Error('版面測試不儲存進度'));
+    const team = $('team').value, name = $('saveName').value.trim();
+    lock(true);
+    $('close').disabled = true;
+    $('body').inert = true;
+    $('error').textContent = '正在建立新存檔…';
+    let value, entry;
+    try {
+      value = O.start(d, team);
+      entry = await DynastyStore.write(value, null, false, metadata(value, name));
+    } catch (e) {
+      $('error').textContent = '未建立存檔。' + message(e) + ' 原有進度未變動。';
+      return;
+    } finally {
+      $('body').inert = false;
+      $('close').disabled = false;
+      lock(false);
+    }
+    active = entry;
+    state('已建立 ' + label(active) + '　·　' + stamp(active), 'ok');
+    play(value);
+  }
+
+  function confirmDelete(rev) {
+    if (pending || working) return;
+    const target = listed.find((m) => m.rev === rev);
+    if (!target) return menu();
+    const here = active?.rev === rev;
+    if (here && dirty) {
+      modal('目前進度尚未儲存', '<p>請先儲存或匯出備份，再管理這筆存檔。</p>' + btn('saveList', '返回我的存檔'));
+      return;
+    }
+    removal = target;
+    modal(
+      '刪除存檔？',
+      '<div class="summary"><b>' + esc(label(target)) + '</b><br>儲存時間　' + stamp(target) + '</div>' +
+        (here ? '<p>你正在使用這筆存檔。刪除後會結束本局並返回存檔清單。</p>' : '') +
+        '<p class="warn">將永久刪除此存檔' + (target.previous ? '與它的上一個進度' : '') +
+        '，無法復原。其他存檔和已匯出的檔案會保留。</p>' +
+        '<div class="actions">' + btn('saveList', '取消') + btn('deleteConfirm', '確認刪除', 'confirmRemoval') + '</div>',
+    );
+    $('body').querySelector('[data-c="saveList"]').focus();
+  }
+
+  async function remove() {
+    if (!removal || pending || working) return;
+    const target = removal;
+    removal = null;
+    lock(true);
+    $('close').disabled = true;
+    loading('正在刪除存檔…');
+    try {
+      await DynastyStore.remove(target.rev);
+    } catch (e) {
+      modal('無法刪除存檔', '<p>' + esc(message(e)) + '</p>' + btn('saveList', '返回我的存檔'));
+      return;
+    } finally {
+      $('close').disabled = false;
+      lock(false);
+    }
+    if (active?.rev === target.rev) {
+      active = w = candidate = imported = undo = current = null;
+      dirty = false;
+      document.body.classList.add('starting');
+      $('launch').hidden = false;
+      window.scrollTo(0, 0);
+    }
+    if (!w) {
+      $('progress').textContent = '已刪除存檔';
+      $('hint').textContent = '請選擇其他進度，或建立新存檔。';
+      $('recoverList').textContent = '我的存檔';
+      $('recovery').hidden = false;
+    }
+    await menu('已刪除 ' + label(target));
+  }
+
+  async function menu(notice = '') {
+    if (pending || working) return;
+    removal = null;
     const current = loading('正在讀取存檔清單…');
     try {
       const entries = await DynastyStore.list();
       if (!current()) return;
+      listed = entries;
       modal(
         '我的存檔',
-        '<p>接續遊戲會保留原檔。還原上一個進度、接管新球團或匯入檔案才會另建存檔。</p>' +
-          actions() +
+        actions() +
+          (notice ? '<p class="saveNotice" role="status">' + esc(notice) + '</p>' : '') +
           (entries
             .map(
               (m) =>
@@ -200,21 +307,24 @@ const Progress = (() => {
         $('close').disabled = false;
       }
     } else active = null;
+    if (entry) state('已接續 ' + label(entry) + '　·　' + stamp(entry), 'ok');
+    play(value, !entry);
+  }
+  function play(value, saveCopy = false) {
     dirty = false;
     w = value;
-    candidate = imported = undo = null;
+    current = candidate = imported = undo = null;
     resetStats();
     view = 'roster';
     close();
-    if (entry) state('已接續 ' + label(entry) + '　·　' + stamp(entry), 'ok');
-    else save(true);
+    if (saveCopy) save(true);
     jump('A');
     render();
     showGame();
     window.scrollTo(0, 0);
   }
   $('dlg').addEventListener('close', () => {
-    if (!$('dlg').open) preview = null;
+    if (!$('dlg').open) preview = removal = null;
   });
   $('dlg').addEventListener('cancel', (e) => {
     if ($('close').disabled) e.preventDefault();
@@ -222,13 +332,17 @@ const Progress = (() => {
   $('saveNow').onclick = () => {
     if (!working) save(false, true);
   };
-  $('localList').onclick = $('recoverList').onclick = $('restore').onclick = menu;
-  $('recoverNew').onclick = startover;
+  $('localList').onclick = $('recoverList').onclick = $('restore').onclick = () => menu();
+  $('new').onclick = $('recoverNew').onclick = () => newGame();
   $('recoverImport').onclick = () => $('load').click();
   return {
     resume,
     save,
     menu,
+    newGame,
+    create,
+    confirmDelete,
+    remove,
     choose,
     accept,
     get pending() {

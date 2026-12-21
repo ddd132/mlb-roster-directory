@@ -12,3 +12,18 @@
  #progressText{font-size:13px}
  .saveEntry{flex-wrap:wrap}
 }
+.saveEntry>div:first-child{min-width:0;overflow-wrap:anywhere}
+.saveButtons{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.saveButtons strong,.saveNotice{color:#0c715f}
+.saveNotice{background:#e0f2ed;border-radius:8px;padding:10px 12px}
+button.deleteSave{color:#a32e25;border-color:#e3b9b4}
+button.deleteSave:hover{background:#fff1ef}
+button.confirmRemoval{background:#ab3026;color:white;border-color:#ab3026}
+button.confirmRemoval:hover{background:#85241c}
+.saveField{display:block}
+@media(max-width:740px){
+ .saveButtons{width:100%;justify-content:space-between}
+ .saveButtons button{min-width:76px}
+ .saveTools button{padding-inline:8px}
+ #controls{display:grid;grid-template-columns:repeat(2,1fr)}
+}

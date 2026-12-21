@@ -258,6 +258,133 @@ const server = http.createServer((req, res) => {
       assert.deepEqual(await facts(), legacy.slice(0, 5));
       console.log('PASS large legacy save, all fields round trip and resume', legacy, stats);
     }
+    // Use a clean browser context. Never exercise deletion against a user's profile.
+    const context = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+    const manager = await context.newPage();
+    manager.on('pageerror', (e) => errors.push(e.message));
+    manager.setDefaultTimeout(10000);
+    const click = (action) => manager.click('[data-c="' + action + '"]');
+    const list = () => manager.evaluate(() => DynastyStore.list());
+    const opened = () => manager.waitForFunction(() => !$('dlg').open && !Progress.pending && !!w);
+    const showList = async () => {
+      await manager.click('#localList');
+      await manager.waitForSelector('[data-c="newSave"]');
+      assert(await manager.evaluate(() => $('dlg').scrollWidth <= $('dlg').clientWidth));
+    };
+    const keys = () => manager.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const req = indexedDB.open('mlb-dynasty-progress');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      const result = await new Promise((resolve, reject) => {
+        const req = db.transaction('snapshots').objectStore('snapshots').getAllKeys();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      return result;
+    });
+    await manager.goto(url);
+    await showList();
+    await click('newSave');
+    await manager.selectOption('#team', 'OAK');
+    await manager.fill('#saveName', '  重建 <A>  ');
+    await click('restart');
+    await opened();
+    const [first] = await list();
+    assert.equal(first.name, '重建 <A>');
+    assert.equal(first.team, 'OAK');
+    await manager.click('#saveNow');
+    await opened();
+    const [old] = await list();
+    assert.equal(old.previous.rev, first.rev);
+    assert.equal(old.name, first.name);
+    await manager.click('#new');
+    await manager.evaluate(() => {
+      const add = IDBObjectStore.prototype.add;
+      IDBObjectStore.prototype.add = function (...args) {
+        if (this.name !== 'careers') return add.apply(this, args);
+        IDBObjectStore.prototype.add = add;
+        throw new DOMException('test', 'QuotaExceededError');
+      };
+    });
+    await click('restart');
+    await manager.waitForFunction(() => $('error').textContent.includes('空間不足'));
+    assert.deepEqual(await list(), [old]);
+    assert.equal(await manager.evaluate(() => w.me), 'OAK');
+    await click('restart');
+    await opened();
+    const [second, kept] = await list();
+    assert.equal(second.team, 'OAK');
+    assert.equal(second.name, '');
+    assert.deepEqual(kept, old);
+    console.log('PASS optional name survives save, quota failure preserves active game, independent same-team careers');
+
+    await showList();
+    assert.equal(await manager.locator('.deleteSave').count(), 2);
+    const before = await keys();
+    await click('deleteSave-' + old.rev);
+    assert.match(await manager.innerText('#body'), /重建 <A>.*OAK/s);
+    assert.match(await manager.innerText('#body'), /上一個進度/);
+    await click('saveList');
+    assert.deepEqual(await keys(), before);
+    await click('deleteSave-' + old.rev);
+    await manager.evaluate(() => {
+      const del = IDBObjectStore.prototype.delete;
+      IDBObjectStore.prototype.delete = function (...args) {
+        if (this.name !== 'careers') return del.apply(this, args);
+        IDBObjectStore.prototype.delete = del;
+        throw Error('rollback');
+      };
+    });
+    await click('deleteConfirm');
+    await manager.waitForFunction(() => $('subject').textContent === '無法刪除存檔');
+    assert.deepEqual(await keys(), before);
+    assert.deepEqual(await list(), [second, old]);
+    await click('saveList');
+    await click('deleteSave-' + old.rev);
+    await click('deleteConfirm');
+    await manager.waitForSelector('.saveNotice');
+    assert.deepEqual(await list(), [second]);
+    assert.deepEqual(await keys(), before.filter((k) => (Array.isArray(k) ? k[0] : k) === second.rev));
+    await manager.reload();
+    await manager.waitForSelector('#saveNow');
+    assert.deepEqual(await list(), [second]);
+    console.log('PASS cancel / interrupted deletion rollback / remove only target + backup + chunks / reload');
+
+    const other = await context.newPage();
+    await other.goto(url);
+    await other.waitForSelector('#saveNow');
+    await showList();
+    await click('deleteSave-' + second.rev);
+    await other.evaluate(() => Progress.save(false, true));
+    const [latest] = await list();
+    assert.notEqual(latest.rev, second.rev);
+    await click('deleteConfirm');
+    await manager.waitForFunction(() => $('subject').textContent === '無法刪除存檔');
+    assert.deepEqual(await list(), [latest]);
+    await manager.reload();
+    await showList();
+    await click('deleteSave-' + latest.rev);
+    assert.match(await manager.innerText('#body'), /正在使用/);
+    await click('deleteConfirm');
+    await manager.waitForSelector('.saveNotice');
+    await manager.click('#close');
+    await manager.waitForSelector('#recoverNew');
+    assert.equal(await manager.evaluate(() => w), null);
+    await other.evaluate(() => Progress.save(false, true));
+    assert.equal(await other.evaluate(() => Progress.dirty), true);
+    await other.close();
+    assert.deepEqual(await keys(), []);
+    assert.deepEqual(await list(), []);
+    await manager.click('#recoverNew');
+    await manager.selectOption('#team', 'LAN');
+    await click('restart');
+    await opened();
+    assert.deepEqual((await list()).map((m) => m.team), ['LAN']);
+    console.log('PASS stale delete rejected, last save removed, no resurrection from other tab, new start');
+    await context.close();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

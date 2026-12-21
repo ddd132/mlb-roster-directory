@@ -184,6 +184,26 @@ const DynastyStore = (() => {
     return unpack(header, parts);
   }
 
+  function removeRevision(store, rev) {
+    store.delete(rev);
+    store.delete(range(rev));
+  }
+
+  // Only the exact revision shown in the confirmation may be removed.
+  // Read its backup from the index inside the same transaction.
+  function remove(rev) {
+    return transaction([meta, body], 'readwrite', (tx, read) => {
+      const index = tx.objectStore(meta);
+      read(index.get(rev), (current) => {
+        if (!current || current.rev !== rev) throw stale();
+        const store = tx.objectStore(body);
+        removeRevision(store, rev);
+        if (current.previous) removeRevision(store, current.previous.rev);
+        index.delete(rev);
+      });
+    });
+  }
+
   // Compare and write under the same lock. A stale tab must never resurrect
   // a revision or delete a backup already rotated by another tab.
   function update(target, packed, row) {
@@ -198,17 +218,13 @@ const DynastyStore = (() => {
           return;
         }
         const store = tx.objectStore(body);
-        const remove = (rev) => {
-          store.delete(rev);
-          store.delete(range(rev));
-        };
         packed.parts.forEach((part, i) => store.add(part, [row.rev, i]));
         store.add({ ...packed.manifest, rev: row.rev }, row.rev);
         index.add(row, row.rev);
         if (current) {
           index.delete(current.rev);
-          if (row.previous?.rev !== current.rev) remove(current.rev);
-          if (current.previous && row.previous?.rev !== current.previous.rev) remove(current.previous.rev);
+          if (row.previous?.rev !== current.rev) removeRevision(store, current.rev);
+          if (current.previous && row.previous?.rev !== current.previous.rev) removeRevision(store, current.previous.rev);
         }
         set(row);
       }
@@ -221,5 +237,5 @@ const DynastyStore = (() => {
     row.previous = unchanged && target.previous ? target.previous : target ? { ...target, previous: null } : null;
     return update(target, packed, row);
   }
-  return { list, load, write, select: (target) => update(target) };
+  return { list, load, write, remove, select: (target) => update(target) };
 })();
