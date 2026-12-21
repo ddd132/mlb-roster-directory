@@ -1,6 +1,6 @@
 const M=O.M;
 let view='roster',peer='NYA';
-const nav5={roster:'球員名單',hall:'名人堂',stand:'戰績與賽程',stats:'球員數據',recruit:'選秀與簽約',staff:'教練與主管',owner:'老闆考核',league:'聯盟 GM',mail:'信箱'};
+const nav5={roster:'球員名單',desk:'交易與競標',museum:'王朝歷史',hall:'名人堂',stand:'戰績與賽程',stats:'球員數據',recruit:'選秀與簽約',staff:'教練與主管',owner:'老闆考核',league:'聯盟 GM',mail:'信箱'};
 const jobDesc={
  manager:'影響一軍出賽負荷、縮編建議和下一季開幕名單。',
  hit:'安排野手的訓練重心，影響打擊能力成長。',
@@ -14,14 +14,14 @@ const bar5=n=>'<div class="track"><i style="width:'+Math.min(100,Math.max(0,n))+
 function render5(){
  const b=M.board(w),o=b.owner;
  if(w.dismissed){if(!['stand','stats'].includes(view))view='jobs'}else if(view==='jobs')view='owner';
- $('staffNav').innerHTML=Object.entries(w.dismissed?{jobs:'聘書',stand:nav5.stand,stats:nav5.stats}:nav5).map(([k,v])=>btn('z-nav-'+k,v,k===view?'active':'')).join('');
+ $('staffNav').innerHTML=Object.entries(w.dismissed?{jobs:'聘書',stand:nav5.stand,stats:nav5.stats}:nav5).map(([k,v])=>btn('z-nav-'+k,k==='desk'&&w.exchange.offers.length+w.exchange.bids.length?v+' ('+(w.exchange.offers.length+w.exchange.bids.length)+')':v,k===view?'active':'')).join('');
  document.querySelector('.cols').hidden=view!=='roster';
  document.querySelector('#top .kpis').hidden=view!=='roster';
  document.querySelector('#top .task').hidden=view!=='roster';
  $('top').hidden=w.dismissed;
  $('orgview').hidden=view==='roster';
  $('side').insertAdjacentHTML('afterbegin','<section class="panel"><div class="head">董事會 · '+M.aims[o.aim]+'</div><h3>'+esc(o.name)+'</h3>'+line('老闆信任',b.trust+' / 100')+bar5(b.trust)+line('職員到任',Object.values(b.team).filter(Boolean).length+' / 6')+btn('z-nav-owner','查看年度目標')+'</section>');
- $('orgview').innerHTML=({hall:HallUI.page,recruit:recruitPage,stand:statsPage,stats:statsPage,staff:staff5,owner:owner5,league:league5,mail:mail5,jobs:jobs5,roster:()=>''})[view]();
+ $('orgview').innerHTML=({desk:Front.desk,museum:Front.page,hall:HallUI.page,recruit:recruitPage,stand:statsPage,stats:statsPage,staff:staff5,owner:owner5,league:league5,mail:mail5,jobs:jobs5,roster:()=>''})[view]();
  if(view==='hall')HallUI.filter();
  if(view==='owner'&&winter())$('orgview').insertAdjacentHTML('afterbegin',HallUI.summary());
  if(view==='league'){$('peer').value=peer;$('peer').onchange=()=>{peer=$('peer').value;render()}}

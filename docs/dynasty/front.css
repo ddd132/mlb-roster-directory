@@ -1,0 +1,93 @@
+.front28 {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin: 12px 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.front28 .panel,
+.front28 details {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.front-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.front28 .brief {
+  margin: 0;
+}
+.front28 .panel h3 {
+  margin-bottom: 10px;
+}
+.front28 .actions {
+  margin: 5px 0;
+  gap: 7px;
+}
+.front28 .actions label {
+  display: flex;
+  align-items: center;
+}
+.front28 .actions input[type='checkbox'] {
+  width: auto;
+  margin-right: 6px;
+}
+.front28 .person28 {
+  padding: 5px 8px;
+  border: 0;
+  background: #e4f2ee;
+  color: #096454;
+  text-align: left;
+}
+.front28 table {
+  min-width: 100%;
+  width: max-content;
+}
+.front28 .scroll {
+  max-width: 100%;
+  max-height: 65vh;
+}
+.front28 td:first-child,
+.front28 th:first-child {
+  position: sticky;
+  left: 0;
+  background: #f5f9fa;
+  z-index: 1;
+  max-width: 164px;
+  white-space: normal;
+}
+.front28 th:first-child {
+  z-index: 2;
+  color: #173b4c;
+}
+.front28 summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.front28 .line b {
+  text-align: right;
+}
+.front28 .line {
+  gap: 10px;
+}
+.front28 .panel {
+  max-height: none;
+}
+@media (max-width: 600px) {
+  .front28 button {
+    min-height: 40px;
+  }
+  .front28 .panel {
+    padding: 12px;
+  }
+  .front28 .muted {
+    font-size: 14px;
+  }
+  .front28 td,
+  .front28 th {
+    padding: 8px;
+  }
+}

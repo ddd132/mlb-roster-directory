@@ -105,6 +105,7 @@ const Amateur=(()=>{
    }
    const rep=D.scout(c,1)[0];rookie.grade=rep.overall;rookie.grades=rep.grades;
    rookie.entry={year:w.year,day:w.day,team:t,kind,pick,price,hands:p.hands,source:p.source,verified:!!p.verified,estimated:p.estimated};
+   if(!intl&&a.comp?.length)rookie.entry.compCount=a.comp.length;
    w.ps.push(rookie);
    if(t===owner)chosen.push(p.name)
   }
@@ -118,14 +119,15 @@ const Amateur=(()=>{
   };
   let result='';
   if(!intl){
-   const target=a.rounds*a.order.length;
+   const turn=n=>n<a.order.length?a.order[n]:n<a.order.length+(a.comp?.length||0)?a.comp[n-a.order.length]:a.order[(n-(a.comp?.length||0))%a.order.length];
+   const target=a.rounds*a.order.length+(a.comp?.length||0);
    check(['open','pick','auto'].includes(x.op),'無效選秀操作');
    if(x.op==='open')check(!a.opened,'選秀已經開始');
-   if(x.op==='pick')check(a.opened&&a.order[a.picks.length%a.order.length]===owner&&poolMap.has(x.id),'尚未輪到你或該球員已被選走');
+   if(x.op==='pick')check(a.opened&&turn(a.picks.length)===owner&&poolMap.has(x.id),'尚未輪到你或該球員已被選走');
    a.opened=true;
    const queues={};let manual=x.op==='pick';
    while(a.picks.length<target&&poolMap.size){
-    const n=a.picks.length,t=a.order[n%a.order.length];let p;
+    const n=a.picks.length,t=turn(n);let p;
     if(t===owner&&manual){p=poolMap.get(x.id);manual=false}
     else if(t===owner&&x.op!=='auto')break;
     else{

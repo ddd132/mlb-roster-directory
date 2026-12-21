@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import * as Season from '../docs/dynasty/season.js';
 import {fieldingSkill,canField} from '../docs/draft/fielding.js';
 const source=f=>fs.readFileSync(new URL('../docs/dynasty/'+f+'.js',import.meta.url),'utf8');
-const O=vm.runInNewContext(source('office').replace('return {M,contract','return {registerForGame,priority,M,contract')+'\nOffice',{
+const O=vm.runInNewContext(source('exchange')+'\n'+source('negotiations')+'\n'+source('office').replace('return {M,E,N,contract','return {registerForGame,priority,M,E,N,contract')+'\nOffice',{
  DynastyMarket:{},TeamHall:{},Farm:{},Amateur:{ranks:{rank:()=>0}},Dynasty:{},management:()=>({report:(w,p)=>({overall:p.grade})})
 });
 const D={environment:()=>[.22,.08,.03,.18],rates:()=>[.22,.08,.03,.18]};

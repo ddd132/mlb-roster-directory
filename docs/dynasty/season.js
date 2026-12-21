@@ -215,6 +215,12 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
  const available=p=>p.id!==starterId&&!config.rotation.slice(0,5).includes(p.id)&&(s.usage[p.id]?.seasonStarts||0)<3&&day-(s.usage[p.id]?.lastStart??-10)>=5&&pitchingRoom(p,s.usage[p.id],{starter:false,high:true})>=12;
  const relief=p=>available(p)&&pitchingRoom(p,s.usage[p.id],{starter:false})>=12;
  const pen=arms.filter(relief);
+ // After September expansion a thin AI bullpen can run out of legal pitchers in extras.
+ // Use open active slots for rested reserves. Never displace a regular to reach this target.
+ if(t!==w.me&&w.year<2020&&day>=(w.year===1995?129:156)&&pen.length<8&&register&&
+    w.ps.filter(p=>p.t===t&&p.s==='A').length<40&&
+    promote('後援投手',p=>p.roles.includes('pitching')&&!canStart(p)&&relief(p)&&restedArm(p)&&
+      healthy.some(q=>q.id===p.id&&q.s==='R'),ids(active)))return rebuild();
  if((!arms.some(available)||t!==w.me&&pen.length<4)&&
     promote('後援投手',p=>p.roles.includes('pitching')&&!canStart(p)&&relief(p),[starterId,...config.rotation,...ids(pen)]))return rebuild();
  config.closer=arms.filter(available).sort((a,b)=>b.pitching.ability-a.pitching.ability)[0]?.id;
