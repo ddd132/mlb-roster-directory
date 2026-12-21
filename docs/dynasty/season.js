@@ -3,10 +3,10 @@ import {simulateGame} from '../draft/game.js?v=36';
 import {seeded,shuffle,POSITIONS,clamp} from '../draft/model.js';
 import {eligibleLineup} from '../draft/draft.js';
 import {canField,fieldingSkill,isOutfield} from '../draft/fielding.js?v=36';
-import {configureDefense,originals} from './positions.js?v=36';
-export {originals,positionsFor,savePositions,readyBat,isBat} from './positions.js?v=36';
+import {configureDefense,originals,fieldState} from './positions.js?v=37';
+export {originals,positionsFor,savePositions,readyBat,isBat,coverBats,baseBats,fieldState,saveCurrent,syncFields} from './positions.js?v=37';
 import {pitchingRoom,canStart} from '../draft/pitching-roles.js';
-import {leagueStarter,recentLoad,catcherRest,restingReliever} from '../draft/lineup.js?v=36';
+import {fieldTeam,leagueStarter,recentLoad,catcherRest,restingReliever} from '../draft/lineup.js?v=36';
 import {addGameTotals,blankStats,BAT_KEYS,PITCH_KEYS,rates,innings,fieldTotals} from '../draft/box-score.js';
 import {warEnvironment,playerWar} from '../draft/war.js';
 const divisions={'美東':'BAL BOS DET NYA TOR','美中':'CHA CLE KCA MIN ML4','美西':'CAL OAK SEA TEX','國東':'ATL FLO MON NYN PHI','國中':'CHN CIN HOU PIT SLN','國西':'COL LAN SDN SFN'};
@@ -108,6 +108,7 @@ function setup(w,d,D){
 function prepare(w,t,ctx,depth,register,loans=new Set()){
  const {groups,pool,profile}=ctx,s=w.season,r=s.byTeam[t],day=w.day;
  const plan=t===w.me&&w.teams[t].arms?planFor(w):null;
+ const current=t===w.me&&!s.october?fieldState(w):null;
  const healthy=groups[t].filter(p=>!plan||plan.role[p.id]!=='OFF'),active=healthy.filter(p=>p.s==='A'||loans.has(p.id));
  const focus=new Set(active.filter(p=>p.t===w.me&&p.focusTeam===w.me).map(p=>p.id));
  const hitters=active.filter(p=>p.r==='B'||p.pos==='SP/DH').map(profile),arms=active.filter(p=>p.r==='P').map(profile);
@@ -141,7 +142,7 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
   const lineup=eligibleLineup(hitters,undefined,(p,k)=>canField(p,k)&&(k!=='C'||!backup||rested(p))),gap=lineup.find(x=>!x.id);
   if(!gap){startingBats=lineup.map(x=>x.id);break}
   const keep=t!==w.me&&hitters.length<9?hitters.map(p=>p.id):lineup.map(x=>x.id);
-  if(t===w.me)for(const p of hitters)if(w.teams[t].fieldPlan?.[p.id])keep.push(p.id);
+  if(t===w.me)for(const p of hitters)if(current?.positions[p.id])keep.push(p.id);
   if(promote(gap.position,p=>canField(p,gap.position),keep))return rebuild();
   // Emergency defense uses only a player already on the active roster.
   if(hitters.length<9&&gap.position!=='DH'&&promote('DH',p=>canField(p,'DH'),hitters.map(p=>p.id)))return rebuild();
@@ -189,7 +190,7 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
  const club={name:w.teams[t].name,games:r.w+r.l,opening:active.map(p=>p.id),lastDay:r.lastDay,startingOuts:r.startingOuts,bullpenOuts:r.bullpenOuts};
  const config={rotation:sp.slice(0,s.october?4:5).map(p=>p.id),lineup:POSITIONS.map(position=>({position,id:null})),bench:[],strategy:w.teams[t].board.team.manager?.style===0?'leverage':'rest'};
  if(plan)manage(w,arms,config,club,plan);
- if(t===w.me)config.dynastyPositions=s.october?w.teams[t].strategyPO?.positions:w.teams[t].fieldPlan;
+ if(t===w.me)config.dynastyPositions=s.october?w.teams[t].strategyPO?.positions:current.positions;
  if(s.october&&t===w.me){
   const st=w.teams[t].strategyPO||{};
   config.batOrder=st.order;config.shortRest=st.size===3;config.limit=st.pitches;config.strategy=st.style||config.strategy;
@@ -263,11 +264,45 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
   const recent=(s.usage[p.id]?.starts||[]).filter(d=>day-d<=10).length;
   if(recent<9)config.dynastyBats.set(p.id,20-recent)
  }
+ // Stagger days off. Only relax a tired starter if a complete defense remains.
+ if(current&&hitters.length>9){
+  const starts=p=>(s.usage[p.id]?.starts||[]).filter(n=>day-n<=11);
+  const tired=hitters.filter(p=>current.positions[p.id]&&current.positions[p.id]!=='C'&&
+    starts(p).length>=10&&starts(p).at(-1)===day-1)
+    .sort((a,b)=>starts(b).length-starts(a).length||a.id-b.id);
+  for(const p of tired){
+   const available=hitters.filter(q=>q!==p&&q.roles.includes('hitting'));
+   const rested=q=>!catcherRest(q,s.usage[q.id],day,false);
+   const backup=hitters.some(q=>canField(q,'C')&&rested(q));
+   if(eligibleLineup(available,undefined,(q,k)=>canField(q,k)&&(k!=='C'||!backup||rested(q))).some(x=>!x.id))continue;
+   config.restBat=p.id;
+   delete config.dynastyPositions[p.id];
+   config.dynastyBats.delete(p.id);
+   // Keep him available off the bench. Existing position locks outrank this preference.
+   for(const q of available)config.dynastyBats.set(q.id,25+(config.dynastyBats.get(q.id)||0));
+   break
+  }
+ }
  bullpen(w,config,pen.length?pen:short);
  config.dynastyPen=new Set(arms.filter(p=>focus.has(p.id)&&!canStart(p)).map(p=>p.id));
  const roster=[...new Set(ids([...hitters,...arms.filter(p=>p.id===starterId||config.rotation.includes(p.id)||available(p)||short.includes(p))]))];
  club.roster=roster;
  return {club,config,roster,loans,usage:Object.fromEntries(roster.filter(id=>s.usage[id]).map(id=>[id,s.usage[id]]))}
+}
+// Use the game engine's own matchup, workload and defensive assignment.
+// No register callback: viewing this page cannot sign, option or promote anyone.
+export function previewField(w,d,D,fixture){
+ if(!fixture||w.phase!=='season')return null;
+ const {day,pair}=fixture, view={...w,day,season:{...w.season}};
+ const ctx=setup(view,d,D), side=prepare(view,w.me,ctx);
+ const getStart=a=>leagueStarter(a.roster,a.config,ctx.pool,a.usage,{day,clubs:[a.club]},0);
+ let hand;
+ try{
+  const opponent=prepare(view,pair.find(t=>t!==w.me),ctx);
+  hand=ctx.pool.players[getStart(opponent).starter].throws;
+ }catch{ /* Opponent may need a call-up. Preview against a right-hander. */ }
+ const team=fieldTeam(side.roster,side.config,ctx.pool,side.usage,{day,clubs:[side.club],dynasty:true},0,getStart(side),hand);
+ return {byPosition:Object.fromEntries(team.original.map(x=>[x.position,x.id])),rest:side.config.restBat,hand}
 }
 // Resolve the actual lineup before filling spare openings with general depth.
 export function coverOpenings(w,d,D,len,depth,register){
@@ -409,8 +444,8 @@ export function beginPlayoffs(w){
  w.phase='postseason';
  return true
 }
-import {rosterDay,eligible} from './roster-po.js?v=36';
-export {eligible,autoRoster,quota,registerPO} from './roster-po.js?v=36';
+import {rosterDay,eligible} from './roster-po.js?v=37';
+export {eligible,autoRoster,quota,registerPO} from './roster-po.js?v=37';
 const isStarter=q=>q.r==='P'&&(q.pos==='SP/DH'||q.career.units[0].mu[4]>=49);
 export function availableStarters(w){
  const p=w.season.post,game=nextGames(p).find(g=>g.pair.includes(w.me));

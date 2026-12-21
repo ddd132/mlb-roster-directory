@@ -1,5 +1,5 @@
 import { starter, bull } from './arms.js?v=34';
-import { coverBats, positionsFor, validatePositions } from './positions.js?v=36';
+import { coverBats, positionsFor, validatePositions } from './positions.js?v=37';
 export { positionsFor };
 export const quota = (y) => (y < 2020 ? 25 : y === 2020 ? 28 : 26);
 export function eligible(w, t, day) {

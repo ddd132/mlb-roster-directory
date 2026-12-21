@@ -75,17 +75,98 @@ export function validatePositions(players, positions) {
       throw Error('指定後無人可守 ' + gaps.join('、') + '，請調整先發或先補足一軍名單');
   }
 }
-export function savePositions(w, positions) {
-  const team = w.teams[w.me];
-  if (!positions) { delete team.fieldPlan; return; }
-  const players = w.ps.filter(q => readyBat(w, q));
-  validatePositions(players, positions);
-  // Editing another slot while someone is on the IL should not cancel his return.
-  const next = { ...positions };
-  for (const q of w.ps) {
-    const k = team.fieldPlan?.[q.id];
-    if (k && q.t === w.me && ['I','R','A'].includes(q.s) && !readyBat(w,q) && !Object.values(next).includes(k))
-      next[q.id] = k;
+// fieldPlan remains the v36 id -> position map. Only deliberate overrides are saved.
+// Computed lineups never become a new plan, including after a save/reload.
+const ownedBat = (w,q) => q.t === w.me && isBat(q) && ['A','I','R'].includes(q.s);
+export function baseBats(w) {
+  const plan = w.teams[w.me].fieldPlan || {};
+  return w.ps.filter(q => ownedBat(w,q) && (q.s !== 'R' || plan[q.id]));
+}
+const invert = plan => Object.fromEntries(Object.entries(plan || {}).map(([id,k])=>[k,+id]));
+function overrides(w, byId) {
+  const cur = w.teams[w.me].fieldChanges;
+  if (!cur || cur.year !== w.year) return {auto:false, slots:{}};
+  const slots = {};
+  for (const [k, pick] of Object.entries(cur.slots)) {
+    // The entire substitution chain expires when its missing starter is active again.
+    if (pick.untilId && (!byId.has(pick.untilId) || readyBat(w,byId.get(pick.untilId)))) continue;
+    if (pick.id && !byId.has(pick.id)) continue;
+    slots[k] = pick;
   }
-  team.fieldPlan = next;
+  return { auto:cur.auto, slots };
+}
+export function syncFields(w) {
+  const team = w.teams[w.me];
+  if (!team || !(team.fieldPlan || team.fieldChanges || team.fieldCover)) return;
+  const byId = new Map(w.ps.filter(q => ownedBat(w,q)).map(q => [q.id,q]));
+  for (const id in team.fieldPlan) if (!byId.has(+id)) delete team.fieldPlan[id];
+  if (team.fieldChanges) {
+    const {auto,slots} = overrides(w,byId);
+    if (w.phase !== 'season' || (!auto && !Object.keys(slots).length)) delete team.fieldChanges;
+    else team.fieldChanges = {year:w.year,auto,slots};
+  }
+  for (const id in team.fieldCover) if (byId.get(+id)?.s !== 'I') delete team.fieldCover[id];
+}
+export function fieldState(w) {
+  const team = w.teams[w.me], base = invert(team.fieldPlan);
+  const byId = new Map(w.ps.filter(q => ownedBat(w,q)).map(q => [q.id,q]));
+  const {auto,slots} = overrides(w,byId), positions = {};
+  for (const [k, {id}] of Object.entries(slots))
+    if (id && readyBat(w,byId.get(id))) positions[id] = k;
+  if (!auto) for (const [k,id] of Object.entries(base)) {
+    const p = byId.get(id);
+    // A sidelined temporary pick yields to a healthy regular. Zero explicitly delegates to the coach.
+    const chosen = slots[k]?.id;
+    if (chosen !== 0 && !positions[chosen] && !positions[id] && p && readyBat(w,p)) positions[id] = k;
+  }
+  return {base,auto,slots,positions};
+}
+export function savePositions(w, positions) {
+  const team = w.teams[w.me], old = invert(team.fieldPlan), next = invert(positions);
+  if (positions) validatePositions(baseBats(w),positions);
+  if (positions && Object.keys(positions).length) team.fieldPlan = {...positions};
+  else delete team.fieldPlan;
+  // A permanent change takes precedence at its own slots only.
+  const cur = team.fieldChanges;
+  if (cur) {
+    const changed = POSITIONS.filter(k => old[k] !== next[k]);
+    for (const [k,pick] of Object.entries(cur.slots)) {
+      if (changed.includes(k) || changed.some(pos => next[pos] === pick.id ||
+          (pick.untilId && old[pos] === pick.untilId))) delete cur.slots[k];
+    }
+    if (changed.length) cur.auto = false;
+  }
+}
+export function saveCurrent(w, action) {
+  if (w.phase !== 'season') throw Error('當前出賽陣容只適用於例行賽');
+  const team = w.teams[w.me];
+  if (action.mode === 'restore') { delete team.fieldChanges; return; }
+  const auto = action.mode === 'coach' || !!team.fieldChanges?.auto;
+  const picks = action.mode === 'coach' ? {} : action.picks;
+  const players = w.ps.filter(q => readyBat(w,q)), ready = new Set(players.map(q => q.id));
+  const base = invert(team.fieldPlan), slots = {}, seen = new Set();
+  const prior = fieldState(w).slots;
+  for (const [k,id] of Object.entries(picks)) {
+    const retained = prior[k]?.id === id && !ready.has(id);
+    if (!POSITIONS.includes(k) || (id !== 0 && !retained && !players.some(q => q.id === id && positionsFor(q).includes(k))))
+      throw Error('請選擇可出賽且符合守位的野手');
+    if (id && seen.has(id)) throw Error('同一位野手不能同時守兩個位置');
+    if (id) seen.add(id);
+    // Follow the original occupant upstream. A -> B -> C all revert together
+    // when A returns, independently of any other injury on the roster.
+    let at = k;
+    const visited = new Set();
+    let untilId;
+    while (base[at] && !visited.has(at)) {
+      visited.add(at);
+      const owner = base[at];
+      if (!ready.has(owner)) { untilId = owner; break; }
+      at = Object.keys(picks).find(pos => picks[pos] === owner);
+    }
+    slots[k] = untilId ? {id,untilId} : {id};
+  }
+  const candidate = {year:w.year,auto,slots};
+  const view = {...w,teams:{...w.teams,[w.me]:{...team,fieldChanges:candidate}}};
+  validatePositions(players,fieldState(view).positions);
+  team.fieldChanges = candidate;
 }

@@ -212,6 +212,53 @@ const server = http.createServer((req, res) => {
     await move('gm-fieldReset');
     assert.equal(await slot('LF').inputValue(),'');
     console.log('PASS opening nine, mobile selections, reload, simulation worker, box score, desktop reset');
+    await page.setViewportSize({width:375,height:812});
+    await page.evaluate(()=>{
+      w=O.start(d,'OAK');
+      for (const [old,id,name] of [[110119,115732,'Todd Helton'],[118743,405395,'Albert Pujols']]) {
+        const q=O.by(w,old);
+        q.id=q.career.pid=id;q.name=name;q.pos='1B';
+      }
+      w=O.commit(w,d,{op:'fieldPlan',positions:{115732:'1B',405395:'LF',111234:'SS'}});
+      w.season.usage[115732]={ilType:10,until:2};
+      O.health(w);
+      render();
+    });
+    assert.equal(await slot('1B').inputValue(),'115732');
+    await click('gm-fieldNow');
+    const board=page.locator('#matchups37');
+    assert.equal(await board.locator('strong').count(),9);
+    assert.match(await board.innerText(),/傷停補位/);
+    await shot('auto-coverage');
+    const replace=k=>page.locator('[data-current="'+k+'"]');
+    await replace('1B').selectOption('405395');
+    await replace('LF').selectOption('122218');
+    await move('gm-currentSave');
+    await shot('current-coverage');
+    assert.equal(await page.evaluate(()=>w.teams.OAK.fieldPlan[405395]),'LF');
+    await page.reload();await ready();
+    await click('z-nav-field');await click('gm-fieldNow');
+    assert.equal(await replace('1B').inputValue(),'405395');
+    await move('day');
+    const lastLine=()=>page.evaluate(()=>{
+      const g=w.season.results.filter(g=>g.pair.includes(w.me)).at(-1);
+      return Object.fromEntries(g.starters[g.pair.indexOf(w.me)].map(([id,k])=>[k,id]));
+    });
+    assert.equal((await lastLine())['1B'],405395);
+    assert.equal((await lastLine()).LF,122218);
+    await move('day');
+    assert.equal(await replace('1B').inputValue(),'');
+    assert.equal(await page.evaluate(()=>O.by(w,115732).s),'A');
+    await move('day');
+    assert.equal((await lastLine())['1B'],115732);
+    assert.equal((await lastLine()).LF,405395);
+    await move('gm-fieldCoach');
+    assert(await page.evaluate(()=>w.teams.OAK.fieldChanges.auto));
+    await move('gm-fieldRestore');
+    assert.equal(await page.evaluate(()=>Season.fieldState(w).positions[115732]),'1B');
+    await page.setViewportSize({width:1280,height:900});
+    await shot('healthy-return');
+    console.log('PASS current lineup, two linked overrides, worker recovery, coach toggle, restore');
     assert.deepEqual(errors, []);
     console.log(
       'PASS mobile & desktop: clock worker, starting pitcher, reload, box scores, stats, rounds, champion, offseason',

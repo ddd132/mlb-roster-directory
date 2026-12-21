@@ -85,14 +85,38 @@ function restore(w,p){
  check(c.n<c.limit&&(p.r!=='P'||c.pitch<c.pitchLimit),'請先騰出一軍名額');
  p.s='A';delete p.ilType
 }
+// Reopen an active slot without touching waivers, guaranteed veterans or a
+// different specified starter. Never option anybody if a 40-man slot is blocked.
+function roomForBat(w,p){
+ const c=info(w),team=w.teams[w.me];
+ if(c.n!==c.limit||(p.ilType===60&&c.n40>=40))return;
+ const replacement=team.fieldCover?.[p.id];
+ if(!replacement&&!team.fieldPlan?.[p.id])return;
+ const a=club(w),active=a.filter(q=>live(q)&&!(w.season.usage[q.id]?.until>w.day));
+ const reserved=new Set(Object.values(team.fieldChanges?.slots||{}).filter(x=>x.untilId!==p.id).map(x=>x.id));
+ const choices=active.filter(q=>!canDown(w,q)&&!team.fieldPlan?.[q.id]&&!reserved.has(q.id)&&
+  !team.arms?.role?.[q.id]&&(q.r==='B'||q.id===replacement&&c.pitch>10)&&
+  (q.id===replacement||(!q.ext&&q.focusTeam!==w.me)));
+ choices.sort((x,y)=>Number(y.id===replacement)-Number(x.id===replacement)||x.grade-y.grade);
+ const before=Season.coverBats(active).gaps.length;
+ const back=choices.find(q=>Season.coverBats([...active.filter(b=>b!==q),p]).gaps.length<=before);
+ if(back){send(w,back);note(w,'傷癒歸隊 · '+p.name+'，下放 '+back.name)}
+}
 function health(w){
  const teams=new Map(),losses=[];
+ // Account for today's new vacancies before making room for returning players.
+ for(const p of club(w)){
+  const u=w.season.usage[p.id];
+  if(live(p)&&u?.until>w.day&&u.ilType){
+   p.s='I';p.ilType=u.ilType;losses.push(p);note(w,p.name+' 列入 '+p.ilType+' 天 IL')
+  }
+ }
  for(const p of w.ps){
   const u=w.season.usage[p.id];
   if(p.s==='A'&&u?.until>w.day&&u.ilType){
    p.s='I';p.ilType=u.ilType;teams.set(p.t,true);
-   if(p.t===w.me){losses.push(p);note(w,p.name+' 列入 '+p.ilType+' 天 IL')}
   }else if(p.s==='I'&&ready(w,p)){
+   if(p.t===w.me&&p.r==='B')roomForBat(w,p);
    if(p.t===w.me&&p.r==='P'&&w.teams[p.t].arms){
     const plan=w.teams[p.t].arms,q=by(w,plan.cover?.[p.id]),c=info(w);
     if(plan.mode==='hold')continue;
@@ -110,6 +134,7 @@ function health(w){
   }
  }
  if(losses.length&&w.day<rules(w.year).len)fillMine(w,losses);
+ Season.syncFields(w);
  for(const t of teams.keys())if(t!==w.me)fillAI(w,t,rules(w.year,w.day).limit,false)
 }
 function contract(w,p){
@@ -216,6 +241,7 @@ function fillMine(w,losses=[]){
   if(!pick&&!available.length&&active.length<24){const healed=a.find(q=>q.s==='I'&&ready(w,q)&&(q.r!=='P'||pitch<c.pitchLimit)&&(q.ilType!==60||info(w).n40<40));if(healed){restore(w,healed);active.push(healed);pitch+=Number(healed.r==='P');continue}}
   const p=pick||pickReserve(available,active,loss);
   if(plan&&loss?.r==='P'&&p)(plan.cover??={})[loss.id]=p.id;
+  if(loss?.r==='B'&&p)(w.teams[w.me].fieldCover??={})[loss.id]=p.id;
   if(!p)break;
   if(p.s==='M')protect(p);
   p.s='A';active.push(p);pitch+=Number(p.r==='P');up.push(p.name);
@@ -813,7 +839,8 @@ function doAction(w,d,x){
  if(w.expansion?.round>0&&w.expansion.round<3)check(['expand','next','hof','job'].includes(x.op),'請先完成三輪擴編選秀');
  switch(x.op){
  case 'rosterPO':Season.registerPO(w,x,Season.nextGames(w.season.post).find(g=>g.pair.includes(t)));note(w,'本輪名單已更新');return;
- case 'fieldPlan':Season.savePositions(w,x.positions);note(w,x.positions?'野手守位已更新':'野手守位交給教練');return;
+ case 'fieldPlan':Season.savePositions(w,x.positions);note(w,x.positions?'基本先發陣容已更新':'已清除基本先發指定');return;
+ case 'fieldCurrent':Season.saveCurrent(w,x);note(w,x.mode==='restore'?'已恢復基本先發陣容':x.mode==='coach'?'當前陣容由教練全權安排':'當前出賽陣容已更新');return;
  case 'arms':Season.savePlan(w,x.plan);note(w,'投手調度已更新');return;
  case 'expand':Season.expand(w,x.ids,M.stamp);note(w,'擴編選秀第 '+w.expansion.round+' 輪完成');return;
  case 'amateur':A.run(w,d,x.action,{make,check,note,min,D,M});return;
@@ -926,7 +953,7 @@ function copyWorld(world){
 function commit(w,d,x){
  const next=copyWorld(w);E.init(next);doAction(next,d,x);E.prune(next);E.track(next);
  for(const p of next.ps)if(p.focusTeam&&(p.focusTeam!==next.me||p.t!==next.me||!['A','R','M','I'].includes(p.s)))delete p.focusTeam;
- H.init(next);validate(next);return next
+ Season.syncFields(next);H.init(next);validate(next);return next
 }
 // Newly decoded save data is already detached from the active world.
 function migrate(raw,detached=false,model){
@@ -958,7 +985,7 @@ function migrate(raw,detached=false,model){
   D.twoWay(dual.career);
   dual.pos='SP/DH';dual.r='P'
  }
- E.init(w);E.prune(w);H.init(w);H.history(w);validate(w);return w
+ E.init(w);E.prune(w);Season.syncFields(w);H.init(w);H.history(w);validate(w);return w
 }
 return {M,E,N,contract,pendingFA,personal,ownRecruit,retention,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,rule5Years,boardRows,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
 })();

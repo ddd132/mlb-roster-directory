@@ -10,13 +10,85 @@ const Dugout = (() => {
   const select = (id, items, v) => '<select id="' + id + '">' + opt(items, v) + '</select>';
   const head = (sub, h) => '<div class="brief flex"><div><small>' + sub + '</small><h2>' + h + '</h2></div></div>';
   const labels = { C: '捕手', '1B': '一壘', '2B': '二壘', '3B': '三壘', SS: '游擊', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊' };
+  let currentTab = false;
+  function currentBoard(world, fixture) {
+    const {base, auto, slots, positions} = Season.fieldState(world);
+    let preview, warning = '';
+    try { preview = Season.previewField(world,d,Dynasty,fixture); }
+    catch (e) { warning = '暫無完整預測，推進時將嘗試自動補人。' + e.message; }
+    const actual = preview?.byPosition || Object.fromEntries(Object.entries(positions).map(([id,k])=>[k,+id]));
+    const title = fixture ? O.date(world.year,fixture.day).slice(5) + '　對 ' + code(fixture.pair.find(t=>t!==world.me)) : '例行賽已結束';
+    const rows = Object.keys(labels).map(k => {
+      const id = actual[k], orig = base[k], owner = orig && O.by(world,orig);
+      const out = owner && !Season.readyBat(world,owner);
+      const reason = slots[k]?.id === id && id ? '手動' :
+        !auto && id === orig && orig ? '基本先發' :
+        auto || slots[k] || !orig ? '教練安排' :
+        out ? (owner.s === 'R' ? '下放補位' : '傷停補位') :
+        preview?.rest === orig || k === 'C' ? '輪休補位' : '調整守位';
+      const link = slots[k]?.untilId;
+      return '<div class="match37"><b>' + k + '</b><span>' + (orig ? name(orig) : '未指定') +
+        '</span><strong>' + (id ? name(id) : '待安排') + '</strong><small class="' +
+        (id !== orig && orig ? 'warn' : '') + '">' + reason +
+        (link ? ' · ' + name(link) + ' 歸隊後解除' : '') + '</small></div>';
+    }).join('');
+    return '<div class="flex"><h3>預計先發</h3><span class="head">' + esc(title) + '</span></div>' +
+      '<div class="match37 headings37"><b>守位</b><span>基本先發</span><span>本場先發</span><span>安排</span></div>' + rows +
+      '<p class="footnote">' + (warning ? esc(warning) : '依目前名單預估。登錄、體力或對方先發變動時會重排。') + '</p>';
+  }
+  function picks() {
+    return Object.fromEntries([...document.querySelectorAll('[data-current]')].filter(el=>el.value!=='')
+      .map(el=>[el.dataset.current,Number(el.value)]));
+  }
+  function currentEditor() {
+    const {auto, slots} = Season.fieldState(w);
+    const ready = my().filter(q=>Season.readyBat(w,q)).sort((a,b)=>b.grade-a.grade);
+    const fields = Object.entries(labels).map(([k,label])=>{
+      const options = [['',auto ? '教練安排' : '依基本陣容']];
+      if (!auto) options.push([0,'此守位交給教練']);
+      const saved = slots[k]?.id && O.by(w,slots[k].id);
+      if (saved && !Season.readyBat(w,saved)) options.push([saved.id,saved.name+' · 暫停指定']);
+      for (const q of ready) if (Season.positionsFor(q).includes(k))
+        options.push([q.id,q.name + (k!=='DH'&&!Season.originals(q).includes(k)?' · 轉守':'')]);
+      return '<label><b>' + k + '　' + label + '</b><select data-current="' + k + '" aria-label="本場' + label +
+        '">' + opt(options,slots[k]?.id ?? '') + '</select></label>';
+    }).join('');
+    return '<section class="panel field36"><div class="actions actions37">' +
+      btn('gm-fieldRestore','恢復基本先發陣容') + btn('gm-fieldCoach','交給教練') + '</div>' +
+      '<p class="desc5">' + (auto ? '教練全權安排中。按「恢復基本先發陣容」即可重新套用基本先發。' :
+      '自動補位已開啟。受傷或輪休時由教練調整，歸隊後自動復原。') + '</p>' +
+      '<div id="matchups37">' + currentBoard(w,next6(w.season,w.me)[0]) + '</div></section>' +
+      '<section class="panel field36"><h3>手動調整（選填）</h3>' +
+      '<p class="desc5">只改需要的守位。傷兵代班會在原先發歸隊時解除，其他指定保留到你調整、恢復基本陣容或例行賽結束。</p>' +
+      '<div class="arsave"><span role="status" id="fieldStatus"></span>' + btn('gm-currentSave','儲存當前陣容','go') +
+      '</div><div id="fieldBoard">' + fields + '</div></section>';
+  }
+  document.addEventListener('change', e=>{
+    const el=e.target;
+    if (!el.dataset.current) return;
+    for (const other of document.querySelectorAll('[data-current]'))
+      if (other!==el && +el.value && other.value===el.value) other.value='';
+    const copy={...w,teams:{...w.teams,[w.me]:{...w.teams[w.me]}}};
+    try {
+      Season.saveCurrent(copy,{picks:picks()});
+      $('matchups37').innerHTML=currentBoard(copy,next6(w.season,w.me)[0]);
+      $('fieldStatus').textContent='尚未儲存';
+    } catch (err) {
+      $('fieldStatus').textContent=err.message;
+    }
+  });
   function field() {
     if (w.phase === 'postseason')
       return head('POSTSEASON', '先發野手') + '<section class="panel">季後賽使用獨立的系列賽名單與守位。 ' +
         btn('z-nav-october', '前往季後賽', 'go') + '</section>';
+    if (w.phase !== 'season') currentTab=false;
+    const top = '<div class="tabs37">' +
+      btn('gm-fieldBase','基本先發陣容',currentTab?'':'active') +
+      (w.phase==='season'?btn('gm-fieldNow','當前出賽陣容',currentTab?'active':''):'') + '</div>';
+    if (currentTab) return top + currentEditor();
     const plan = w.teams[w.me].fieldPlan || {};
-    const ready = my().filter(q => Season.readyBat(w, q)).sort((a, b) => b.grade - a.grade);
-    const resting = my().filter(q => plan[q.id] && ['I','R','A'].includes(q.s) && !ready.includes(q));
+    const ready = Season.baseBats(w).sort((a, b) => b.grade - a.grade);
+    const resting = my().filter(q => plan[q.id] && ['I','R','A'].includes(q.s) && !Season.readyBat(w,q));
     let count = 0;
     const rows = Object.entries(labels).map(([k, title]) => {
       const choices = ready.filter(q => Season.positionsFor(q).includes(k));
@@ -24,24 +96,24 @@ const Dugout = (() => {
       if (selected) count++;
       const options = choices.map(q => {
         const shift = k !== 'DH' && !Season.originals(q).includes(k);
-        return [q.id, q.name + (shift ? ' · 轉守' : '')];
+        return [q.id, q.name + (shift ? ' · 轉守' : '') + (Season.readyBat(w,q)?'':q.s==='R'?' · 下放':' · 傷停')];
       });
       return '<label class="' + (selected ? 'picked36' : '') + '"><b>' + k + '　' + title +
         '</b><select data-field="' + k + '" aria-label="先發' + title + '">' +
         opt([['', choices.length ? '教練安排' : '無合適人選'], ...options], selected?.id || '') +
         '</select></label>';
     }).join('');
-    const list = ready.map(q => '<div class="line"><span>' + esc(q.name) + '　<small>' +
+    const list = ready.filter(q=>Season.readyBat(w,q)).map(q => '<div class="line"><span>' + esc(q.name) + '　<small>' +
       (Season.originals(q).join(' / ') || '—') + ' · ' + q.grade + '</small></span><b data-start="' + q.id + '">' +
       (plan[q.id] || '自動') + '</b></div>').join('');
-    return head('STARTING LINEUP　/　' + code(w.me), w.day === 0 ? '開季先發野手' : '先發野手') +
+    return top +
       '<section class="panel field36"><div class="arsave"><b id="fieldCount">已指定 ' + count + ' / 9</b>' +
-      btn('gm-fieldReset', '交給教練') + btn('gm-fieldSave', '儲存先發', 'go') + '</div>' +
-      '<p>從一軍選擇每個守位的先發。從下一場起生效，未指定的守位和棒次由教練安排。</p>' +
+      btn('gm-fieldReset', '清除指定') + btn('gm-fieldSave', '儲存基本先發', 'go') + '</div>' +
+      '<p>設定全員健康時的先發。未指定的守位由教練安排，傷停和輪休會自動補位，不用手動調整。</p>' +
       '<div id="fieldStatus" role="status"></div><div id="fieldBoard">' + rows + '</div>' +
-      '<small>轉守會扣守備能力。傷停、下放或捕手輪休時自動補位，回到一軍後恢復原安排。季後賽另排。</small>' +
+      '<small>轉守會扣守備能力。歸隊後恢復基本先發。臨時換人請到「當前出賽陣容」。季後賽另排。</small>' +
       (resting.length ? '<p class="warn">暫停指定　' + resting.map(q => esc(q.name) + ' (' + esc(plan[q.id]) + ')').join('、') + '</p>' : '') +
-      '<h3>一軍可出賽野手　' + ready.length + ' 人</h3>' + list +
+      '<h3>一軍可出賽野手　' + ready.filter(q=>Season.readyBat(w,q)).length + ' 人</h3>' + list +
       '<details><summary>常守位置如何認定？</summary><p>採用截至 2025 年的 MLB 例行賽紀錄，單季至少 20 場或生涯至少 50 場。無達標資料時沿用遊戲登錄守位。只有常守捕手能蹲捕，轉守一壘不會再取得外野資格。</p>' +
       '<small>Lahman Baseball Database © SABR · CC BY-SA 3.0 ／ Chadwick Bureau Register · ODC-By</small></details></section>';
   }
@@ -375,6 +447,15 @@ const Dugout = (() => {
   function command(k) {
     if (Progress.pending) throw Error('進度儲存中，請稍候');
     const [, op, id] = k.split('-');
+    if (op === 'fieldBase' || op === 'fieldNow') {
+      if ($('fieldStatus')?.textContent && !confirm('切換後會捨棄尚未儲存的調整，確定切換？')) return;
+      currentTab=op==='fieldNow';
+      $('orgview').innerHTML=field();
+      return;
+    }
+    if (op === 'fieldCoach') return move({op:'fieldCurrent',mode:'coach'});
+    if (op === 'fieldRestore') return move({op:'fieldCurrent',mode:'restore'});
+    if (op === 'currentSave') return move({op:'fieldCurrent',mode:'manual',picks:picks()});
     if (op === 'fieldReset') return move({ op: 'fieldPlan', positions: null });
     if (op === 'fieldSave') {
       const positions = Object.fromEntries(fieldChoices().filter(el => el.value).map(el => [el.value, el.dataset.field]));

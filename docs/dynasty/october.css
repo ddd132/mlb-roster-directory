@@ -254,3 +254,27 @@
   #fieldBoard select { margin: 0; padding: 8px 4px; }
   .field36 .arsave button { padding: 8px; }
 }
+.tabs37 { display:flex; gap:6px; }
+.tabs37 button { flex:1; max-width:240px; font-size:16px; padding:10px 4px; }
+.actions37 { gap:6px; }
+.actions37 button { padding:8px; }
+.match37 {
+  display:grid;
+  grid-template-columns: 52px 1fr 1fr minmax(100px, .7fr);
+  align-items:center;
+  gap:7px;
+  padding:11px 6px;
+  border-bottom:1px solid #e0e9ea;
+  overflow-wrap:anywhere;
+}
+.match37 b, .match37 strong { color:#096254; }
+.headings37 { background:#eef5f7; font-size:13px; color:#476571; }
+.field36 .arsave { justify-content:space-between; }
+.field36 .arsave b { margin-right:0; }
+@media (max-width:650px) {
+  .match37 { grid-template-columns:34px 1fr 1fr; gap:3px 6px; padding:9px 2px; font-size:14px; }
+  .match37 small { grid-column:2/4; }
+  .headings37 span:last-child { display:none; }
+  .field36 .arsave { font-size:14px; }
+  .field36 .arsave button { padding:8px 6px; }
+}
