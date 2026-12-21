@@ -1,57 +1,93 @@
 .hWall {
-  background: linear-gradient(115deg, #162d37, #14242b 65%, #433a29);
-  color: #ffedc4;
-  border: 1px solid #947650;
-  border-radius: 14px;
-  padding: 22px;
+  background:
+    radial-gradient(640px 260px at 14% 0%, rgba(217, 174, 96, 0.2), transparent 68%),
+    linear-gradient(135deg, #1a2431 0%, #151e29 58%, #282117 100%);
+  color: #fff2d4;
+  border: 1px solid rgba(214, 174, 96, 0.36);
+  border-radius: var(--r-lg);
+  padding: 20px 24px;
+  box-shadow: var(--shadow-md);
 }
+
 .hWall h2,
 .hFilters h2 {
-  margin: 5px 0;
-  font-size: 22px;
+  margin: 4px 0 0;
+  font-size: 21px;
   color: inherit;
 }
+
 .hWall small,
 .hCard small {
-  letter-spacing: 1.5px;
-  color: #ecd29b;
+  letter-spacing: 0.11em;
+  color: #e4c587;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
 }
+
+.hWall button:not(.hRow button) {
+  background: rgba(255, 255, 255, 0.11);
+  color: #fff6e1;
+  border-color: rgba(231, 192, 115, 0.4);
+  box-shadow: none;
+}
+
+.hWall button:not(.hRow button):hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(231, 192, 115, 0.7);
+}
+
 .hRow {
   display: flex;
   gap: 14px;
   overflow-x: auto;
-  padding: 20px 0 4px;
+  padding: 16px 0 2px;
+  color: #cbbba0;
+  font-size: 13.5px;
 }
+
 .hRow button,
 .hRow button:hover {
   background: transparent;
   border: none;
-  color: #fff2cf;
-  flex: 0 0 124px;
+  box-shadow: none;
+  color: #fff3d6;
+  flex: 0 0 118px;
   white-space: normal;
   overflow-wrap: anywhere;
-  padding: 3px;
+  padding: 4px;
+  font-size: 13px;
 }
+
 .hRow b {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  margin: 0 auto 10px;
-  width: 84px;
-  height: 84px;
-  color: #132c37;
-  border: 5px double #745233;
-  background: repeating-linear-gradient(90deg, #fff3d9 0 9px, #dfd2b5 9px 10px);
-  font: bold 42px Georgia;
-  box-shadow: 0 0 0 2px #d3ad6a;
+  margin: 0 auto 9px;
+  width: 78px;
+  height: 78px;
+  color: var(--navy);
+  border: 4px double #7c5933;
+  background:
+    radial-gradient(circle at 30% 25%, #fffaf0, #f5e7c9 70%, #e4d1ab 100%);
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 38px;
+  line-height: 1;
+  box-shadow: 0 0 0 2px #d6b06b, 0 8px 18px -6px rgba(0, 0, 0, 0.45);
+  transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease);
 }
+
 .hRow button:hover b {
-  box-shadow: 0 0 0 3px white;
+  transform: translateY(-2px);
+  box-shadow: 0 0 0 3px #fff1cf, 0 12px 22px -6px rgba(0, 0, 0, 0.55);
 }
+
 .hFilters,
 .hIntro {
-  margin: 16px 0;
+  margin: 6px 0 4px;
 }
+
 .hFilters .actions,
 .hIntro {
   display: flex;
@@ -59,98 +95,182 @@
   gap: 8px;
   align-items: center;
 }
+
 #hMin {
-  width: 120px;
+  width: 118px;
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line-strong);
 }
+
+#hMin::placeholder {
+  color: var(--ink-2);
+  opacity: 0.72;
+}
+
 #hGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(245px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
   gap: 14px;
 }
+
+#hGrid:not(:has(.hCard)) {
+  display: block;
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  padding: 18px 22px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
 .hCard,
 button.hCard:hover {
-  padding: 22px 15px;
+  padding: 22px 16px;
   text-align: center;
-  color: #ffebc6;
-  background: linear-gradient(128deg, #76502e, #402919 53%, #614427);
-  border: 4px double #d1a663;
-  border-radius: 10px;
+  color: #ffefc9;
+  background:
+    radial-gradient(240px 140px at 50% 0%, rgba(235, 196, 118, 0.16), transparent 72%),
+    linear-gradient(145deg, #6b4929 0%, #3d2716 54%, #5a3e23 100%);
+  border: 3px double #d5ab66;
+  border-radius: var(--r-md);
   box-shadow:
-    inset 0 0 22px #22100399,
-    0 3px 8px #23190d26;
+    inset 0 0 24px rgba(24, 11, 2, 0.55),
+    0 8px 18px -8px rgba(34, 21, 9, 0.42);
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
 button.hCard:hover {
-  border-color: #ffe2a2;
-  filter: brightness(1.13);
+  border-color: #ffe3a6;
+  filter: brightness(1.08);
+  transform: translateY(-2px);
 }
+
 .hCard strong {
-  font:
-    bold 24px Georgia,
-    serif;
+  font-family: Georgia, "Noto Serif TC", serif;
+  font-weight: 700;
+  font-size: 22px;
   display: block;
-  margin: 14px 0 6px;
+  margin: 12px 0 6px;
+  color: #fff6de;
 }
+
 .hCard div {
   padding-top: 12px;
   margin-top: 14px;
-  border-top: 1px solid #f4ce8040;
+  border-top: 1px solid rgba(244, 206, 128, 0.28);
+  font-size: 13px;
 }
+
 .hTags {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
   margin: 10px 0;
 }
+
 .hTags span {
-  background: #f7eacb;
-  color: #65421e;
+  background: var(--gold-soft);
+  color: var(--gold-ink);
+  border: 1px solid rgba(198, 146, 54, 0.34);
   border-radius: 6px;
-  padding: 5px 9px;
-  font-weight: 650;
+  padding: 4px 9px;
+  font-size: 12.5px;
+  font-weight: 700;
 }
+
 .hForm,
 .hForm label {
   display: grid;
   gap: 8px;
 }
+
 .hForm label {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   margin: 6px 0;
 }
+
 .hNum {
   width: 85px;
 }
+
 .hCandidate {
   padding: 14px 0;
-  border-top: 1px solid #ddd;
+  border-top: 1px solid var(--line);
 }
+
 #hNote {
   display: block;
   width: 100%;
   resize: vertical;
   font: inherit;
-  padding: 10px;
-  border: 1px solid #b3c2c7;
-  border-radius: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
   margin: 10px 0;
 }
+
 #dlg:has(#hNote) {
   max-width: min(94vw, 900px);
   width: 900px;
 }
+
 #dlg:has(#hNote) tbody th {
   position: sticky;
   left: 0;
-  background: #f5efe5;
-  color: #563d25;
+  background: var(--surface-soft);
+  color: var(--gold-ink);
 }
+
+#dlg button.hRemove {
+  color: var(--crimson);
+  border-color: var(--crimson-border);
+  background: var(--crimson-soft);
+}
+
+#dlg button.hRemove:hover {
+  background: #fbe1de;
+  color: var(--crimson-dark);
+}
+
+#hPlayer {
+  max-width: 100%;
+  min-width: 0;
+}
+
+#dlg:has(#hNote) .flex {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#orgview details {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 12px 16px;
+  box-shadow: var(--shadow-xs);
+}
+
+#orgview details summary {
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+#orgview details p {
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
 @media (max-width: 540px) {
   .hWall {
-    padding: 15px;
+    padding: 15px 16px;
   }
   .hWall .flex,
   .hFilters {
@@ -158,25 +278,14 @@ button.hCard:hover {
     gap: 10px;
   }
   .hRow button {
-    flex-basis: 105px;
+    flex-basis: 102px;
+  }
+  .hRow b {
+    width: 68px;
+    height: 68px;
+    font-size: 32px;
   }
   .hCard strong {
-    font-size: 21px;
+    font-size: 20px;
   }
-}
-#dlg button.hRemove {
-  color: #982e20;
-  border-color: #cd897c;
-  background: #fff5f1;
-}
-#dlg button.hRemove:hover {
-  background: #ffe4dc;
-}
-#hPlayer {
-  max-width: 100%;
-  min-width: 0;
-}
-#dlg:has(#hNote) .flex {
-  flex-wrap: wrap;
-  gap: 8px;
 }

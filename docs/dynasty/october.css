@@ -6,34 +6,49 @@
   justify-content: space-between;
   gap: 10px;
 }
+
 .poBanner {
-  padding: 21px 23px;
-  border-radius: 13px;
-  background: #103447;
-  color: white;
-  border-left: 5px solid #dfa94d;
+  padding: 20px 24px;
+  border-radius: var(--r-lg);
+  background:
+    radial-gradient(560px 240px at 15% 0%, rgba(231, 192, 115, 0.18), transparent 68%),
+    linear-gradient(122deg, var(--navy) 0%, var(--navy-2) 64%, #183a4f 100%);
+  color: #ffffff;
+  border: 1px solid rgba(231, 192, 115, 0.3);
+  box-shadow: var(--shadow-md);
   flex-wrap: wrap;
 }
+
 .poBanner small,
 .poBanner label {
-  color: #b6dfdb;
-  font-weight: 600;
+  color: #b4d5dd;
+  font-weight: 650;
+  font-size: 12px;
 }
+
 .poBanner h2 {
-  color: #ffe2a8;
-  margin: 6px 0;
+  color: var(--gold-bright);
+  margin: 5px 0 2px;
+  font-size: 24px;
 }
+
 .poBanner select {
-  margin-left: 9px;
+  margin-left: 8px;
 }
+
 .poBanner .go {
-  background: #f4cb81;
-  color: #113547;
-  border-color: #f4cb81;
+  background: linear-gradient(180deg, #f6d591 0%, #e1b55d 100%);
+  color: var(--navy);
+  border-color: #d6a446;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
 }
-.poBanner .go:hover {
-  background: #ffe2a8;
+
+.poBanner .go:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fbe2aa 0%, #ecc26d 100%);
+  color: var(--navy);
+  border-color: #e6bb62;
 }
+
 .poActions {
   display: grid;
   gap: 10px;
@@ -41,74 +56,327 @@
   min-width: 0;
   max-width: 100%;
 }
+
 .poGrid,
 .poSeeds {
   display: grid;
   gap: 14px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+
 .poGrid,
 .poSeeds h3 {
-  margin-top: 9px;
+  margin-top: 6px;
 }
+
 .poCard,
 .poSeeds section {
-  padding: 14px 17px;
-  border: 1px solid #d4e0e2;
-  border-radius: 12px;
-  background: white;
+  padding: 15px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
 }
+
 .poHome {
-  border-color: #13806c;
-  box-shadow: inset 4px 0 #13806c;
+  border-color: var(--ivy-border);
+  background: linear-gradient(180deg, #ffffff 0%, #f4fbf8 100%);
+  box-shadow: 0 0 0 1px rgba(20, 108, 83, 0.14), var(--shadow-sm);
 }
+
 .poMeta {
-  color: #416275;
-  font-size: 13px;
-  padding-bottom: 7px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 650;
+  padding-bottom: 8px;
 }
+
 .poTeam {
-  font-size: 16px;
-  border-top: 1px solid #e3eaec;
-  padding: 9px 0;
+  font-size: 15px;
+  border-top: 1px solid var(--line);
+  padding: 9px 6px;
+  border-radius: 6px;
 }
+
 .poTeam span {
   flex: 1;
 }
+
 .poTeam strong {
-  font-size: 20px;
+  font-family: var(--display);
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1;
 }
+
 .poTeam > :first-child {
-  min-width: 20px;
+  min-width: 22px;
   text-align: center;
+  font-weight: 700;
+  color: var(--muted);
 }
+
 .poWon,
 .poMine {
-  color: #05654d;
+  color: var(--ivy-dark);
   font-weight: 700;
-  background: #edfaf5;
+  background: var(--ivy-soft);
 }
+
 .poGames {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  padding-top: 9px;
+  padding-top: 10px;
 }
+
 .poGames button {
-  font-size: 13px;
-  padding: 7px 9px;
+  font-size: 12.5px;
+  padding: 6px 10px;
 }
+
 #orgview details.panel p {
   margin-top: 10px;
   line-height: 1.7;
 }
+
+/* ── Pitching & Lineup Manager Controls ─────────────────────────────── */
+.arow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding: 9px 4px;
+}
+
+.arow:hover {
+  background: var(--surface-soft);
+  border-radius: 6px;
+}
+
+.arow > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.arow select,
+.arow input {
+  width: 100%;
+  padding: 6.5px 8px;
+}
+
+.arow small,
+.upcoming b {
+  display: block;
+}
+
+.arow button {
+  padding: 6px 10px;
+}
+
+.pick33 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 0;
+}
+
+.pick33 input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ivy);
+}
+
+.upcoming {
+  display: flex;
+  overflow: auto;
+  gap: 10px;
+  padding-bottom: 4px;
+}
+
+.upcoming article {
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  min-width: 178px;
+}
+
+.arsave {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(6px);
+  position: sticky;
+  top: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
+  z-index: 2;
+}
+
+.arsave b {
+  margin-right: auto;
+  color: var(--navy);
+}
+
+.primary34 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.primary34 label {
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 13px 14px;
+  border-radius: var(--r-md);
+  font-weight: 700;
+  min-width: 0;
+}
+
+.primary34 select {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  font-size: 14.5px;
+}
+
+#fieldBoard {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+#fieldBoard label {
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 10px 12px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 650;
+  transition: background-color 0.16s var(--ease), border-color 0.16s var(--ease);
+}
+
+#fieldBoard .picked36 {
+  background: var(--ivy-soft);
+  border-color: var(--ivy-border);
+  color: var(--ivy-dark);
+}
+
+.field36 details,
+.field36 h3 {
+  margin-top: 14px;
+}
+
+#fieldStatus {
+  color: var(--amber-ink);
+  font-weight: 650;
+}
+
+.tabs37 {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.tabs37 button {
+  flex: 1;
+  min-width: 136px;
+  max-width: 240px;
+  font-size: 14px;
+  padding: 8px 14px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.tabs37 button.active {
+  background: var(--navy);
+  color: #ffffff;
+  border-color: var(--navy);
+}
+
+.actions37 {
+  gap: 6px;
+}
+
+.actions37 button {
+  padding: 7px 11px;
+}
+
+.match37 {
+  display: grid;
+  grid-template-columns: 54px 1fr 1fr minmax(110px, 0.75fr);
+  align-items: center;
+  gap: 8px;
+  padding: 11px 10px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.match37 b,
+.match37 strong {
+  color: var(--ivy-dark);
+}
+
+.headings37 {
+  background: var(--surface-soft);
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.field36 .arsave {
+  justify-content: space-between;
+}
+
+.field36 .arsave b {
+  margin-right: 0;
+}
+
+@media (max-width: 850px) {
+  #fieldBoard {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  #fieldBoard label {
+    display: grid;
+    grid-template-columns: 98px minmax(0, 1fr);
+    align-items: center;
+    padding: 7px 9px;
+    font-size: 13.5px;
+  }
+  #fieldBoard select {
+    margin: 0;
+    padding: 7px 6px;
+  }
+  .field36 .arsave button {
+    padding: 7px 9px;
+  }
+}
+
 @media (max-width: 760px) {
   .poGrid,
   .poSeeds {
     grid-template-columns: 1fr;
   }
   .poBanner {
-    padding: 15px;
+    padding: 15px 16px;
   }
   .poActions,
   .poActions label {
@@ -124,11 +392,11 @@
     gap: 6px;
   }
   .poActions .actions button {
-    padding: 9px 8px;
+    padding: 8px 9px;
     font-size: 13px;
   }
   .poTeam {
-    font-size: 15px;
+    font-size: 14.5px;
     gap: 6px;
   }
   .poTeam small {
@@ -136,145 +404,41 @@
   }
   .poCard,
   .poSeeds section {
-    padding: 11px 12px;
+    padding: 12px 13px;
   }
 }
-.arow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 115px;
-  align-items: center;
-  gap: 6px;
-  border-bottom: 1px solid #dbe4ea;
-  padding: 9px 0;
+
+@media (max-width: 650px) {
+  .tabs37 {
+    width: 100%;
+  }
+  .tabs37 button {
+    min-width: 0;
+    padding: 8px 6px;
+    font-size: 13.5px;
+  }
+  .match37 {
+    grid-template-columns: 36px 1fr 1fr;
+    gap: 4px 6px;
+    padding: 9px 4px;
+    font-size: 13.5px;
+  }
+  .match37 small {
+    grid-column: 2 / 4;
+  }
+  .headings37 span:last-child {
+    display: none;
+  }
+  .field36 .arsave {
+    font-size: 13.5px;
+  }
+  .field36 .arsave button {
+    padding: 7px 6px;
+  }
 }
-.arow > * {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.arow select,
-.arow input {
-  width: 100%;
-  padding: 7px 3px;
-}
-.arow small,
-.upcoming b {
-  display: block;
-}
-.arow button {
-  padding: 6px 10px;
-}
-.pick33 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 0;
-}
-.pick33 input {
-  width: 19px;
-  height: 19px;
-  accent-color: #09786f;
-}
-.upcoming {
-  display: flex;
-  overflow: auto;
-  gap: 8px;
-}
-.upcoming article {
-  background: #e8f4f2;
-  color: #173841;
-  padding: 12px;
-  border-radius: 8px;
-  min-width: 175px;
-}
-.arsave {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  background: white;
-  position: sticky;
-  top: 0;
-  padding: 8px 0;
-  z-index: 2;
-}
-.arsave b {
-  margin-right: auto;
-}
+
 @media (max-width: 600px) {
   .arow select {
     font-size: 13px;
   }
-}
-
-.primary34 {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
-  gap: 12px;
-  margin-top: 12px;
-}
-.primary34 label {
-  background: #eef5f7;
-  color: #174457;
-  padding: 12px;
-  border-radius: 10px;
-  font-weight: 700;
-  min-width: 0;
-}
-.primary34 select {
-  display: block;
-  width: 100%;
-  margin-top: 7px;
-  font-size: 16px;
-}
-#fieldBoard {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin: 12px 0;
-}
-#fieldBoard label {
-  background: #f1f5f6;
-  border-radius: 8px;
-  padding: 10px;
-  color: #526876;
-  font-size: 15px;
-}
-#fieldBoard .picked36 { background: #dff3ec; color: #075847; }
-.field36 details, .field36 h3 { margin-top: 14px; }
-#fieldStatus { color: #92510e; }
-@media (max-width: 850px) {
-  #fieldBoard { grid-template-columns: 1fr; gap: 5px; }
-  #fieldBoard label {
-    display: grid;
-    grid-template-columns: 98px minmax(0, 1fr);
-    align-items: center;
-    padding: 5px 7px;
-    font-size: 14px;
-  }
-  #fieldBoard select { margin: 0; padding: 8px 4px; }
-  .field36 .arsave button { padding: 8px; }
-}
-.tabs37 { display:flex; gap:6px; }
-.tabs37 button { flex:1; max-width:240px; font-size:16px; padding:10px 4px; }
-.actions37 { gap:6px; }
-.actions37 button { padding:8px; }
-.match37 {
-  display:grid;
-  grid-template-columns: 52px 1fr 1fr minmax(100px, .7fr);
-  align-items:center;
-  gap:7px;
-  padding:11px 6px;
-  border-bottom:1px solid #e0e9ea;
-  overflow-wrap:anywhere;
-}
-.match37 b, .match37 strong { color:#096254; }
-.headings37 { background:#eef5f7; font-size:13px; color:#476571; }
-.field36 .arsave { justify-content:space-between; }
-.field36 .arsave b { margin-right:0; }
-@media (max-width:650px) {
-  .match37 { grid-template-columns:34px 1fr 1fr; gap:3px 6px; padding:9px 2px; font-size:14px; }
-  .match37 small { grid-column:2/4; }
-  .headings37 span:last-child { display:none; }
-  .field36 .arsave { font-size:14px; }
-  .field36 .arsave button { padding:8px 6px; }
 }

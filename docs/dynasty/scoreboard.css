@@ -1,45 +1,283 @@
-#staffNav{flex-wrap:wrap;column-gap:18px;row-gap:2px}
-.rec6{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:#103447;color:white;border-radius:12px;overflow:hidden;padding:16px 0;border-left:5px solid #dfa94d;box-shadow:0 3px 6px #1737470a}
-#top .rec6{margin-bottom:14px}
-.rec6>div{padding:0 17px;border-right:1px solid #ffffff26;display:flex;flex-direction:column;justify-content:center;gap:5px;min-width:0}
-.rec6>div:last-child{border:0}
-.rec6 small{color:#abd5d6;line-height:1.4;font-weight:600}
-.rec6 b{font-size:18px;line-height:1.35}
-.rec6>div:first-child b{font-size:23px;color:#ffe2a8}
-.win6,.loss6{display:inline-block;padding:2px 6px;border-radius:5px;font-size:13px;font-weight:bold}
-.win6{background:#ccf1e3;color:#036245}.loss6{background:#ffe5dd;color:#9a3d1a}
-.report6 h3{margin:18px 0 9px}
-.report6 .actions{margin-bottom:12px}
-.grid6{overflow:auto;max-height:65vh;max-width:100%;margin:10px 0 15px;border-radius:8px;border:1px solid #dbe6e8;overscroll-behavior-x:contain}
-.grid6 th,.grid6 td{text-align:right;padding:10px 12px;font-size:14px}
-.grid6 tr:last-child td{border-bottom:none}
-.grid6 th:first-child,.grid6 td:first-child{text-align:left;min-width:148px;max-width:185px;white-space:normal;border-right:1px solid #dbe6e8}
-.grid6 th{color:#31596a;background:#e5efef;z-index:3}
-.grid6 th:first-child{z-index:4}
-.grid6 .focus6 td{background:#e0f5eb;color:#096253;font-weight:650}
-.grid6 tr:hover td{background:#eef7f4}
-.grid6 button.sort6,.grid6 button.team6{background:transparent;border:none;border-radius:0;padding:0;color:#076952;font-size:inherit}
-.grid6 button.team6{text-align:left}
-.grid6 button:hover{text-decoration:underline}
-.sel6{color:#096553;font-weight:bold}
-.legacy6,.empty6{padding:14px;background:#fff5df;color:#83561f;margin:10px 0;border-radius:10px}
-#orgview>.report6{min-width:0}
-#orgview{grid-template-columns:minmax(0,1fr)}
-.controls6 select{max-width:260px}
-@media(max-width:950px){.rec6 b{font-size:16px}.rec6>div{padding:0 11px}.rec6>div:first-child b{font-size:18px}}
-@media(max-width:740px){
- #staffNav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:4px}
- #staffNav button{font-size:14px;padding:6px 0}
- .rec6{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 0;row-gap:11px}
- .rec6>div:first-child{grid-column:1/-1;align-items:center;flex-direction:row;justify-content:space-between;border-right:0;padding-bottom:9px;border-bottom:1px solid #ffffff26}
- .rec6>div{gap:3px;padding:0 12px}
- .rec6>div:nth-child(odd){border-right:0}
- .rec6 b{font-size:16px}.rec6 small{font-size:12px}
- .controls6{width:100%;display:grid;grid-template-columns:120px minmax(0,1fr)}
- .controls6 select{width:100%;max-width:100%;font-size:15px}
- .grid6 th,.grid6 td{padding:9px;font-size:13px}
- .grid6 th:first-child,.grid6 td:first-child{min-width:118px;max-width:130px}
- .report6 .actions{flex-wrap:wrap;gap:4px}
- .report6 .actions button{padding:8px 5px}
+.rec6 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: linear-gradient(118deg, var(--navy) 0%, var(--navy-2) 62%, #193b52 100%);
+  color: #ffffff;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(231, 192, 115, 0.24);
+  overflow: hidden;
+  padding: 12px 0;
+  box-shadow: 0 10px 24px -14px rgba(10, 24, 38, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
-@media(max-width:370px){#staffNav button{font-size:12px}.rec6>div{padding:0 7px}.rec6 b{font-size:14px}}
+
+#top .rec6 {
+  margin-bottom: 12px;
+}
+
+.rec6 > div {
+  padding: 0 18px;
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rec6 > div:last-child {
+  border-right: 0;
+}
+
+.rec6 small {
+  color: #a9c6d4;
+  font-size: 11.5px;
+  line-height: 1.35;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+}
+
+.rec6 b {
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  color: #f7fafc;
+}
+
+.rec6 > div:first-child b {
+  font-size: 26px;
+  color: var(--gold-bright);
+  letter-spacing: 0.025em;
+}
+
+.win6,
+.loss6 {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5px 7px;
+  border-radius: 5px;
+  font-family: var(--font);
+  font-size: 11.5px;
+  font-weight: 750;
+  line-height: 1.4;
+  vertical-align: middle;
+}
+
+.win6 {
+  background: #d3f2e5;
+  color: #0b5d46;
+}
+
+.loss6 {
+  background: #fbe1dc;
+  color: #9b2c20;
+}
+
+.report6 h3 {
+  margin: 18px 0 8px;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.report6 .actions {
+  margin-bottom: 12px;
+}
+
+.grid6 {
+  overflow: auto;
+  max-height: 65vh;
+  max-width: 100%;
+  margin: 8px 0 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  overscroll-behavior-x: contain;
+}
+
+.grid6 th,
+.grid6 td {
+  text-align: right;
+  padding: 9.5px 12px;
+  font-size: 13.5px;
+}
+
+.grid6 tr:last-child td {
+  border-bottom: none;
+}
+
+.grid6 th:first-child,
+.grid6 td:first-child {
+  text-align: left;
+  min-width: 158px;
+  max-width: 210px;
+  white-space: normal;
+  padding-left: 16px;
+  box-shadow: inset -1px 0 var(--line), 4px 0 10px -6px rgba(15, 34, 54, 0.14);
+}
+
+.grid6 th {
+  color: var(--muted);
+  background: var(--surface-soft);
+  z-index: 3;
+}
+
+.grid6 th:first-child {
+  z-index: 4;
+}
+
+.grid6 .focus6 td {
+  background: var(--ivy-soft);
+  color: var(--ivy-dark);
+  font-weight: 700;
+}
+
+.grid6 tbody tr:hover td {
+  background: #edf6f2;
+}
+
+.grid6 button.sort6,
+.grid6 button.team6 {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  color: var(--ivy-dark);
+  font-size: inherit;
+  font-weight: 650;
+  box-shadow: none;
+}
+
+.grid6 button.team6 {
+  text-align: left;
+}
+
+.grid6 button.sort6:hover,
+.grid6 button.team6:hover {
+  color: var(--navy);
+  text-decoration: underline;
+  background: transparent;
+}
+
+.sel6 {
+  color: var(--ivy-dark);
+  font-weight: 750;
+}
+
+.legacy6,
+.empty6 {
+  padding: 13px 16px;
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-border);
+  color: var(--amber-ink);
+  margin: 10px 0;
+  border-radius: var(--r-md);
+  font-size: 13.5px;
+}
+
+#orgview > .report6 {
+  min-width: 0;
+}
+
+.controls6 select {
+  max-width: 260px;
+}
+
+@media (max-width: 960px) {
+  .rec6 b {
+    font-size: 17px;
+  }
+  .rec6 > div {
+    padding: 0 12px;
+  }
+  .rec6 > div:first-child b {
+    font-size: 21px;
+  }
+}
+
+@media (max-width: 740px) {
+  #staffNav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 4px;
+    row-gap: 2px;
+    overflow-x: visible;
+    padding-bottom: 4px;
+  }
+  #staffNav button {
+    font-size: 13px;
+    padding: 7px 2px;
+    text-align: center;
+  }
+  .rec6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 11px 0;
+    row-gap: 10px;
+  }
+  .rec6 > div:first-child {
+    grid-column: 1 / -1;
+    align-items: center;
+    flex-direction: row;
+    justify-content: space-between;
+    border-right: 0;
+    padding-bottom: 9px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  }
+  .rec6 > div {
+    gap: 2px;
+    padding: 0 12px;
+  }
+  .rec6 > div:nth-child(odd) {
+    border-right: 0;
+  }
+  .rec6 b {
+    font-size: 16.5px;
+  }
+  .rec6 small {
+    font-size: 11.5px;
+  }
+  .controls6 {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 116px minmax(0, 1fr);
+  }
+  .controls6 select {
+    width: 100%;
+    max-width: 100%;
+    font-size: 14px;
+  }
+  .grid6 th,
+  .grid6 td {
+    padding: 8.5px 8px;
+    font-size: 12.5px;
+  }
+  .grid6 th:first-child,
+  .grid6 td:first-child {
+    min-width: 118px;
+    max-width: 136px;
+    padding-left: 10px;
+  }
+  .report6 .actions {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .report6 .actions button {
+    padding: 7px 8px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 370px) {
+  #staffNav button {
+    font-size: 12px;
+  }
+  .rec6 > div {
+    padding: 0 8px;
+  }
+  .rec6 b {
+    font-size: 15px;
+  }
+}
