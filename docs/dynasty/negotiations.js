@@ -11,6 +11,7 @@ function negotiations({
   future,
   nextPay,
   forty,
+  canExtend,
   M,
   note,
   cap,
@@ -274,7 +275,7 @@ function negotiations({
       note(w, p.name + (x.keep ? ' 執行球團選擇權' : ' 不執行球團選擇權'));
       return;
     }
-    check(p?.t === w.me && forty(p) && p.years === 1 && !p.ext && !p.r5 && p.arb == null, '無法提前續約');
+    check(canExtend(w, p), '無法提前續約');
     const b = terms(w, p, x);
     check(b.kind === 'plain' || p.sv >= 1032, '受控球員提前續約限保障合約');
     check(b.pay >= quote(w, p, b.years, b.kind, b.defer, b.ntc), '未達經紀人要求');

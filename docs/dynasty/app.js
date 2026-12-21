@@ -74,7 +74,7 @@ function draw(){
  const rows=all.filter(p=>matchesPlayer(p,q)&&(!r||p.r===r||p.pos==='SP/DH')).sort((a,b)=>(tab==='V'?Number(b.t===w.me)-Number(a.t===w.me):0)||(k==='grade'?rating(b)-rating(a):['age','opts'].includes(k)?a[k]-b[k]:b[k]-a[k])||a.id-b.id);
  const max=Math.max(1,Math.ceil(rows.length/40));page=Math.max(0,Math.min(page,max-1));
  $('num').textContent=rows.length+' 名球員';$('title').textContent=tabs[tab]+'名單';
- $('guide').textContent=({J:'國際職業球員於赴美前一個休季開放。點姓名報價，再到交易與競標查看回覆。已簽約者不重複出現。',K:'從本隊球員頁開啟或取消重點培養。球員在目前層級優先出賽，仍受守位、傷停與休息限制。',I:'10／15 天 IL 不占現役，60 天 IL 另釋出 40 人名額。傷癒時若名單已滿，請騰出空位再復出。',A:'選擇球員處理下放、DFA 或續約。年資以整年加剩餘天數顯示。',R:'含一軍及 40 人預備。下放累計達 20 天才會消耗一個選擇權年度。',C:'點選球員查看次季預估。休季可提出仲裁、續約或不續約。',M:'加入 40 人名單可以保護球員。評分為球探估值，不代表最終成就。',F:'可提出 1～7 年合約，到「交易與競標」查看回覆。簽約需有 40 人空位與預算。',V:winter()?'自家球員列在前方。保護想留下的球員，也能從其他球團選一人。':'目前列出自家季末可能被選走的球員。休季開放選人。',W:'讓渡期為兩個模擬日。開季第五天起會有其他球團釋出球員。'})[tab];
+ $('guide').textContent=({J:'國際職業球員於赴美前一個休季開放。點姓名報價，再到交易與競標查看回覆。已簽約者不重複出現。',K:'從本隊球員頁開啟或取消重點培養。球員在目前層級優先出賽，仍受守位、傷停與休息限制。',I:'點球員姓名可提前續約，例行賽也可指定讓渡。傷兵不占一軍名額，60 天傷兵也不占 40 人名額。',A:'選擇球員處理下放、DFA 或續約。年資以整年加剩餘天數顯示。',R:'含一軍及 40 人預備。下放累計達 20 天才會消耗一個選擇權年度。',C:'點選球員查看次季預估。休季可提出仲裁、續約或不續約。',M:'加入 40 人名單可以保護球員。評分為球探估值，不代表最終成就。',F:'可提出 1～7 年合約，到「交易與競標」查看回覆。簽約需有 40 人空位與預算。',V:winter()?'自家球員列在前方。保護想留下的球員，也能從其他球團選一人。':'目前列出自家季末可能被選走的球員。休季開放選人。',W:'讓渡期為兩個模擬日。開季第五天起會有其他球團釋出球員。'})[tab];
  if(tab==='A'&&w.phase==='season')$('guide').innerHTML=btn('z-nav-field',w.day===0?'安排開季先發':'安排先發野手','go')+'　'+$('guide').textContent;
  if(tab==='P')$('guide').innerHTML='只列本隊由你親自選進或簽下的球員。電腦代選不列入。'+Retention.legacyButton();
  if(['F','J'].includes(tab))$('guide').innerHTML+='<div>'+btn('z-nav-desk','追蹤競標 · '+w.exchange.bids.length)+'</div>';
@@ -162,8 +162,12 @@ function player(p){
   if(p.s==='A')action+=O.canDown(w,p)?'<small>'+O.canDown(w,p)+'</small>':btn('down','下放小聯盟');
   if(['M','R'].includes(p.s))action+=btn('up','登錄一軍');
   if(p.s==='I')action+=btn('restore','傷癒復出');
-  if(can&&p.s!=='I')action+=btn('dfa','指定讓渡 DFA','warn')+btn('direct','一鍵讓渡','warn');
+  if(O.onRoster(p))action+=btn('dfa','指定讓渡 DFA','warn')+btn('direct','一鍵讓渡','warn');
   if(p.s==='D')action+=btn('waive','啟動讓渡','warn')+btn('withdraw','撤回 DFA')
+ }
+ if(mine&&p.s==='I'&&!O.canExtend(w,p)){
+  const why=p.ext?'已簽延長合約':p.r5?'受 Rule 5 限制':p.arb!=null?'已進入薪資仲裁':'僅限合約最後一年';
+  action+='<small>暫無法提前續約 · '+why+'</small>'
  }
  if(!october()&&mine&&p.s==='M')action+=btn('protect','加入 40 人','go');
  if(!october()&&!mine&&p.s==='W')action+=btn('claim','申領並承接合約','go');
@@ -172,7 +176,7 @@ function player(p){
  content+='<div class="actions">'+action+'</div>';
  if(TradeUI.ready()&&['A','R','M'].includes(p.s)&&!p.r5){
   content+='<hr>'+btn('t-add-'+p.id,TradeUI.selected(p)?'從提案移除':mine?'加入送出名單':'加入換入名單','go')
- }else if(fa&&!october()||can&&free&&p.years===1&&!p.r5){
+ }else if(fa&&!october()||O.canExtend(w,p)){
   content+='<hr><h3>'+(fa?'自由球員報價':'延長合約 · 次季起生效')+'</h3><div class="two"><label>合約年數'+sel(Array.from({length:7},(_,i)=>[i+1,i+1+' 年']),'term')+'</label><label>每年薪資（美元）<input type="number" id="amount"></label></div>'+Front.clauses(fa)+'<div class="muted" id="ask"></div>'+btn('sign',fa?'預覽競標':'預覽合約','go');
   if(!fa&&winter()&&(p.super||p.sv>=516)&&p.sv<1032)content+='<hr><h3>薪資仲裁</h3><p>球員提出 '+money(Math.round(O.nextPay(p,w)*1.12/1000)*1000)+'。仲裁者會在雙方金額中擇一。</p><label>球團提出金額<input id="arb" type="number" value="'+O.nextPay(p,w)+'"></label>'+btn('arb','送交仲裁')
  }
@@ -192,7 +196,7 @@ function preview(x,prepared){
  const news=a.log.slice(0,12).filter(([date,msg])=>!w.log.some(r=>r[0]===date&&r[1]===msg));
  const drop=my().filter(p=>p.s==='A'&&O.by(a,p.id)?.s==='R').map(p=>p.name);
  const mode=x.out?.op||x.op;
- const policyNote=['direct','waive','waivePending'].includes(mode)?'確認後直接進入兩日讓渡期，其他球團可申領，無法撤回 DFA。':mode==='dfa'?'DFA 立即移出 40 人。到期前需另行同意讓渡，未決定時日曆會暫停。':mode==='down'?'本次下放會啟動召回等待期。':x.op==='next'?'未手動處理的受控球員會依估價續留。AI 會執行自由市場、保護與 Rule 5。低於 24 人時，可超支補齊最低編制。':x.op==='clock'&&a.phase==='postseason'?'例行賽結束。確認後進入季後賽，尚未結算合約。':x.op==='offseason'||x.op==='clock'?(a.phase==='winter'?'即將結算全季並開放自由市場。到期且已滿六年的球員會離隊，請先完成想保留的續約。':'超過登錄限制時會暫停。'):'';
+ const policyNote=['direct','waive','waivePending'].includes(mode)?'確認後直接進入兩日讓渡期，其他球團可申領，無法撤回 DFA。':mode==='dfa'?(O.by(w,x.out?.id??x.id)?.ilType===60?'60 天傷兵原本就不占 40 人名額。':'DFA 立即移出 40 人。')+'到期前需另行同意讓渡，未決定時日曆會暫停。':mode==='down'?'本次下放會啟動召回等待期。':x.op==='next'?'未手動處理的受控球員會依估價續留。AI 會執行自由市場、保護與 Rule 5。低於 24 人時，可超支補齊最低編制。':x.op==='clock'&&a.phase==='postseason'?'例行賽結束。確認後進入季後賽，尚未結算合約。':x.op==='offseason'||x.op==='clock'?(a.phase==='winter'?'即將結算全季並開放自由市場。到期且已滿六年的球員會離隊，請先完成想保留的續約。':'超過登錄限制時會暫停。'):'';
  const priorPlayers=new Map(w.ps.map(p=>[p.id,p]));
  const additions=O.club(a).filter(p=>p.s==='A'&&priorPlayers.get(p.id)?.s!=='A').map(p=>p.name);
  const protectedNames=O.club(a).filter(p=>O.forty(p)&&priorPlayers.get(p.id)?.s==='M'&&priorPlayers.get(p.id).t===w.me).map(p=>p.name);
