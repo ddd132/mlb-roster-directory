@@ -76,7 +76,7 @@ function draw(){
  $('num').textContent=rows.length+' 名球員';$('title').textContent=tabs[tab]+'名單';
  $('guide').textContent=({J:'國際職業球員於赴美前一個休季開放。點姓名報價，再到交易與競標查看回覆。已簽約者不重複出現。',K:'從本隊球員頁開啟或取消重點培養。球員在目前層級優先出賽，仍受守位、傷停與休息限制。',I:'點球員姓名可提前續約，例行賽也可指定讓渡。傷兵不占一軍名額，60 天傷兵也不占 40 人名額。',A:'選擇球員處理下放、DFA 或續約。年資以整年加剩餘天數顯示。',R:'含一軍及 40 人預備。下放累計達 20 天才會消耗一個選擇權年度。',C:'點選球員查看次季預估。休季可提出仲裁、續約或不續約。',M:'加入 40 人名單可以保護球員。評分為球探估值，不代表最終成就。',F:'可提出 1～7 年合約，到「交易與競標」查看回覆。簽約需有 40 人空位與預算。',V:winter()?'自家球員列在前方。保護想留下的球員，也能從其他球團選一人。':'目前列出自家季末可能被選走的球員。休季開放選人。',W:'讓渡期為兩個模擬日。開季第五天起會有其他球團釋出球員。'})[tab];
  if(tab==='A'&&w.phase==='season')$('guide').innerHTML=btn('z-nav-field',w.day===0?'安排開季先發':'安排先發野手','go')+'　'+$('guide').textContent;
- if(tab==='P')$('guide').innerHTML='只列本隊由你親自選進或簽下的球員。電腦代選不列入。'+Retention.legacyButton();
+ if(tab==='P')$('guide').innerHTML='列出本隊由你親自選進、簽下，或在交易時標記為親選的球員。電腦代選與未標記的交易籌碼不列入。'+Retention.legacyButton();
  if(['F','J'].includes(tab))$('guide').innerHTML+='<div>'+btn('z-nav-desk','追蹤競標 · '+w.exchange.bids.length)+'</div>';
  if(scope==='fa')$('guide').textContent='本季合約到期且尚未續約，預估持續登錄至季末可滿 6 年年資。點選姓名可查看合約。';
  if(tab==='C'&&winter()&&!scope){
@@ -147,7 +147,7 @@ function player(p){
    '<small style="display:block;margin-top:8px">'+usage+'。依目前層級安排，仍需輪休。傷停時暫停，轉隊後取消。</small></div>'
  }
  content+=Front.profile(p);
- if(p.entry)content=Retention.profile(p)+content+entrySummary(p);
+ content=Retention.profile(p)+content+(p.entry?entrySummary(p):'')+Retention.tradeSummary(p);
  if(p.s==='M'||p.s==='R')content+=line('目前農場層級',farmLabel(p))+line('規則五',ruleLabel(p));
  content+=report.batting?playerSeason(p)+career.html+contractView(p):contractView(p)+playerSeason(p)+career.html;
  if(report.batting)content+='<details><summary>打擊球探報告</summary>'+Dynasty.dim.B.map((k,i)=>line(k,report.batting.grades[i]+'　估計 '+report.batting.bands[i].join('–'))).join('')+'</details>';

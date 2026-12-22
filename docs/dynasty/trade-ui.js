@@ -1,12 +1,12 @@
 'use strict';
 const TradeUI=(()=>{
- let world,team='',give=[],get=[],down=[],side='get',offset=0,quote;
+ let world,team='',give=[],get=[],down=[],marked=new Set(),side='get',offset=0,quote;
  const completed=new WeakSet(),size=24,level={A:'一軍',R:'40 人預備',M:'農場'};
  const filter=()=>({q:'',s:'',position:'',sort:'value'});
  let filters,retain=0;
  function reset(target){
   retain=0;world=w;team=target&&target!==w.me&&w.teams[target]?target:Object.keys(w.teams).find(t=>t!==w.me);
-  give=[];get=[];down=[];quote=null;side='get';offset=0;filters={get:filter(),give:filter()}
+  give=[];get=[];down=[];marked=new Set();quote=null;side='get';offset=0;filters={get:filter(),give:filter()}
  }
  function ready(){return world===w&&tab==='T'&&view==='roster'}
  const rosterName=p=>level[p.s]+(p.s==='M'?' '+(Dynasty.levels[p.level]||''):'');
@@ -49,21 +49,26 @@ const TradeUI=(()=>{
     '<button class="'+(on?'active':'')+'" data-c="t-add-'+p.id+'" aria-pressed="'+on+'" aria-label="'+(on?'移除 ':'加入 ')+esc(p.name)+'">'+(on?'移除':'＋ 加入')+'</button></div>'
   }).join('');
   $('pool9').innerHTML='<div class="flex count9"><small>'+(league?'全聯盟換入 · ':'')+rows.length+' 人　·　對方估值與年薪</small><div class="actions">'+(offset?btn('t-back','上頁','ghost'):'')+'<small>'+(offset+1)+' / '+pages+'</small>'+(offset+1<pages?btn('t-more','下頁','ghost'):'')+'</div></div>'+
-    (league?btn('r-find-trade','查球員去向（含不可交易球員）','ghost'):'')+
-    '<div id="list9">'+(body||'<p>沒有符合條件的可交易球員。</p>')+'</div><p class="footnote">點姓名查看球員。Rule 5、指定讓渡及讓渡中球員不可交易。單人估值尚未計入守位需求與多人折價。</p>';
+   (league?btn('r-find-trade','查球員去向（含不可交易球員）','ghost'):'')+
+   '<div id="list9">'+(body||'<p>沒有符合條件的可交易球員。</p>')+'</div><p class="footnote">點姓名查看球員。Rule 5、指定讓渡及讓渡中球員不可交易。單人估值尚未計入守位需求與多人折價。</p>';
   if(old)$('list9').scrollTop=old
  }
- function packageCard(ids,t,label){
+ function packageCard(ids,t,label,incoming=false){
   const rows=ids.map(id=>O.by(w,id));
   return '<section><div class="flex"><strong>'+label+' · '+code(t)+'</strong><b>'+ids.length+' 人</b></div>'+
-   (rows.map(p=>'<div class="chip9"><button data-c="p'+p.id+'">'+esc(p.name)+'<small>'+esc(p.pos)+' · '+esc(level[p.s])+'</small></button><button data-c="t-add-'+p.id+'" aria-label="從提案移除 '+esc(p.name)+'">×</button></div>').join('')||
-    '<small>尚未選擇</small>')+'<div class="sum9">年薪 '+money(rows.reduce((sum,p)=>sum+p.pay,0))+'</div></section>'
+   (rows.map(p=>{
+    const ownDraft=incoming&&O.personalRecruit(w,p),on=incoming&&marked.has(p.id);
+    const markUI=incoming?(ownDraft?'<span class="picked35 markTag9">◆ 原生親選</span>':'<button class="markBtn9'+(on?' active':'')+'" data-c="t-mark-'+p.id+'" aria-pressed="'+on+'">'+(on?'◆ 親選球員':'☆ 標為親選')+'</button>'):'';
+    return '<div class="chip9'+(incoming?' incoming9':'')+'"><button class="chipName9" data-c="p'+p.id+'">'+esc(p.name)+'<small>'+esc(p.pos)+' · '+esc(level[p.s])+'</small></button><button class="remove9" data-c="t-add-'+p.id+'" aria-label="從提案移除 '+esc(p.name)+'">×</button>'+markUI+'</div>'
+   }).join('')||'<small>尚未選擇</small>')+
+   (incoming&&rows.length?'<small class="markHint9">可選擇要歸檔為親選球員的換入目標，打算裁掉者免選。</small>':'')+
+   '<div class="sum9">年薪 '+money(rows.reduce((sum,p)=>sum+p.pay,0))+'</div></section>'
  }
  function planHTML(plan){
   const row=(k,b,a)=>line(k,b+' → '+a);
   return '<h3>'+esc(code(plan.t))+'　名單與預算</h3>'+row('一軍 / 40 人',plan.c.n+' / '+plan.c.n40,plan.n+' / '+plan.n40)+
-    row('本季餘額',money(plan.c.free),money(plan.free))+row('下季預估餘額',money(plan.next.free),money(plan.later))+
-    plan.down.map(p=>line('下放',p.name)).join('')+plan.up.map(p=>line(p.s==='M'?'加入 40 人並升上一軍':'升上一軍',p.name)).join('')
+   row('本季餘額',money(plan.c.free),money(plan.free))+row('下季預估餘額',money(plan.next.free),money(plan.later))+
+   plan.down.map(p=>line('下放',p.name)).join('')+plan.up.map(p=>line(p.s==='M'?'加入 40 人並升上一軍':'升上一軍',p.name)).join('')
  }
  function voteHTML(){
   quote=null;
@@ -82,7 +87,7 @@ const TradeUI=(()=>{
  }
  function refresh(keep=false){
   $('num').innerHTML=(get.length||give.length)?btn('t-clear','清空提案','ghost'):'';
-  $('selections9').innerHTML=packageCard(give,w.me,'送出')+packageCard(get,team,'換入');
+  $('selections9').innerHTML=packageCard(give,w.me,'送出')+packageCard(get,team,'換入',true);
   const open=$('vote9').querySelector('details')?.open;
   $('vote9').innerHTML=voteHTML();
   if(open&&$('vote9').querySelector('details'))$('vote9').querySelector('details').open=true;
@@ -94,31 +99,67 @@ const TradeUI=(()=>{
   if(!p||!w.teams[p.t]||!level[p.s]||p.r5)throw Error('這名球員無法加入提案。');
   if(p.t!==w.me&&p.t!==team){
    if(get.length&&!confirm('改與「'+teamName(p.t)+'」交易？將移除「'+teamName(team)+'」的 '+get.length+' 名換入球員，保留我方送出名單。'))return;
-   team=p.t;get=[id];down=[];side='get';offset=0;filters.get=filter();
+   team=p.t;get=[id];down=[];marked=new Set();side='get';offset=0;filters.get=filter();
    if($('dlg').open)close();
    mount();return
   }
   const list=p.t===w.me?give:get,i=list.indexOf(id);
-  if(i<0)list.push(id);else list.splice(i,1);
+  if(i<0)list.push(id);else{list.splice(i,1);if(p.t!==w.me)marked.delete(id)}
   down=[];if($('dlg').open)close();refresh(true)
+ }
+ function openPreview({team:targetTeam,give:giveIds,get:getIds,down:dropIds=[],retain:keepPct=0,markSet,fromDesk=false,dealQuote}){
+  const z=dealQuote||O.deal(w,giveIds,getIds,{team:targetTeam,down:dropIds,retain:keepPct});
+  if(!z?.yes)throw Error(z?.errors?.[0]||'對方拒絕，請提高籌碼');
+  const build=()=>{
+   const next=O.commit(w,d,{op:'trade',team:targetTeam,give:giveIds,get:getIds,down:dropIds,retain:keepPct,mark:[...markSet]});
+   candidate=next;if(!fromDesk)completed.add(next);return next
+  };
+  const next=build();
+  const selectable=z.incoming.filter(p=>!O.personalRecruit(w,p));
+  const summaryText=()=>{
+   const count=selectable.filter(p=>markSet.has(p.id)).length;
+   return count?'已標記 '+count+' / '+selectable.length+' 人為親選交易（成交後歸入「親選球員」並顯示 ◆ 親選交易 標誌）':'未標記親選球員（只勾選想留下的目標，打算裁掉者免勾；成交後仍可在球員頁補標）'
+  };
+  const group=(title,items)=>'<h3>'+title+'</h3>'+items.map(p=>line(p.name+' · '+p.pos,money(p.pay))).join('');
+  const incomingHTML='<h3>我方換入</h3><div id="tradeIncoming9">'+z.incoming.map(p=>{
+   const ownDraft=O.personalRecruit(w,p),on=markSet.has(p.id);
+   return '<div class="tradePickRow9'+(on||ownDraft?' marked9':'')+'"><div class="tradePickInfo9"><b>'+esc(p.name)+' · '+esc(p.pos)+'</b><small>'+money(p.pay)+' · '+esc(rosterName(p))+'</small></div>'+
+    (ownDraft?'<span class="picked35">◆ 原生親選</span>':'<label class="tradeMarkLabel9"><input type="checkbox" data-trade-mark="'+p.id+'"'+(on?' checked':'')+'><span>◆ 標為親選</span></label>')+'</div>'
+  }).join('')+'</div>'+(selectable.length?'<p class="tradeMarkSummary9" id="tradeMarkSummary9">'+esc(summaryText())+'</p>':'');
+  modal('確認交易　'+giveIds.length+' 換 '+getIds.length,
+   Retention.warning(next)+'<p>'+esc(teamName(targetTeam))+' 同意提案，球員合約與年資將隨交易移轉。</p>'+
+   group('我方送出',z.out)+'<hr>'+incomingHTML+
+   '<div class="summary">'+planHTML(z.mine)+'</div><div class="summary">'+planHTML(z.rival)+'</div>'+
+   '<div class="actions">'+btn('yes','確認執行','go')+btn('cancel','返回調整')+'</div>');
+  const box=$('tradeIncoming9');
+  if(box)box.onchange=e=>{
+   const input=e.target;if(!input.hasAttribute('data-trade-mark'))return;
+   const pid=+input.dataset.tradeMark;
+   if(input.checked)markSet.add(pid);else markSet.delete(pid);
+   input.closest('.tradePickRow9')?.classList.toggle('marked9',input.checked);
+   build();
+   if($('tradeMarkSummary9'))$('tradeMarkSummary9').textContent=summaryText();
+   if(!fromDesk&&ready())$('selections9').innerHTML=packageCard(give,w.me,'送出')+packageCard(get,team,'換入',true)
+  }
  }
  function previewTrade(){
   if(!quote?.yes)return;
-  const next=O.commit(w,d,{op:'trade',team,give,get,down,retain});
-  const group=(title,items)=>'<h3>'+title+'</h3>'+items.map(p=>line(p.name+' · '+p.pos,money(p.pay))).join('');
-  candidate=next;completed.add(next);
-  modal('確認交易　'+give.length+' 換 '+get.length,
-   Retention.warning(next)+'<p>'+esc(teamName(team))+' 同意提案，球員合約與年資將隨交易移轉。</p>'+
-   group('我方送出',quote.out)+'<hr>'+group('我方換入',quote.incoming)+
-   '<div class="summary">'+planHTML(quote.mine)+'</div><div class="summary">'+planHTML(quote.rival)+'</div>'+
-   '<div class="actions">'+btn('yes','確認執行','go')+btn('cancel','返回調整')+'</div>')
+  openPreview({team,give,get,down,retain,markSet:marked,fromDesk:false,dealQuote:quote})
+ }
+ function previewOffer(o){
+  openPreview({team:o.team,give:o.give,get:o.get,markSet:new Set(),fromDesk:true})
  }
  function cmd(k){
   if(!ready())return;
   const [,op,v]=k.split('-');
   if(op==='preview')return previewTrade();
   if(op==='add')return toggle(+v);
-  if(op==='clear'){give=[];get=[];down=[];refresh(true);return}
+  if(op==='mark'){
+   const id=+v,p=O.by(w,id);
+   if(get.includes(id)&&p&&!O.personalRecruit(w,p)){if(marked.has(id))marked.delete(id);else marked.add(id);refresh(true)}
+   return
+  }
+  if(op==='clear'){give=[];get=[];down=[];marked=new Set();refresh(true);return}
   if(op==='side'){side=v;offset=0;chooser();pool();return}
   if(op==='more'||op==='back'){offset+=op==='more'?1:-1;pool()}
  }
@@ -134,5 +175,5 @@ const TradeUI=(()=>{
   close();view='roster';reset(o.team);give=o.give.slice();get=o.get.slice();
   jump('T');render();$('tabs').scrollIntoView()
  }
- return {counter,fromPlayer,reset,mount,ready,selected,cmd}
+ return {counter,fromPlayer,previewOffer,reset,mount,ready,selected,cmd}
 })();

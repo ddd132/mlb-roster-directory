@@ -258,15 +258,18 @@ function exchange({ club, by, check, M, info, tradeGrade, deal, note, date, rule
       return;
     }
   }
-  function record(w, a, b, out, arr, cash) {
+  function record(w, a, b, out, arr, cash, picked) {
     const e = init(w),
-      year = w.year + Number(w.phase === 'winter');
-    const asset = (p, t) => {
+      year = w.year + Number(w.phase === 'winter'),
+      marked = picked?.length ? new Set(picked) : null;
+    const asset = (p, t, mark) => {
       delete p.listing;
       delete p.requested;
       p.joined = { year, day: year === w.year ? w.day : 0 };
       const prior = year === w.year ? w.season.byTeam[t]?.stats[p.id] : null;
-      return { id: p.id, base: prior ? JSON.parse(JSON.stringify(prior)) : null, cost: 0 };
+      const item = { id: p.id, base: prior ? JSON.parse(JSON.stringify(prior)) : null, cost: 0 };
+      if (mark) item.picked = true;
+      return item;
     };
     e.trades.push({
       a,
@@ -274,8 +277,8 @@ function exchange({ club, by, check, M, info, tradeGrade, deal, note, date, rule
       year,
       when: w.phase === 'winter' ? w.year + ' 冬季' : date(w.year, w.day),
       cash,
-      left: arr.map((p) => asset(p, a)),
-      right: out.map((p) => asset(p, b)),
+      left: arr.map((p) => asset(p, a, marked?.has(p.id))),
+      right: out.map((p) => asset(p, b, false)),
     });
   }
   // Freeze a stint on departure. A return to the same organization is a new acquisition.

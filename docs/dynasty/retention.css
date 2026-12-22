@@ -12,6 +12,12 @@
   white-space: nowrap;
 }
 
+.picked35.traded35 {
+  background: var(--gold-soft);
+  border-color: var(--amber-border);
+  color: var(--gold-ink) !important;
+}
+
 .notice35 {
   margin: 12px 0 4px;
   background: var(--amber-bg);

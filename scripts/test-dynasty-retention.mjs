@@ -94,3 +94,63 @@ assert.deepEqual(risks(), ['market']);
 w.exchange.bids.push({ id });
 assert(!risks().length);
 console.log('PASS winter re-signing notice clears after a bid');
+
+// Traded-in handpicked player selection (partial mark in a multi-player trade)
+let w2 = O.start(d, 'OAK');
+w2.teams.OAK.budget = 250000000;
+const act2 = (op, fields = {}) => (w2 = O.commit(w2, d, { op, ...fields }));
+const myFarm = O.club(w2, 'OAK').filter((q) => q.s === 'M' && !q.r5).sort((a, b) => b.grade - a.grade);
+const rivalTeam = Object.keys(w2.teams).find((t) => t !== 'OAK');
+const rivalFarm = O.club(w2, rivalTeam)
+  .filter((q) => q.s === 'M' && !q.r5 && !q.entry)
+  .sort((a, b) => a.grade - b.grade);
+const want = rivalFarm[0],
+  filler = rivalFarm[1];
+assert(want && filler);
+let givePack = null;
+for (let n = 1; n <= Math.min(4, myFarm.length); n++) {
+  const cand = myFarm.slice(0, n).map((q) => q.id);
+  const z = O.deal(w2, cand, [want.id, filler.id], { team: rivalTeam });
+  if (z.yes) {
+    givePack = cand;
+    break;
+  }
+}
+if (!givePack) {
+  const myTop = O.club(w2, 'OAK').filter((q) => ['A', 'R', 'M'].includes(q.s) && !q.r5).sort((a, b) => b.grade - a.grade);
+  givePack = myTop.slice(0, 2).map((q) => q.id);
+}
+act2('trade', { team: rivalTeam, give: givePack, get: [want.id, filler.id], mark: [want.id] });
+const kept = O.by(w2, want.id),
+  cut = O.by(w2, filler.id);
+assert(O.personal(w2, kept) && O.personalTrade(w2, kept));
+assert(!O.personal(w2, cut) && !O.personalTrade(w2, cut));
+assert(!kept.entry, 'tradedPick must not fabricate p.entry');
+assert.equal(kept.tradedPick.from, rivalTeam);
+const lastTrade = w2.exchange.trades.at(-1);
+assert.equal(lastTrade.left.find((r) => r.id === want.id).picked, true);
+assert.equal(lastTrade.left.find((r) => r.id === filler.id).picked, undefined);
+// Persistence through save/reload migration
+w2 = O.migrate(JSON.parse(JSON.stringify(w2)), true, d.model);
+assert(O.personal(w2, O.by(w2, want.id)) && !O.personal(w2, O.by(w2, filler.id)));
+// Retention alerts work for traded handpicked player without p.entry (including winter FA marketYear)
+const tradedPlayer = O.by(w2, want.id);
+tradedPlayer.start = 1990;
+w2.phase = 'winter';
+w2.day = O.rules(w2.year).len;
+assert(O.retention(w2).some((r) => r.p.id === want.id && r.reasons.includes('rule5')));
+assert(!O.retention(w2).some((r) => r.p.id === filler.id));
+tradedPlayer.t = 'FA';
+tradedPlayer.s = 'F';
+tradedPlayer.tradedPick.marketYear = w2.year;
+assert(O.retention(w2).some((r) => r.p.id === want.id && r.reasons.includes('market')));
+// Post-trade toggle (unmark & retroactively mark active traded-in player)
+tradedPlayer.t = 'OAK';
+tradedPlayer.s = 'M';
+act2('tradePick', { id: want.id });
+assert(!O.personal(w2, O.by(w2, want.id)));
+assert.equal(w2.exchange.trades.at(-1).left.find((r) => r.id === want.id).picked, undefined);
+act2('tradePick', { id: filler.id });
+assert(O.personal(w2, O.by(w2, filler.id)) && O.personalTrade(w2, O.by(w2, filler.id)));
+assert.equal(w2.exchange.trades.at(-1).left.find((r) => r.id === filler.id).picked, true);
+console.log('PASS partial handpicked trade marking, retention without p.entry, persistence, and post-trade toggle');

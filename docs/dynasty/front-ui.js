@@ -1016,7 +1016,7 @@ const Front = (() => {
         (evaluated
           .map(({ x, a, b, res: { own, other, grade, delta } }) => {
             const column = (ids, r) => [
-              people(ids.map((p) => p.id)),
+              ids.map((item) => person(item.id) + (item.picked ? '<span class="mManualTag">★親選</span>' : '')).join(' '),
               format(r.war),
               r.years,
               r.star,
@@ -1546,8 +1546,7 @@ const Front = (() => {
     if (['edit', 'counter', 'take', 'accept'].includes(op)) {
       const o = ['edit', 'take'].includes(op) ? source === w && quoted[id] : w.exchange.offers[id];
       if (!o) throw Error('報價已失效');
-      if (op === 'take' || op === 'accept')
-        return preview({ op: 'trade', team: o.team, give: o.give, get: o.get });
+      if (op === 'take' || op === 'accept') return TradeUI.previewOffer(o);
       return TradeUI.counter(o);
     }
     if (['lock', 'block', 'clear'].includes(op)) return preview({ op: 'listing', mode: op, id });

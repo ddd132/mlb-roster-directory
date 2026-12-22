@@ -9,13 +9,23 @@ const Retention = (() => {
     option: '球團選擇權待決。未處理時球團會自動留人。',
     expansion: '符合擴編選秀資格。未列入擴編保護名單可能被選走，加入 40 人並不能避免擴編。',
   };
-  const badge = (p) =>
-    O.personal(w, p)
-      ? '<small class="picked35">◆ ' + (p.entry.kind === 'draft' ? '親選新秀' : '親簽國際業餘') + '</small>'
-      : '';
+  const badge = (p) => {
+    if (O.personalRecruit(w, p)) {
+      return '<small class="picked35">◆ ' + (p.entry.kind === 'draft' ? '親選新秀' : '親簽國際業餘') + '</small>';
+    }
+    if (O.personalTrade(w, p)) {
+      return '<small class="picked35 traded35">◆ 親選交易</small>';
+    }
+    return '';
+  };
+  const originYear = (p) => (O.personalRecruit(w, p) ? p.entry.year : p.tradedPick?.year || w.year);
   const unknown = (p) => O.ownRecruit(w, p) && p.entry.manual == null;
   function profile(p) {
-    if (!O.ownRecruit(w, p)) return '';
+    const recruit = O.ownRecruit(w, p);
+    const traded = O.personalTrade(w, p);
+    const canTradeTag =
+      !O.personalRecruit(w, p) && p.t === w.me && !w.dismissed && (traded || !!O.activeTradeRecord(w, p));
+    if (!recruit && !traded && !canTradeTag) return '';
     const risk = O.personal(w, p) ? O.retention(w).find((row) => row.p.id === p.id) : null;
     return (
       badge(p) +
@@ -23,8 +33,25 @@ const Retention = (() => {
         ? '<div class="actions">' +
           btn('retain-tag-' + p.id, p.entry.confirmed ? '取消補標' : '補標為親選球員') +
           '<small>舊檔未記錄選擇方式</small></div>'
-        : '') +
+        : canTradeTag
+          ? '<div class="actions">' +
+            btn('retain-tradepick-' + p.id, traded ? '取消親選交易標記' : '補標為親選交易', traded ? '' : 'go') +
+            '<small>交易換入球員可自行決定是否列入親選球員</small></div>'
+          : '') +
       (risk ? '<div class="notice35">' + risk.reasons.map((k) => messages[k]).join('<br>') + '</div>' : '')
+    );
+  }
+  function tradeSummary(p) {
+    if (!O.personalTrade(w, p)) return '';
+    const t = p.tradedPick;
+    return (
+      '<div class="summary"><b>' +
+      t.year +
+      '　' +
+      esc(code(t.team)) +
+      '　親選交易</b>' +
+      (t.from ? line('原屬球團', code(t.from) + ' · ' + teamName(t.from)) : '') +
+      '</div>'
     );
   }
   function legacyButton() {
@@ -88,7 +115,7 @@ const Retention = (() => {
           '</strong> ' +
           badge(p) +
           '<small>' +
-          p.entry.year +
+          originYear(p) +
           ' · ' +
           esc(p.pos) +
           ' · ' +
@@ -176,6 +203,7 @@ const Retention = (() => {
       );
     }
     if (op === 'tag') return move({ op: 'personal', id: +arg });
+    if (op === 'tradepick') return move({ op: 'tradePick', id: +arg });
     if (op === 'pass' && ['next', 'offseason', 'clock'].includes(arg)) {
       close();
       return simulate(arg === 'clock' ? { op: arg, days: pendingDays } : { op: arg });
@@ -199,5 +227,5 @@ const Retention = (() => {
           '</p>確認前可取消，重新調整決定。</div>'
       : '';
   }
-  return { badge, legacyButton, profile, banner, intercept, warning, command };
+  return { badge, legacyButton, profile, tradeSummary, banner, intercept, warning, command };
 })();

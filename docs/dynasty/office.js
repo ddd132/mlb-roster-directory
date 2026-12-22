@@ -154,8 +154,14 @@ function contract(w,p){
 function ownRecruit(w,p){
  return p?.entry?.team===w.me&&['draft','intl'].includes(p.entry.kind)
 }
-function personal(w,p){
+function personalRecruit(w,p){
  return ownRecruit(w,p)&&(p.entry.manual===true||p.entry.manual==null&&p.entry.confirmed===true)
+}
+function personalTrade(w,p){
+ return p?.tradedPick?.team===w.me
+}
+function personal(w,p){
+ return personalRecruit(w,p)||personalTrade(w,p)
 }
 // Only warn about decisions still pending with the current club.
 function retention(w){
@@ -178,7 +184,8 @@ function retention(w){
   if(reasons.length)risks.push({p,reasons})
  }
  if(winter)for(const p of w.ps){
-  if(p.s==='F'&&p.entry?.marketYear===w.year&&personal(w,p)&&!w.exchange.bids.some(b=>b.id===p.id))risks.push({p,reasons:['market']})
+  const marketHit=ownRecruit(w,p)&&p.entry.marketYear===w.year||personalTrade(w,p)&&p.tradedPick.marketYear===w.year;
+  if(p.s==='F'&&marketHit&&personal(w,p)&&!w.exchange.bids.some(b=>b.id===p.id))risks.push({p,reasons:['market']})
  }
  return risks
 }
@@ -386,10 +393,17 @@ function deal(w,give,get,options={}){
 function executeTrade(w,x){
  const vote=deal(w,x.give??x.id,x.get??x.other,x);
  check(vote.yes,vote.errors[0]||'對方拒絕，請提高籌碼');
- E.record(w,w.me,vote.t,vote.out,vote.incoming,vote.cash);
+ const marked=new Set(Array.isArray(x.mark)?x.mark.map(Number):[]);
+ const picked=vote.incoming.filter(p=>marked.has(p.id)&&!personalRecruit(w,p));
+ const tradeYear=w.year+Number(w.phase==='winter'),tradeDay=w.phase==='winter'?0:w.day;
+ E.record(w,w.me,vote.t,vote.out,vote.incoming,vote.cash,picked.map(p=>p.id));
  w.teams[w.me].dead[0]+=vote.cash;w.teams[vote.t].dead[0]-=vote.cash;
  for(const p of vote.out)p.t=vote.t;
- for(const p of vote.incoming)p.t=w.me;
+ for(const p of vote.incoming){
+  p.t=w.me;
+  if(marked.has(p.id)&&!personalRecruit(w,p))p.tradedPick={team:w.me,year:tradeYear,day:tradeDay,from:vote.t};
+  else if(p.tradedPick?.team===w.me)delete p.tradedPick;
+ }
  for(const plan of [vote.mine,vote.rival]){
   for(const p of plan.down)send(w,p);
   for(const p of plan.up){if(p.s==='M')select(p,w);p.s='A'}
@@ -398,7 +412,7 @@ function executeTrade(w,x){
  }
  const names=arr=>arr.map(p=>p.name).join('、');
  const msg='與 '+w.teams[vote.t].name+' 完成 '+vote.out.length+' 換 '+vote.incoming.length+'，送出 '+names(vote.out)+'，換回 '+names(vote.incoming)+
-  (vote.mine.down.length?'。下放 '+names(vote.mine.down):'')+(vote.mine.up.length?'。升上一軍 '+names(vote.mine.up):'');
+  (picked.length?'。標為親選 '+names(picked):'')+(vote.mine.down.length?'。下放 '+names(vote.mine.down):'')+(vote.mine.up.length?'。升上一軍 '+names(vote.mine.up):'');
  note(w,msg);M.mail(w,'交易完成',msg,'棒球事務部')
 }
 function waive(w,p,consent=false){check(p.t!==w.me||consent,'讓渡須經本人確認');p.s='W';p.due=w.day+2}
@@ -703,7 +717,7 @@ function winter(w,data){
   if(p.t===w.me)note(w,p.name+' 合約期滿，進入自由市場');
   p.t='FA';p.s='F';p.pay=0;p.years=0;p.arb=null;
  }
- for(const p of watched)if(p.s==='F')p.entry.marketYear=y;
+ for(const p of watched)if(p.s==='F'){if(ownRecruit(w,p))p.entry.marketYear=y;if(personalTrade(w,p))p.tradedPick.marketYear=y}
  internationalFA(w,data.model);
  note(w,'球季結束。請處理薪資仲裁、續約及 Rule 5 保護。')
 }
@@ -831,13 +845,23 @@ function spaceOptions(w,p,op){
  return {need40,needPitch,needActive,options}
 }
 function canRelease(p){return forty(p)&&p.years===1&&!p.ext&&!p.r5&&p.arb==null}
+function activeTradeRecord(w,p){
+ if(!p||p.t!==w.me)return null;
+ const trades=w.exchange?.trades||[];
+ for(let i=trades.length-1;i>=0;i--){
+  const x=trades[i];
+  if(x.a===w.me){const r=x.left.find(item=>item.id===p.id&&item.end==null);if(r)return {x,r,from:x.b}}
+  if(x.b===w.me){const r=x.right.find(item=>item.id===p.id&&item.end==null);if(r)return {x,r,from:x.a}}
+ }
+ return null
+}
 function doAction(w,d,x){
  const p=by(w,x.id),t=w.me,c=info(w),r=rules(w.year,w.day);
  let msg='',mine=p?.t===t;
  if(['restore','withdraw','down','up','protect','direct','dfa','waive','nontender','arb'].includes(x.op))check(mine,'無此球員權利');
  check(!w.dismissed||x.op==='job','已解除 GM 職務，請先接受新球團聘書');
  if(w.phase==='postseason'&&w.season.post.live&&x.op!=='playoffs')throw Error('請先完成當場比賽');
- if(w.phase==='postseason')check(['rosterPO','arms','playoffs','offseason','develop','personal','extend','hof','hofEdit','hofRemove'].includes(x.op),'季後賽期間名單已凍結，請在季後賽頁面推進。');
+ if(w.phase==='postseason')check(['rosterPO','arms','playoffs','offseason','develop','personal','tradePick','extend','hof','hofEdit','hofRemove'].includes(x.op),'季後賽期間名單已凍結，請在季後賽頁面推進。');
  if(x.out){
   check(mine&&['up','protect','restore'].includes(x.op),'無效的升遷操作');
   const options=spaceOptions(w,p,x.op)?.options;
@@ -863,6 +887,19 @@ function doAction(w,d,x){
   check(ownRecruit(w,p)&&p.entry.manual==null,'只能補標舊檔中未記錄選擇方式的球員');
   p.entry.confirmed=!p.entry.confirmed;
   note(w,p.name+(p.entry.confirmed?' · 已補標為親選球員':' · 已移除補標'));return
+ }
+ case 'tradePick':{
+  check(mine,'只能調整本隊在籍球員的親選交易標記');
+  const rec=activeTradeRecord(w,p);
+  if(personalTrade(w,p)){
+   delete p.tradedPick;
+   if(rec)delete rec.r.picked;
+   note(w,p.name+' · 已移除親選交易標記');return
+  }
+  check(rec&&!personalRecruit(w,p),'只能補標經由交易換入的球員');
+  p.tradedPick={team:t,year:rec.x.year,day:0,from:rec.from};
+  rec.r.picked=true;
+  note(w,p.name+' · 已補標為親選交易');return
  }
  case 'develop':{
   check(mine&&['A','R','M','I'].includes(p.s),'只能指定本隊在籍球員');
@@ -997,6 +1034,6 @@ function migrate(raw,detached=false,model){
  }
  E.init(w);E.prune(w);Season.syncFields(w);H.init(w);H.history(w);validate(w);return w
 }
-return {M,E,N,contract,pendingFA,personal,ownRecruit,retention,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,onRoster,canExtend,eligible,rule5Years,boardRows,priority,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
+return {M,E,N,contract,pendingFA,personal,personalRecruit,personalTrade,activeTradeRecord,ownRecruit,retention,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,onRoster,canExtend,eligible,rule5Years,boardRows,priority,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
 })();
 if(typeof module==='object')module.exports=Office;
