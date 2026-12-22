@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import {init,playPostseason} from '../docs/dynasty/season.js';
 import {makeRound} from '../docs/dynasty/playoffs.js';
-import {rosterDay,quota} from '../docs/dynasty/roster-po.js';
+import {rosterDay,quota,registerPO} from '../docs/dynasty/roster-po.js';
 
 const D={rates:()=>[.21,.08,.032,.155],environment:()=>[.21,.08,.032,.155]};
 function fixture(seed,year=2006){
  const field={AL:['NYA','SEA','BOS','KCA'],NL:['SLN','ATL','LAN','NYN']};
+ if(year===2019){field.AL.push('MIN');field.NL.push('SDN')}
  const ranked=Object.values(field).flat();
  const teams=Object.fromEntries(ranked.map(name=>[name,{name,board:{team:{}}}]));
  const w={year,teams,me:'NYA',seed,day:187,phase:'postseason',ps:[]};
  init(w);
  const p=w.season.post={...structuredClone(w.season),october:true,field,ranked,division:{NYA:1,SEA:2,BOS:1,KCA:3,SLN:4,ATL:5,LAN:6,NYN:5},rounds:[]};
- makeRound(p,'DS',189);
+ makeRound(p,year===2019?'WC':'DS',189);
  const r=p.rounds[0];r.rosters={};
  let id=9000000;
  for(const t of ranked){
@@ -92,4 +93,87 @@ for(const year of [2006,2020,2026]){
  assert.deepEqual(post.rounds[0].rosters.SEA,ids);
  assert.deepEqual(daily.filter(q=>q.t==='NYA').map(q=>q.id),post.rounds[0].rosters.NYA);
  console.log('PASS cutoff, roster limits, manual roster',year);
+}
+
+// 2019 AL #1 gets a bye. A save can still be on the wild-card screen when
+// a multi-round simulation first needs a catcher in the Division Series.
+function shortCatcher(){
+ const x=fixture(7,2019),p=x.season.post;
+ delete p.rounds[0].rosters.NYA; // No registration during the bye.
+ const club=x.ps.filter(q=>q.t===x.me),[only,farm,other]=club.filter(q=>q.pos==='C');
+ only.s='I';p.usage[only.id]={until:250};
+ farm.s=other.s='M';farm.level=6;other.level=3;
+ x.season.cutoff={NYA:club.filter(q=>q.s!=='M').map(q=>q.id)};
+ x.teams.NYA.strategyPO={positions:{[only.id]:'C',[club[1].id]:'1B'},order:[only.id,club[1].id]};
+ return {x,p,only,farm,other};
+}
+const caught=(p,index=0)=>{
+ const g=p.results.filter(g=>g.pair.includes('NYA'))[index];
+ const lineup=g.starters[g.pair.indexOf('NYA')];
+ assert.equal(new Set(lineup.map(([id])=>id)).size,9);
+ return lineup.find(([,pos])=>pos==='C')[0];
+};
+{
+ const {x,p,farm,only}=shortCatcher(),before=structuredClone(x.ps),plan=structuredClone(x.teams.NYA.strategyPO);
+ const saved=JSON.stringify(x);
+ run(x,'all');
+ assert(p.winner);
+ assert.equal(caught(p),farm.id);
+ assert.deepEqual(x.ps,before);
+ assert.deepEqual(x.teams.NYA.strategyPO,plan);
+ for(const r of p.rounds)assert(!r.rosters?.NYA?.includes(farm.id));
+ const u=JSON.parse(saved);
+ run(u,'round');
+ const round=u.season.post.rounds.at(-1);
+ assert.equal(round.key,'DS');
+ run(u,'day',{mode:'start'});
+ assert(u.season.post.live);
+ const resumed=JSON.parse(JSON.stringify(u));
+ run(resumed,'day',{mode:'finish'});
+ const post=resumed.season.post;
+ assert.equal(caught(post),farm.id);
+ assert.deepEqual(post.results,p.results.slice(0,post.results.length));
+ assert(!post.banned?.[only.id]);
+ console.log('PASS 2019 NYA sole catcher injured, WC bye to title, reload during manual game');
+}
+{
+ const {x,p,only,farm,other}=shortCatcher();
+ run(x,'day');
+ const r=p.rounds.at(-1),club=x.ps.filter(q=>q.t===x.me);
+ const ids=club.filter(q=>q.r==='P'&&q.s==='A'||q.r==='B'&&q.s!=='M'&&q!==only).slice(0,25).map(q=>q.id);
+ const game={pair:['NYA','SEA'],day:191,series:{games:[]}};
+ assert.equal(ids.length,25);
+ registerPO(x,{ids},game);
+ const daily=(day=191,priority)=>rosterDay(x,p,[game],day,null,priority).filter(q=>q.t==='NYA');
+ assert.equal(daily().length,25);
+ assert(daily().some(q=>q.id===farm.id));
+ assert(daily(191,()=>[other,farm]).some(q=>q.id===other.id));
+ assert.deepEqual(r.rosters.NYA,ids);
+ other.s='R';
+ assert(daily().some(q=>q.id===other.id));
+ other.recall=199;
+ assert(daily().some(q=>q.id===farm.id));
+ p.banned={[other.id]:3};other.recall=0;
+ assert(daily().some(q=>q.id===farm.id));
+ delete p.banned;other.s='M';
+ const old=ids.slice();old[old.length-1]=only.id;
+ r.rosters.NYA=old.slice();
+ p.usage[only.id].until=192;
+ assert(daily().some(q=>q.id===farm.id));
+ assert.deepEqual(r.rosters.NYA,old);
+ assert(daily(192).some(q=>q.id===only.id));
+ assert(!daily(192).some(q=>q.id===farm.id));
+ assert.throws(()=>registerPO(x,{ids},{...game,day:192}),/捕手/);
+ console.log('PASS full roster, farm priority, recall, ban, return without a forced replacement');
+}
+{
+ const {x,p,farm,other,only}=shortCatcher();
+ p.usage[farm.id]={until:250};p.banned={[other.id]:4};
+ const before=structuredClone(x.ps);
+ run(x,'all');
+ assert(p.winner);
+ const bat=x.ps.find(q=>q.id===caught(p));
+ assert(bat.t==='NYA'&&['A','R'].includes(bat.s)&&p.rounds[1].rosters.NYA.includes(bat.id)&&bat.r==='B'&&bat.pos!=='C'&&bat!==only);
+ assert.deepEqual(x.ps,before);
+ console.log('PASS no healthy organizational catcher, temporary emergency defense');
 }

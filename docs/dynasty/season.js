@@ -146,13 +146,13 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
   if(promote(gap.position,p=>canField(p,gap.position),keep))return rebuild();
   // Emergency defense uses only a player already on the active roster.
   if(hitters.length<9&&gap.position!=='DH'&&promote('DH',p=>canField(p,'DH'),hitters.map(p=>p.id)))return rebuild();
-  const emergencyAI=s.october&&t!==w.me;
-  if(gap.position==='C'&&!emergencyAI)throw Object.assign(Error(t+' 缺少可蹲捕的捕手，請調整名單。'),{rosterPause:true,team:t});
+  const emergencyDefense=s.october&&(t!==w.me||gap.position==='C');
+  if(gap.position==='C'&&!emergencyDefense)throw Object.assign(Error(t+' 缺少可蹲捕的捕手，請調整名單。'),{rosterPause:true,team:t});
   // Prefer unclassified bats for emergency duty.
   const unused=hitters.filter(p=>!lineup.some(x=>x.id===p.id)&&(
    p.emergencyBat||['DH','?'].includes(p.position)&&!originals(active.find(q=>q.id===p.id)).length));
-  // Last resort after AI depth repair: a spare bat with a game-only fielding penalty.
-  if(emergencyAI&&!unused.length)unused.push(...hitters.filter(p=>!lineup.some(x=>x.id===p.id)&&p.position!=='TWP'));
+  // Last resort after postseason depth repair: a spare bat with a game-only fielding penalty.
+  if(emergencyDefense&&!unused.length)unused.push(...hitters.filter(p=>!lineup.some(x=>x.id===p.id)&&p.position!=='TWP'));
   const emergencyOF=t===w.me&&isOutfield(gap.position);
   const id=unused.sort((a,b)=>emergencyOF?b.speed-a.speed||a.id-b.id:Number(b.position==='?')-Number(a.position==='?'))[0]?.id;
   if(!id&&hitters.length<9&&(t!==w.me||s.october)){
@@ -179,7 +179,7 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
   if(!id)throw Object.assign(Error(t+' 無法組成九人打線，缺少 '+gap.position+'（第 '+day+' 天）'),{rosterPause:true,team:t});
   const i=hitters.findIndex(p=>p.id===id);
   const backupBat={...hitters[i],fieldPositions:[...hitters[i].fieldPositions,gap.position]};
-  if(emergencyOF||emergencyAI){
+  if(emergencyOF||emergencyDefense){
    const base=fieldingSkill(backupBat,gap.position);
    backupBat.fielding={...backupBat.fielding,[gap.position]:{...base,range:base.range-.029,errorRate:base.errorRate+.029*.23,
     ...(gap.position==='C'?{framing:-.003,blocking:-.002,throwing:-.002}:{})}}
@@ -466,8 +466,8 @@ export function beginPlayoffs(w){
  w.phase='postseason';
  return true
 }
-import {rosterDay,eligible} from './roster-po.js?v=39';
-export {eligible,autoRoster,quota,registerPO} from './roster-po.js?v=39';
+import {rosterDay,eligible} from './roster-po.js?v=41';
+export {eligible,autoRoster,quota,registerPO,catcherLoan} from './roster-po.js?v=41';
 const isStarter=q=>q.r==='P'&&(q.pos==='SP/DH'||q.career.units[0].mu[4]>=49);
 export function availableStarters(w){
  const p=w.season.post,game=nextGames(p).find(g=>g.pair.includes(w.me));
@@ -483,9 +483,9 @@ export function availableStarters(w){
 function playOctoberDate(w,d,D,p,choice){
  const fixtures=nextGames(p),day=fixtures[0].day,playing=new Set(fixtures.flatMap(x=>x.pair));
  const first=p.results.length;
- // Build temporary depth charts from healthy 40-man players. Emergency coverage
+ // Build game-only depth charts, including any emergency catcher. Emergency coverage
  // changes only these copies and cannot spend options, service days or payroll.
- const ps=rosterDay(w,p,fixtures,day,choice);
+ const ps=rosterDay(w,p,fixtures,day,choice,d.priority);
  const post={...w,ps,day,season:p,seed:w.seed+'-October',chosenStarter:choice};
  function cover(t,role,candidates){
   if(role==='備援投手'||!candidates.length)return false;

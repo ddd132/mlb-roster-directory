@@ -870,7 +870,7 @@ function doAction(w,d,x){
   note(w,p.name+(p.focusTeam?' · 列為重點培養':' · 取消重點培養'));return
  }
  case 'playoffs':{
-  Season.playPostseason(w,d,D,x);
+  Season.playPostseason(w,{...d,priority},D,x);
   const p=w.season.post;
   if(p.winner){
    const r=w.season.series;
@@ -997,6 +997,6 @@ function migrate(raw,detached=false,model){
  }
  E.init(w);E.prune(w);Season.syncFields(w);H.init(w);H.history(w);validate(w);return w
 }
-return {M,E,N,contract,pendingFA,personal,ownRecruit,retention,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,onRoster,canExtend,eligible,rule5Years,boardRows,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
+return {M,E,N,contract,pendingFA,personal,ownRecruit,retention,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,onRoster,canExtend,eligible,rule5Years,boardRows,priority,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
 })();
 if(typeof module==='object')module.exports=Office;

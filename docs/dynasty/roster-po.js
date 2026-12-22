@@ -53,6 +53,36 @@ export function autoRoster(w, t, day, choice) {
   if (chosen.size < n && w.year < 2022) pick(() => true, n - chosen.size, pitching);
   return [...chosen];
 }
+const catches = q => q.r === 'B' && positionsFor(q).includes('C');
+// A game-only loan never adds a player to the cutoff or series registration.
+export function catcherLoan(w, day, priority) {
+  const p = w.season.post;
+  const club = w.ps.filter(q => q.t === w.me);
+  const options = club.filter(q => ['A','R','M'].includes(q.s) && catches(q) &&
+    !(q.recall > day) && !(p.usage[q.id]?.until > day) &&
+    (p.banned?.[q.id] || 0) < p.rounds.length && w.teams[w.me].arms?.role?.[q.id] !== 'OFF');
+  const compare = (a,b) => b.level - a.level || b.grade - a.grade || a.id - b.id;
+  const reserve = options.filter(q => q.s !== 'M').sort(compare)[0];
+  if (reserve || !options.length) return reserve;
+  return priority?.(w,club).find(q => options.includes(q)) || options.sort(compare)[0];
+}
+function coverCatcher(w, team, eligiblePlayers, day, priority) {
+  if (team.some(catches)) return;
+  const sub = eligiblePlayers.filter(catches).sort((a,b) => b.grade - a.grade || a.id - b.id)[0]
+    || catcherLoan(w, day, priority);
+  if (!sub) return; // prepare() will use an emergency receiver.
+  if (team.length >= quota(w.year)) {
+    const plan = w.teams[w.me].strategyPO || {};
+    const protectedBat = q => !!plan.positions?.[q.id] || !!plan.order?.includes(q.id);
+    const gaps = coverBats([...team,sub]).gaps.length;
+    const drop = team.filter(q => q.r === 'B')
+      .sort((a,b) => Number(protectedBat(a)) - Number(protectedBat(b)) || a.grade - b.grade || a.id - b.id)
+      .find(q => coverBats([...team.filter(x => x !== q),sub]).gaps.length === gaps);
+    if (!drop) return;
+    team.splice(team.indexOf(drop),1);
+  }
+  team.push(sub);
+}
 export function registerPO(w, x, game) {
   if (!game) throw Error('本隊尚無系列賽');
   const p = w.season.post,
@@ -68,7 +98,7 @@ export function registerPO(w, x, game) {
     players.filter((q) => q.r === 'B').length < 9 ||
     players.filter((q) => q.r === 'P').length < 4 ||
     (w.year >= 2022 && players.filter((q) => q.r === 'P' && q.pos !== 'SP/DH').length > 13) ||
-    !players.some((q) => positionsFor(q).includes('C')) ||
+    (a.some(catches) && !players.some(catches)) ||
     !players.some((q) => q.r === 'P' && starter(q))
   )
     throw Error('請確認資格、人數、捕手與投手配置');
@@ -169,7 +199,7 @@ function repairDepth(w, t, team, eligiblePlayers, day) {
     }
   }
 }
-export function rosterDay(w, p, fixtures, day, choice) {
+export function rosterDay(w, p, fixtures, day, choice, priority) {
   const r = p.rounds.at(-1),
     out = [];
   r.rosters ??= {};
@@ -179,9 +209,12 @@ export function rosterDay(w, p, fixtures, day, choice) {
     const team = ids.map((id) => a.find((q) => q.id === id)).filter(Boolean);
     for (const id of ids.slice())
       if (!team.some((q) => q.id === id)) {
+        const old = w.ps.find((q) => q.id === id);
+        if (!old) continue;
+        // Do not ban the only injured catcher just to register an unrelated bat.
+        if (t === w.me && catches(old) && !a.some(catches)) continue;
         const need = coverBats(team).gaps;
-        const old = w.ps.find((q) => q.id === id),
-          sub = a
+        const sub = a
             .filter((q) => !ids.includes(q.id) && q.r === old.r)
             .sort((x, y) => (need.length && old.r === 'B' ? coverBats([...team,x]).gaps.length - coverBats([...team,y]).gaps.length : 0)
               || Number(y.pos === old.pos) - Number(x.pos === old.pos) || y.grade - x.grade)[0];
@@ -193,6 +226,7 @@ export function rosterDay(w, p, fixtures, day, choice) {
         }
       }
     if (t !== w.me) repairDepth(w, t, team, a, day);
+    else coverCatcher(w, team, a, day, priority);
     out.push(...team.map((q) => ({ ...q, s: 'A' })));
   }
   return out;
