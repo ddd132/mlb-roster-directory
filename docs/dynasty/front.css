@@ -969,7 +969,7 @@
 .mTugLeft { background: linear-gradient(90deg, #1b8c68, var(--ivy)); }
 .mTugRight { background: linear-gradient(90deg, #5d7487, #3e5568); }
 
-/* ── Draft Class Visuals ─────────────────────────────────────────────── */
+/* ── Draft & International Amateur Class Visuals ─────────────────────── */
 .mDraftBar {
   display: inline-block;
   vertical-align: middle;
@@ -979,8 +979,86 @@
   margin-left: 6px;
 }
 
+.mDraftBar.intl {
+  background: var(--gold);
+}
+
 .mDraftBar.neg {
   background: var(--crimson);
+}
+
+.mChanTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.mChanTag.draft {
+  background: var(--ivy-soft);
+  color: var(--ivy-dark);
+  border: 1px solid var(--ivy-border);
+}
+
+.mChanTag.intl {
+  background: var(--gold-soft);
+  color: var(--gold-ink);
+  border: 1px solid rgba(198, 146, 54, 0.4);
+}
+
+.mManualTag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 750;
+  background: rgba(15, 34, 54, 0.08);
+  color: var(--navy);
+}
+
+.mChanSplit {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-well);
+  margin: 5px 0 3px;
+  gap: 2px;
+}
+
+.mChanSplit .sDraft {
+  background: linear-gradient(90deg, #1b8b69, var(--ivy));
+}
+
+.mChanSplit .sIntl {
+  background: linear-gradient(90deg, #e0ac4b, #c69236);
+}
+
+.mRecruitFilters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mDraftBarGroup {
+  cursor: pointer;
+  transition: opacity 0.16s var(--ease), filter 0.16s var(--ease);
+}
+
+.mDraftBarGroup:hover {
+  filter: brightness(1.1);
+}
+
+.mDraftBarGroup.selected rect.mBarBg {
+  fill: rgba(20, 108, 83, 0.11);
 }
 
 /* ── Mobile Responsive Overrides ─────────────────────────────────────── */

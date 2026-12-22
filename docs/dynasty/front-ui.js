@@ -248,13 +248,14 @@ const Front = (() => {
     scope = 'team',
     awardScope = 'team',
     awardType = 'all',
+    entryKind = 'all',
     season = 0;
   const pages = {
     club: '隊史總覽',
     records: '紀錄榜',
     honors: '歷屆冠軍與獎項',
     trades: '交易回顧',
-    draft: '選秀回顧',
+    draft: '選秀與國際簽約',
   };
   const labels = { war: 'WAR', HR: '全壘打', H: '安打', W: '勝投', K: '三振', SV: '救援', SB: '盜壘' };
   const awardIcons = {
@@ -1065,79 +1066,395 @@ const Front = (() => {
       );
     }
 
-    const picks = w.ps.filter((p) => p.entry?.kind === 'draft'),
-      years = [...new Set(picks.map((p) => p.entry.year))].sort((a, b) => b - a);
-    if (!years.length) return desc('完成選秀後可查看當屆成果。');
-    const y = years.includes(season) ? season : years[0],
-      list = picks.filter((p) => p.entry.year === y),
-      own = list.filter((p) => t === 'all' || p.entry.team === t);
+    const allRecruits = w.ps.filter((p) => p.entry && (p.entry.kind === 'draft' || p.entry.kind === 'intl')),
+      years = [...new Set(allRecruits.map((p) => p.entry.year))].sort((a, b) => b - a);
+    if (!years.length) return desc('完成新人選秀或國際業餘簽約後，即可在此查看歷屆招募成果。');
+    const y = years.includes(season) ? season : years[0];
     const war = (p) => m.totals.get('all/' + p.id)?.war || 0;
-    const maxPickWar = Math.max(1, ...own.map((p) => Math.abs(war(p))));
+    const teamWar = (p) => m.totals.get(p.entry.team + '/' + p.id)?.war || 0;
+    const statusOf = (p) =>
+      p.t === 'RET' || p.s === 'X'
+        ? '已退休'
+        : p.s === 'A'
+          ? 'MLB 一軍'
+          : p.s === 'I'
+            ? p.ilType + '天 IL'
+            : p.s === 'F'
+              ? '自由球員'
+              : p.s === 'R'
+                ? '40 人預備'
+                : Dynasty.levels[O.farmLevel(p)] || '小聯盟';
+
+    // Multi-year stacked bar chart (Draft WAR vs International WAR)
+    const chartYears = years.slice().reverse();
+    const classStats = chartYears.map((yr) => {
+      const scoped = allRecruits.filter((p) => p.entry.year === yr && (t === 'all' || p.entry.team === t));
+      const dList = scoped.filter((p) => p.entry.kind === 'draft');
+      const iList = scoped.filter((p) => p.entry.kind === 'intl');
+      const dWar = dList.reduce((s, p) => s + Math.max(0, war(p)), 0);
+      const iWar = iList.reduce((s, p) => s + Math.max(0, war(p)), 0);
+      const netWar = scoped.reduce((s, p) => s + war(p), 0);
+      const best = scoped.slice().sort((a, b) => war(b) - war(a))[0];
+      const tip =
+        yr +
+        ' 年梯次 · 共 ' +
+        scoped.length +
+        ' 人（選秀 ' +
+        dList.length +
+        ' / 國際 ' +
+        iList.length +
+        '）· 合計 ' +
+        format(netWar) +
+        ' WAR（選秀 ' +
+        format(dWar) +
+        ' ＋ 國際 ' +
+        format(iWar) +
+        '）' +
+        (best && war(best) > 0 ? ' · 最佳：' + best.name : '');
+      return { yr, dList, iList, dWar, iWar, stack: dWar + iWar, netWar, tip };
+    });
+
+    const W = 980,
+      H = 195,
+      padL = 44,
+      padR = 18,
+      padT = 24,
+      padB = 28,
+      plotW = W - padL - padR,
+      plotH = H - padT - padB;
+    const maxStack = Math.max(10, ...classStats.map((c) => c.stack));
+    const slotW = plotW / Math.max(1, classStats.length);
+    const barW = Math.max(16, Math.min(48, slotW * 0.6));
+    const yFor = (val) => padT + ((maxStack - val) / maxStack) * plotH;
+
+    const stackedBars = classStats
+      .map((c, i) => {
+        const cx = padL + slotW * (i + 0.5);
+        const bx = cx - barW / 2;
+        const baseY = padT + plotH;
+        const dH = (c.dWar / maxStack) * plotH;
+        const iH = (c.iWar / maxStack) * plotH;
+        const dY = baseY - dH;
+        const iY = dY - iH;
+        const showLbl =
+          classStats.length <= 16 || i % Math.ceil(classStats.length / 14) === 0 || i === classStats.length - 1;
+        return (
+          '<g class="mDraftBarGroup' +
+          (c.yr === y ? ' selected' : '') +
+          '" data-draft-tip="' +
+          esc(c.tip) +
+          '" data-c="f-year-' +
+          c.yr +
+          '">' +
+          '<rect class="mBarBg" x="' +
+          (cx - slotW * 0.44).toFixed(1) +
+          '" y="' +
+          (padT - 4) +
+          '" width="' +
+          (slotW * 0.88).toFixed(1) +
+          '" height="' +
+          (plotH + 24) +
+          '" rx="7" fill="transparent"/>' +
+          (dH > 0.5
+            ? '<rect x="' +
+              bx.toFixed(1) +
+              '" y="' +
+              dY.toFixed(1) +
+              '" width="' +
+              barW.toFixed(1) +
+              '" height="' +
+              Math.max(2, dH).toFixed(1) +
+              '" rx="3" fill="#167a5d"/>'
+            : '') +
+          (iH > 0.5
+            ? '<rect x="' +
+              bx.toFixed(1) +
+              '" y="' +
+              iY.toFixed(1) +
+              '" width="' +
+              barW.toFixed(1) +
+              '" height="' +
+              Math.max(2, iH).toFixed(1) +
+              '" rx="3" fill="#d49b35"/>'
+            : '') +
+          (c.stack <= 0.5
+            ? '<rect x="' +
+              bx.toFixed(1) +
+              '" y="' +
+              (baseY - 4).toFixed(1) +
+              '" width="' +
+              barW.toFixed(1) +
+              '" height="4" rx="2" fill="rgba(19,35,52,0.16)"/>'
+            : '') +
+          (c.stack > 0.5 && classStats.length <= 20
+            ? '<text x="' +
+              cx.toFixed(1) +
+              '" y="' +
+              Math.max(13, iY - 5).toFixed(1) +
+              '" text-anchor="middle" font-size="10.5" font-weight="700" fill="#35495c">' +
+              format(c.netWar) +
+              '</text>'
+            : '') +
+          (showLbl
+            ? '<text x="' +
+              cx.toFixed(1) +
+              '" y="' +
+              (H - 8) +
+              '" text-anchor="middle" font-size="10.5" font-weight="' +
+              (c.yr === y ? '800' : '600') +
+              '" fill="' +
+              (c.yr === y ? '#0f2236' : '#617383') +
+              '">' +
+              c.yr +
+              '</text>'
+            : '') +
+          '</g>'
+        );
+      })
+      .join('');
+
+    const curChartTip = classStats.find((c) => c.yr === y)?.tip || '';
+    const recruitChart =
+      '<section class="mEraCard"><div class="mEraHead"><div><span class="head">DRAFT vs INTERNATIONAL WAR PIPELINE</span><h3>歷年選秀與國際簽約產出比較</h3></div>' +
+      '<div class="mEraReadout" id="mDraftReadout">' +
+      esc(curChartTip) +
+      '</div></div><div class="mEraSvgWrap"><svg viewBox="0 0 ' +
+      W +
+      ' ' +
+      H +
+      '" aria-label="歷年選秀與國際業餘產出 WAR 圖表">' +
+      '<line x1="' + padL + '" y1="' + yFor(maxStack * 0.5).toFixed(1) + '" x2="' + (W - padR) + '" y2="' + yFor(maxStack * 0.5).toFixed(1) + '" stroke="rgba(19,35,52,0.14)" stroke-dasharray="4 4"/>' +
+      '<text x="' + (padL - 6) + '" y="' + (padT + 4) + '" text-anchor="end" font-size="10" fill="#617383">' + Math.round(maxStack) + '</text>' +
+      '<text x="' + (padL - 6) + '" y="' + (yFor(maxStack * 0.5) + 3).toFixed(1) + '" text-anchor="end" font-size="10" fill="#617383">' + Math.round(maxStack * 0.5) + '</text>' +
+      '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="rgba(19,35,52,0.18)"/>' +
+      stackedBars +
+      '</svg></div><div class="mEraLegend">' +
+      '<span><i style="background:#167a5d"></i>🎯 新人選秀 WAR</span>' +
+      '<span><i style="background:#d49b35"></i>🌎 國際業餘簽約 WAR</span>' +
+      '<span>點擊柱狀可直接切換年份</span></div></section>';
+
+    // Selected Year Data
+    const yearAll = allRecruits.filter((p) => p.entry.year === y);
+    const yearScoped = yearAll.filter((p) => t === 'all' || p.entry.team === t);
+    const ownDraft = yearScoped.filter((p) => p.entry.kind === 'draft').sort((a, b) => a.entry.pick - b.entry.pick);
+    const ownIntl = yearScoped.filter((p) => p.entry.kind === 'intl').sort((a, b) => war(b) - war(a) || b.entry.price - a.entry.price);
+    const own =
+      entryKind === 'draft' ? ownDraft : entryKind === 'intl' ? ownIntl : yearScoped;
+
     const gradCount = own.filter((p) => m.totals.has('all/' + p.id)).length;
+    const gradDraft = ownDraft.filter((p) => m.totals.has('all/' + p.id)).length;
+    const gradIntl = ownIntl.filter((p) => m.totals.has('all/' + p.id)).length;
     const totalClassWar = own.reduce((a, p) => a + war(p), 0);
+    const draftWarSum = ownDraft.reduce((a, p) => a + Math.max(0, war(p)), 0);
+    const intlWarSum = ownIntl.reduce((a, p) => a + Math.max(0, war(p)), 0);
+    const splitDenom = Math.max(0.1, draftWarSum + intlWarSum);
+    const draftShare = Math.round((draftWarSum / splitDenom) * 100);
+    const totalBonus = own.reduce((a, p) => a + (p.entry.price || 0), 0);
+    const costPerWar = totalClassWar >= 1 ? short(Math.round(totalBonus / totalClassWar)) + ' / WAR' : '累積中';
     const bestPick = own.slice().sort((a, b) => war(b) - war(a))[0];
 
-    const draftSummary =
-      '<div class="mTradeSummary">' +
+    const chanBadge = (p) =>
+      p.entry.kind === 'intl'
+        ? '<span class="mChanTag intl">🌎 國際' + (p.entry.source ? ' · ' + esc(p.entry.source) : '') + '</span>'
+        : '<span class="mChanTag draft">🎯 #' + p.entry.pick + '</span>';
+
+    const recruitSummary =
+      '<div class="mTrophyRow">' +
       '<article class="mTrophyCard"><div class="mTrophyTop"><span>MLB 畢業率</span><span>🎓</span></div><b class="mTrophyNum">' +
       (own.length ? Math.round((gradCount / own.length) * 100) : 0) +
-      '%</b><div class="mTrophySub">' +
+      '%</b><div class="mWinBar"><i style="width:' +
+      (own.length ? ((gradCount / own.length) * 100).toFixed(1) : 0) +
+      '%"></i></div><div class="mTrophySub">' +
       gradCount +
       ' / ' +
       own.length +
-      ' 人已登上一軍</div></article>' +
-      '<article class="mTrophyCard"><div class="mTrophyTop"><span>當屆生涯總 WAR</span><span>📈</span></div><b class="mTrophyNum">' +
+      ' 人上一軍（選秀 ' +
+      gradDraft +
+      ' · 國際 ' +
+      gradIntl +
+      '）</div></article>' +
+      '<article class="mTrophyCard"><div class="mTrophyTop"><span>當屆總產出 WAR</span><span>📈</span></div><b class="mTrophyNum">' +
       format(totalClassWar) +
-      '</b><div class="mTrophySub">' +
-      y +
-      ' 年梯次累積貢獻</div></article>' +
+      '</b><div class="mChanSplit"><div class="sDraft" style="width:' +
+      (draftWarSum + intlWarSum > 0 ? draftShare : 50) +
+      '%"></div><div class="sIntl" style="width:' +
+      (draftWarSum + intlWarSum > 0 ? 100 - draftShare : 50) +
+      '%"></div></div><div class="mTrophySub">選秀 ' +
+      format(draftWarSum) +
+      ' · 國際 ' +
+      format(intlWarSum) +
+      '</div></article>' +
+      '<article class="mTrophyCard"><div class="mTrophyTop"><span>簽約金總投入</span><span>💰</span></div><b class="mTrophyNum">' +
+      short(totalBonus) +
+      '</b><div class="mTrophySub">平均成本：' +
+      esc(costPerWar) +
+      '</div></article>' +
       '<article class="mTrophyCard' +
       (bestPick && war(bestPick) >= 10 ? ' goldCard' : '') +
-      '"><div class="mTrophyTop"><span>該屆最佳選秀</span><span>🌟</span></div><b class="mTrophyNum">' +
+      '"><div class="mTrophyTop"><span>' +
+      y +
+      ' 最佳收穫</span><span>🌟</span></div><b class="mTrophyNum">' +
       (bestPick ? format(war(bestPick)) + ' WAR' : '—') +
       '</b><div class="mTrophySub">' +
-      (bestPick ? esc(bestPick.name) + '（#' + bestPick.entry.pick + '）' : '尚無一軍紀錄') +
+      (bestPick
+        ? esc(bestPick.name) +
+          '（' +
+          (bestPick.entry.kind === 'intl' ? '國際簽約' : '選秀 #' + bestPick.entry.pick) +
+          '）'
+        : '尚無簽約紀錄') +
       '</div></article></div>';
 
+    // Top 3 Stars Podium for this recruitment year
+    const top3Stars = own
+      .filter((p) => war(p) > 0)
+      .sort((a, b) => war(b) - war(a))
+      .slice(0, 3);
+    const classPodium =
+      top3Stars.length >= 2
+        ? card(
+            y + ' 年梯次三大代表作',
+            '<div class="mPodium">' +
+              top3Stars
+                .map((p, i) => {
+                  const cls = i === 0 ? 'p1' : i === 1 ? 'p2' : 'p3';
+                  const medal = i === 0 ? '👑 該屆 MVP' : i === 1 ? '🥈 #2 核心' : '🥉 #3 戰力';
+                  return (
+                    '<button type="button" class="mPodCard ' +
+                    cls +
+                    '" data-c="p' +
+                    p.id +
+                    '"><span class="mPodMedal">' +
+                    medal +
+                    '</span><span class="mPodVal">' +
+                    format(war(p)) +
+                    ' WAR</span><span class="mPodName">' +
+                    esc(p.name) +
+                    '</span><span class="mPodSub">' +
+                    (p.entry.kind === 'intl'
+                      ? '🌎 國際' + (p.entry.source ? ' · ' + esc(p.entry.source) : '')
+                      : '🎯 選秀 #' + p.entry.pick) +
+                    (p.entry.manual ? ' · ★親選' : '') +
+                    '</span></button>'
+                  );
+                })
+                .join('') +
+              '</div>',
+          )
+        : '';
+
+    const maxPickWar = Math.max(1, ...own.map((p) => Math.abs(war(p))));
     const row = (p) => {
       const pw = war(p);
       const bw = Math.min(72, Math.round((Math.abs(pw) / maxPickWar) * 72));
+      const isIntl = p.entry.kind === 'intl';
       return [
-        person(p.id),
-        '#' + p.entry.pick,
+        person(p.id) + (p.entry.manual ? '<span class="mManualTag">' + (isIntl ? '★親簽' : '★親選') + '</span>' : ''),
+        chanBadge(p),
         team(p.entry.team),
-        format(m.totals.get(p.entry.team + '/' + p.id)?.war || 0),
-        format(pw) + (bw >= 3 ? '<span class="mDraftBar' + (pw < 0 ? ' neg' : '') + '" style="width:' + bw + 'px"></span>' : ''),
+        format(teamWar(p)),
+        format(pw) +
+          (bw >= 3
+            ? '<span class="mDraftBar' + (pw < 0 ? ' neg' : isIntl ? ' intl' : '') + '" style="width:' + bw + 'px"></span>'
+            : ''),
         short(p.entry.price),
+        esc(statusOf(p)),
       ];
     };
-    const missed = list
-      .filter((p) => p.entry.team !== w.me && own.some((q) => q.entry.pick < p.entry.pick && war(q) < war(p)))
+    const heads = ['球員', '管道 / 順位', '選入', '母隊 WAR', '生涯 WAR', '簽約金', '現況'];
+
+    const channelTables =
+      entryKind === 'all'
+        ? (ownDraft.length
+            ? card(
+                '🎯 ' + y + ' 年新人選秀梯次 · ' + ownDraft.length + ' 人（合計 ' + format(ownDraft.reduce((a, p) => a + war(p), 0)) + ' WAR）',
+                table(heads, ownDraft.map(row)),
+              )
+            : '') +
+          (ownIntl.length
+            ? card(
+                '🌎 ' + y + ' 年國際業餘簽約梯次 · ' + ownIntl.length + ' 人（合計 ' + format(ownIntl.reduce((a, p) => a + war(p), 0)) + ' WAR）',
+                table(heads, ownIntl.map(row)),
+              )
+            : card(
+                '🌎 ' + y + ' 年國際業餘簽約梯次 · 0 人',
+                desc(t === 'all' ? '本年度尚無國際業餘簽約紀錄。' : '本隊於 ' + y + ' 年未簽下國際業餘新秀。'),
+              ))
+        : card(
+            (entryKind === 'intl' ? '🌎 ' : '🎯 ') +
+              y +
+              ' 年' +
+              (entryKind === 'intl' ? '國際業餘簽約' : '新人選秀') +
+              '梯次 · ' +
+              own.length +
+              ' 人',
+            own.length ? table(heads, own.map(row)) : desc('此篩選條件下尚無簽約紀錄。'),
+          );
+
+    // Missed / Steals Radar (both Draft steals and International gems signed by rivals)
+    const missedDraft = yearAll
+      .filter(
+        (p) =>
+          p.entry.kind === 'draft' &&
+          p.entry.team !== w.me &&
+          ownDraft.some((q) => q.entry.pick < p.entry.pick && war(q) < war(p)),
+      )
       .sort((a, b) => war(b) - war(a));
-    const heads = ['球員', '順位', '選入', '母隊 WAR', '生涯 WAR', '簽約金'];
-    return (
-      toggle +
-      bar(years.map((k) => btn('f-year-' + k, k + ' 年', k === y ? 'active' : '')).join('')) +
-      draftSummary +
-      card(
-        y + ' 年選秀梯次 · ' + own.length + ' 人',
-        table(heads, own.sort((a, b) => a.entry.pick - b.entry.pick).map(row)),
-      ) +
-      (t !== 'all'
-        ? card(
-            '後順位打出身價的球員（遺珠雷達）',
-            desc('順位在本隊至少一次選擇之後，且累積 WAR 已超越該次選擇。') +
-              table(heads, missed.slice(0, 10).map(row)),
+    const missedIntl = yearAll
+      .filter((p) => p.entry.kind === 'intl' && p.entry.team !== w.me)
+      .sort((a, b) => war(b) - war(a) || b.entry.price - a.entry.price);
+
+    const missedHtml =
+      t !== 'all'
+        ? grid(
+            (entryKind !== 'intl'
+              ? card(
+                  '🎯 選秀遺珠雷達（後順位打出身價）',
+                  desc('順位在本隊至少一次選擇之後，且累積 WAR 已超越該次選擇。') +
+                    (missedDraft.length ? table(heads, missedDraft.slice(0, 10).map(row)) : desc('本屆尚無被後順位超越的遺珠。')),
+                )
+              : '') +
+              (entryKind !== 'draft'
+                ? card(
+                    '🌎 同屆他隊簽下的國際大物',
+                    desc(y + ' 年被其他球團搶下的頂尖國際業餘新秀（依生涯 WAR 排序）。') +
+                      (missedIntl.length ? table(heads, missedIntl.slice(0, 10).map(row)) : desc('本年度尚無他隊國際業餘簽約紀錄。')),
+                  )
+                : ''),
           )
-        : '')
+        : '';
+
+    const kindButtons = buttons(
+      { all: '全部管道', draft: '🎯 新人選秀', intl: '🌎 國際業餘' },
+      'entryKind',
+      entryKind,
+    );
+
+    return (
+      '<div class="mRecruitFilters">' +
+      toggle +
+      kindButtons +
+      '</div>' +
+      bar(years.map((k) => btn('f-year-' + k, k + ' 年', k === y ? 'active' : '')).join('')) +
+      recruitChart +
+      recruitSummary +
+      classPodium +
+      channelTables +
+      missedHtml
     );
   }
 
   document.addEventListener('pointerover', (e) => {
     const barEl = e.target.closest('.mEraBar[data-era-tip]');
-    if (!barEl) return;
-    const out = $('mEraReadout');
-    if (out) out.textContent = barEl.dataset.eraTip;
+    if (barEl) {
+      const out = $('mEraReadout');
+      if (out) out.textContent = barEl.dataset.eraTip;
+      return;
+    }
+    const dBar = e.target.closest('.mDraftBarGroup[data-draft-tip]');
+    if (dBar) {
+      const out = $('mDraftReadout');
+      if (out) out.textContent = dBar.dataset.draftTip;
+    }
   });
 
   document.addEventListener('click', (e) => {
@@ -1152,6 +1469,7 @@ const Front = (() => {
       index = null;
       awardScope = 'team';
       awardType = 'all';
+      entryKind = 'all';
       owner = w;
       const original = w,
         m = museum(w, TeamHall),
@@ -1186,13 +1504,14 @@ const Front = (() => {
   function command(k) {
     const [, op, arg] = k.split('-'),
       id = +arg;
-    if (['page', 'stat', 'scope', 'year', 'awardScope', 'awardType'].includes(op)) {
+    if (['page', 'stat', 'scope', 'year', 'awardScope', 'awardType', 'entryKind'].includes(op)) {
       if (op === 'page' && arg === 'honors') {
         awardScope = 'team';
         awardType = 'all';
       }
       if (op === 'awardScope') awardScope = arg;
       if (op === 'awardType') awardType = arg;
+      if (op === 'entryKind') entryKind = arg;
       if (op === 'page') mode = arg;
       if (op === 'stat') stat = arg;
       if (op === 'scope') scope = arg;
