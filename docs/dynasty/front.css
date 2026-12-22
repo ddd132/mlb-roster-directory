@@ -104,19 +104,782 @@
   max-height: none;
 }
 
+/* ── Museum Heritage Hero & Championship Pennant Wall ────────────────── */
+.mHero {
+  position: relative;
+  border-radius: var(--r-lg);
+  padding: 22px 26px;
+  color: #fff6e3;
+  background:
+    radial-gradient(620px 260px at 15% 0%, rgba(227, 180, 92, 0.24), transparent 70%),
+    radial-gradient(420px 220px at 90% 100%, rgba(26, 122, 92, 0.22), transparent 68%),
+    linear-gradient(128deg, #0f2134 0%, #152b42 54%, #252017 100%);
+  border: 1px solid rgba(231, 192, 115, 0.36);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.mHeroLeft {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mHeroEyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mHeroEyebrow small {
+  color: #e6c684;
+  font-size: 11.5px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.mRankPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  background: rgba(231, 192, 115, 0.2);
+  border: 1px solid rgba(231, 192, 115, 0.45);
+  color: #ffe5a6;
+  font-size: 11.5px;
+  font-weight: 750;
+}
+
+.mHero h2 {
+  font-size: 26px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: -0.015em;
+}
+
+.mHeroMeta {
+  font-size: 13px;
+  color: #bfd4e0;
+}
+
+.mPennants {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mFlag {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 66px;
+  padding: 8px 12px 12px;
+  clip-path: polygon(0 0, 100% 0, 100% 80%, 50% 100%, 0 80%);
+  text-align: center;
+  line-height: 1.15;
+  box-shadow: 0 8px 18px -6px rgba(0, 0, 0, 0.45);
+}
+
+.mFlag.ws {
+  background: linear-gradient(180deg, #f3cd7a 0%, #c88e2b 100%);
+  color: #162231;
+}
+
+.mFlag.pennant {
+  background: linear-gradient(180deg, #33638a 0%, #1c3d59 100%);
+  color: #eef6fb;
+}
+
+.mFlag.empty {
+  background: rgba(255, 255, 255, 0.08);
+  color: #c5d4de;
+  padding: 9px 14px 13px;
+}
+
+.mFlag b {
+  font-family: var(--display);
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.mFlag small {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: inherit;
+  opacity: 0.86;
+}
+
+/* ── Museum Sub-Page Navigation Bar ──────────────────────────────────── */
+.mTabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-xs);
+}
+
+.mTabs button {
+  padding: 7.5px 14px;
+  font-size: 13.5px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-2);
+  box-shadow: none;
+}
+
+.mTabs button:hover:not(.active) {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.mTabs button.active {
+  background: var(--navy);
+  color: #ffffff;
+  border-color: var(--navy);
+}
+
+/* ── Trophy Pedestal Row (4 Visual Legacy Cards) ─────────────────────── */
+.mTrophyRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mTrophyCard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 15px 17px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mTrophyCard.goldCard {
+  background: linear-gradient(155deg, #fffdf7 0%, #fbf1da 100%);
+  border-color: rgba(198, 146, 54, 0.42);
+}
+
+.mTrophyTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.mTrophyCard.goldCard .mTrophyTop {
+  color: var(--gold-ink);
+}
+
+.mTrophyNum {
+  font-family: var(--display);
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.08;
+  color: var(--navy);
+  letter-spacing: 0.01em;
+}
+
+.mTrophyCard.goldCard .mTrophyNum {
+  color: #7d520c;
+}
+
+.mTrophySub {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.mWinBar {
+  display: flex;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #ebdfd8;
+  margin: 4px 0 2px;
+}
+
+.mWinBar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #1b8b69, var(--ivy));
+}
+
+/* ── Dynasty Era Timeline Bar Chart ──────────────────────────────────── */
+.mEraCard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 16px 20px;
+  box-shadow: var(--shadow-sm);
+}
+
+.mEraHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.mEraReadout {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ivy-dark);
+  background: var(--ivy-soft);
+  border: 1px solid var(--ivy-border);
+  padding: 4px 11px;
+  border-radius: var(--r-pill);
+}
+
+.mEraSvgWrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.mEraSvgWrap svg {
+  width: 100%;
+  min-width: 320px;
+  height: 205px;
+  display: block;
+}
+
+.mEraBar {
+  cursor: pointer;
+  transition: opacity 0.16s var(--ease), filter 0.16s var(--ease);
+}
+
+.mEraBar:hover {
+  filter: brightness(1.12);
+}
+
+.mEraLegend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.mEraLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mEraLegend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+/* ── Franchise Mount Rushmore (Top 4 Club Legends) ───────────────────── */
+.mRushmore {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.mLegendCard {
+  position: relative;
+  text-align: left;
+  padding: 15px 16px;
+  border-radius: var(--r-md);
+  background: linear-gradient(155deg, #13283d 0%, #1d3954 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), border-color 0.18s var(--ease);
+}
+
+.mLegendCard:hover:not(:disabled) {
+  transform: translateY(-2px);
+  background: linear-gradient(155deg, #17314a 0%, #224464 100%);
+  border-color: var(--gold-bright);
+  box-shadow: var(--shadow-md);
+  color: #ffffff;
+}
+
+.mLegendCard.first {
+  background:
+    radial-gradient(240px 120px at 85% 0%, rgba(231, 192, 115, 0.28), transparent 70%),
+    linear-gradient(150deg, #4b3419 0%, #261b0f 58%, #3c2b16 100%);
+  border-color: rgba(231, 192, 115, 0.65);
+}
+
+.mLegendCard.first:hover:not(:disabled) {
+  background:
+    radial-gradient(240px 120px at 85% 0%, rgba(231, 192, 115, 0.36), transparent 70%),
+    linear-gradient(150deg, #5a3f1f 0%, #2f2112 58%, #49341b 100%);
+}
+
+.mLegendRank {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--gold-bright);
+}
+
+.mLegendName {
+  font-size: 16px;
+  font-weight: 800;
+  color: #ffffff;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mLegendWar {
+  font-family: var(--display);
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1.05;
+  color: var(--gold-bright);
+  margin: 4px 0 2px;
+}
+
+.mLegendStats {
+  font-size: 12px;
+  color: #c3d7e3;
+}
+
+/* ── All-Time Best Lineup Heritage Diamond ───────────────────────────── */
+.mDiamondWrap {
+  margin: 10px 0 14px;
+}
+
+.mDiamondStage {
+  position: relative;
+  width: 100%;
+  max-width: 700px;
+  aspect-ratio: 16 / 10.2;
+  margin: 0 auto;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 88%, #1d6445 0%, #124430 66%, #0c2c20 100%);
+  border: 1px solid rgba(231, 192, 115, 0.38);
+  box-shadow: inset 0 0 38px rgba(7, 22, 15, 0.5), var(--shadow-sm);
+}
+
+.mDiamondStage svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.mFieldTag {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 96px;
+  max-width: 136px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(12, 26, 40, 0.9);
+  border: 1px solid rgba(231, 192, 115, 0.42);
+  color: #ffffff;
+  text-align: left;
+  box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  transition: transform 0.16s var(--ease), border-color 0.16s var(--ease);
+}
+
+.mFieldTag:hover:not(:disabled) {
+  transform: translate(-50%, -50%) scale(1.06);
+  background: rgba(16, 36, 56, 0.98);
+  border-color: #ffe39e;
+  color: #ffffff;
+  z-index: 4;
+}
+
+.mFieldTagTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+
+.mFieldPos {
+  font-family: var(--display);
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--gold-bright);
+}
+
+.mFieldWar {
+  font-family: var(--display);
+  font-size: 13px;
+  font-weight: 800;
+  color: #b7f5db;
+}
+
+.mFieldName {
+  display: block;
+  font-size: 11px;
+  font-weight: 650;
+  color: #f4f8fb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── Milestone Shelf & Milestone Watch ───────────────────────────────── */
+.mMileShelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 10px;
+}
+
+.mMileCard {
+  background: linear-gradient(155deg, #fffdf8 0%, #f8f2e2 100%);
+  border: 1px solid rgba(198, 146, 54, 0.32);
+  border-radius: var(--r-sm);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mMileBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mMileBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2.5px 8px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #f5dca0, #e7c06d);
+  color: #4d3106;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.mWatchList {
+  display: grid;
+  gap: 10px;
+}
+
+.mWatchItem {
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 10px 13px;
+}
+
+.mWatchTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.mWatchTop b {
+  color: var(--gold-ink);
+  font-weight: 750;
+}
+
+.mWatchTrack {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-well);
+  overflow: hidden;
+  margin-top: 7px;
+}
+
+.mWatchTrack i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #c69236, #e5b75a);
+}
+
+/* ── Records Podium & Horizontal Race Bars ───────────────────────────── */
+.mPodium {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  align-items: end;
+  margin: 8px 0 14px;
+}
+
+.mPodCard {
+  text-align: center;
+  padding: 12px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  min-width: 0;
+  transition: transform 0.16s var(--ease), box-shadow 0.16s var(--ease);
+}
+
+.mPodCard:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
+}
+
+.mPodCard.p1 {
+  order: 2;
+  padding: 16px 10px;
+  background: linear-gradient(160deg, #fffdf5 0%, #f8e9c4 100%);
+  border-color: rgba(198, 146, 54, 0.55);
+  box-shadow: 0 8px 20px -10px rgba(145, 98, 16, 0.35);
+}
+
+.mPodCard.p2 {
+  order: 1;
+  background: linear-gradient(160deg, #ffffff 0%, #eef2f5 100%);
+  border-color: rgba(112, 134, 152, 0.35);
+}
+
+.mPodCard.p3 {
+  order: 3;
+  background: linear-gradient(160deg, #fffdfb 0%, #f5ebe3 100%);
+  border-color: rgba(168, 114, 72, 0.35);
+}
+
+.mPodMedal {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.mPodCard.p1 .mPodMedal {
+  color: #8c5a0d;
+}
+
+.mPodVal {
+  font-family: var(--display);
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.05;
+  color: var(--navy);
+}
+
+.mPodCard.p1 .mPodVal {
+  font-size: 36px;
+  color: #6b4308;
+}
+
+.mPodName {
+  font-size: 13px;
+  font-weight: 750;
+  color: var(--ink);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mPodSub {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.mRaceList {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 14px;
+}
+
+.mRaceRow {
+  display: grid;
+  grid-template-columns: 24px minmax(110px, 1.15fr) minmax(70px, 1fr) 64px;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.mRaceRank {
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--muted);
+  text-align: center;
+}
+
+.mRaceRank.top {
+  color: #9e6a15;
+}
+
+.mRaceTrack {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-well);
+  overflow: hidden;
+}
+
+.mRaceFill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2a6e96, #1b5478);
+}
+
+.mRaceFill.r1 {
+  background: linear-gradient(90deg, #d69d36, #b37918);
+}
+
+.mRaceFill.r2 {
+  background: linear-gradient(90deg, #1b8c68, #146c53);
+}
+
+.mRaceNum {
+  text-align: right;
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+/* ── Honors Trophy Vault & Championship Cards ────────────────────────── */
+.mVaultGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr));
+  gap: 8px;
+}
+
+.mVaultTile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  text-align: left;
+  box-shadow: var(--shadow-xs);
+}
+
+.mVaultTile:hover:not(.active) {
+  background: var(--surface-soft);
+  border-color: var(--line-strong);
+}
+
+.mVaultTile.active {
+  background: linear-gradient(145deg, var(--navy) 0%, var(--navy-2) 100%);
+  color: #ffffff;
+  border-color: var(--navy);
+}
+
+.mVaultTile small {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.mVaultTile.active small {
+  color: #bcd3e0;
+}
+
+.mVaultTile b {
+  font-family: var(--display);
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.05;
+  color: var(--navy);
+}
+
+.mVaultTile.active b {
+  color: var(--gold-bright);
+}
+
 .award-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 
+.mChampCard {
+  background: linear-gradient(180deg, #fffdf7 0%, #ffffff 42%);
+  border-color: rgba(198, 146, 54, 0.45);
+  box-shadow: 0 10px 26px -14px rgba(145, 98, 16, 0.35);
+}
+
+.mChampHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: -18px -20px 12px;
+  padding: 12px 20px;
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  background: linear-gradient(120deg, #102438 0%, #1b3652 62%, #4a3519 100%);
+  color: #fff3d2;
+}
+
+.mChampHeader h3 {
+  margin: 0;
+  color: #ffe39d;
+  font-size: 17px;
+}
+
+.mChampPill {
+  padding: 2.5px 10px;
+  border-radius: var(--r-pill);
+  background: rgba(231, 192, 115, 0.22);
+  border: 1px solid rgba(231, 192, 115, 0.5);
+  color: #ffe5a6;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
 .award-row {
   display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
+  grid-template-columns: 126px minmax(0, 1fr);
   align-items: baseline;
   gap: 8px;
   border-top: 1px solid var(--line);
   padding: 10px 0;
+}
+
+.award-row:first-child {
+  border-top: 0;
 }
 
 .award-row > div {
@@ -130,7 +893,149 @@
   color: var(--ink-2);
 }
 
+.award-row[data-award="mvp"] strong,
+.award-row[data-award="wsMvp"] strong {
+  color: #8c5a0d;
+}
+
+.award-row[data-award="cy"] strong {
+  color: #164f7a;
+}
+
+.award-row[data-award="champion"] strong {
+  color: var(--ivy-dark);
+}
+
+/* ── Trade Review Scorecard & Tug-of-War Value Bar ───────────────────── */
+.mTradeSummary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mGradeStamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.mGradeStamp.gA { background: linear-gradient(145deg, #f3cd7a, #cc9028); color: #192431; }
+.mGradeStamp.gB { background: var(--ivy-soft); color: var(--ivy-dark); border: 1px solid var(--ivy-border); }
+.mGradeStamp.gC { background: var(--surface-well); color: var(--ink-2); }
+.mGradeStamp.gD { background: var(--crimson-soft); color: var(--crimson); border: 1px solid var(--crimson-border); }
+
+.mTradeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.mTugWrap {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.mTugLabels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-2);
+  margin-bottom: 6px;
+}
+
+.mTugBar {
+  display: flex;
+  height: 9px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-well);
+  gap: 2px;
+}
+
+.mTugLeft { background: linear-gradient(90deg, #1b8c68, var(--ivy)); }
+.mTugRight { background: linear-gradient(90deg, #5d7487, #3e5568); }
+
+/* ── Draft Class Visuals ─────────────────────────────────────────────── */
+.mDraftBar {
+  display: inline-block;
+  vertical-align: middle;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ivy);
+  margin-left: 6px;
+}
+
+.mDraftBar.neg {
+  background: var(--crimson);
+}
+
+/* ── Mobile Responsive Overrides ─────────────────────────────────────── */
+@media (max-width: 900px) {
+  .mTrophyRow,
+  .mRushmore {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mTradeSummary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 600px) {
+  .mHero {
+    padding: 16px;
+  }
+  .mHero h2 {
+    font-size: 21px;
+  }
+  .mTrophyNum {
+    font-size: 28px;
+  }
+  .mRushmore {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mPodium {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mPodCard.p1,
+  .mPodCard.p2,
+  .mPodCard.p3 {
+    order: 0;
+  }
+  .mRaceRow {
+    grid-template-columns: 22px minmax(0, 1fr) 54px;
+  }
+  .mRaceTrack {
+    display: none;
+  }
+  .mDiamondStage {
+    aspect-ratio: 4 / 3.5;
+  }
+  .mFieldTag {
+    min-width: 72px;
+    max-width: 94px;
+    padding: 3.5px 5px;
+  }
+  .mFieldName {
+    font-size: 10px;
+  }
+  .mChampHeader {
+    margin: -13px -13px 10px;
+    padding: 10px 13px;
+  }
   .front28 button {
     min-height: 40px;
   }

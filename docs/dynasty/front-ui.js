@@ -257,32 +257,421 @@ const Front = (() => {
     draft: '選秀回顧',
   };
   const labels = { war: 'WAR', HR: '全壘打', H: '安打', W: '勝投', K: '三振', SV: '救援', SB: '盜壘' };
+  const awardIcons = {
+    all: '🏛️',
+    champion: '🏆',
+    wsMvp: '⭐',
+    mvp: '👑',
+    cy: '🔥',
+    csMvp: '🎖️',
+    glove: '🧤',
+    silver: '🏏',
+    star: '✨',
+  };
   const table = (heads, rows) =>
     '<div class="scroll"><table><thead><tr>' +
     heads.map((x) => '<th>' + esc(x) + '</th>').join('') +
     '</tr></thead><tbody>' +
     rows.map((row) => '<tr>' + row.map((x) => '<td>' + x + '</td>').join('') + '</tr>').join('') +
     '</tbody></table></div>';
-  const buttons = (opts, prefix, chosen) =>
-    bar(
-      Object.entries(opts)
-        .map(([k, label]) => btn('f-' + prefix + '-' + k, label, k === chosen ? 'active' : ''))
-        .join(''),
+  const buttons = (opts, prefix, chosen, cls = 'actions') =>
+    '<div class="' +
+    cls +
+    '">' +
+    Object.entries(opts)
+      .map(([k, label]) => btn('f-' + prefix + '-' + k, label, k === chosen ? 'active' : ''))
+      .join('') +
+    '</div>';
+  const statVal = (r, key = stat) => (key === 'war' ? format(r.war) : String(r[key] ?? 0));
+  const pctStr = (wins, losses) => {
+    const g = wins + losses;
+    return g ? (wins / g).toFixed(3).replace(/^0\./, '.') : '.000';
+  };
+  const shortPlayer = (full) => {
+    if (!full) return '—';
+    const parts = String(full).trim().split(/\s+/);
+    if (parts.length <= 1 || full.length <= 12) return full;
+    return parts[0][0] + '. ' + parts.slice(1).join(' ');
+  };
+
+  function museumHero(m) {
+    const b = m.teams[w.me] || { w: 0, l: 0, ws: 0, pennant: 0, division: 0, mvp: 0, cy: 0, years: 0 };
+    const wsYears = m.years.filter((x) => x.complete && x.series?.winner === w.me).map((x) => x.y).reverse();
+    const penYears = m.years
+      .filter((x) => x.complete && x.series?.loser === w.me)
+      .map((x) => x.y)
+      .reverse();
+    const allYears = m.years.map((x) => x.y);
+    const span = allYears.length ? Math.min(...allYears) + ' – ' + Math.max(...allYears) : String(w.year);
+    const rank =
+      b.ws >= 3
+        ? '👑 傳奇王朝'
+        : b.ws >= 1
+          ? '🏆 世界冠軍強權'
+          : b.pennant >= 1 || b.division >= 2
+            ? '🚩 分區霸主'
+            : b.w > b.l
+              ? '⚾ 聯盟勁旅'
+              : '🌱 王朝開創紀元';
+    const flags =
+      wsYears.map((y) => '<div class="mFlag ws"><b>' + y + '</b><small>WS 冠軍</small></div>').join('') +
+      penYears.map((y) => '<div class="mFlag pennant"><b>' + y + '</b><small>聯盟冠軍</small></div>').join('');
+    return (
+      '<section class="mHero"><div class="mHeroLeft">' +
+      '<div class="mHeroEyebrow"><small>' +
+      esc(teamName(w.me)) +
+      ' · FRANCHISE MUSEUM</small><span class="mRankPill">' +
+      rank +
+      '</span></div>' +
+      '<h2>王朝歷史博物館</h2>' +
+      '<div class="mHeroMeta">' +
+      span +
+      ' 紀年 · 共 ' +
+      m.years.length +
+      ' 季紀錄 · 隊史累計 ' +
+      b.w +
+      ' 勝 ' +
+      b.l +
+      ' 敗（勝率 ' +
+      pctStr(b.w, b.l) +
+      '）</div></div>' +
+      '<div class="mPennants" aria-label="冠軍錦旗牆">' +
+      (flags || '<div class="mFlag empty"><b>' + w.year + '</b><small>首座錦旗待升起</small></div>') +
+      '</div></section>'
     );
-  const leader = (rows, n = 10) =>
-    table(
-      ['球員', '年度 / 守位', labels[stat]],
-      rows
-        .slice(0, n)
-        .map((r) => [
-          person(r.id),
-          r.y ? r.y + ' ' + team(r.t) : esc(r.pos),
-          stat === 'war' ? format(r.war) : r[stat],
-        ]),
+  }
+
+  function eraChart(m) {
+    const list = m.years.slice().reverse();
+    if (!list.length) return '';
+    const W = 980;
+    const H = 205;
+    const padL = 42;
+    const padR = 18;
+    const padT = 26;
+    const padB = 28;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const maxW = Math.max(105, ...list.map((x) => (x.table ? x.table[0] : 0)));
+    const slotW = plotW / Math.max(1, list.length);
+    const barW = Math.max(14, Math.min(46, slotW * 0.62));
+    const yFor = (val) => padT + ((maxW - val) / maxW) * plotH;
+    const y81 = yFor(81);
+    const y100 = yFor(100);
+
+    const summaries = list.map((x) => {
+      const wins = x.table ? x.table[0] : 0;
+      const losses = x.table ? x.table[1] : 0;
+      const ws = x.complete && x.series?.winner === w.me;
+      const pen = x.complete && x.series?.loser === w.me;
+      const teamAwards = x.awards
+        .filter((a) => a.t === w.me && ['mvp', 'cy', 'wsMvp'].includes(a.label))
+        .slice(0, 3)
+        .map((a) => (TeamHall.labels[a.label] || a.label) + ' ' + a.name);
+      const tip =
+        x.y +
+        ' 年' +
+        (x.complete ? '' : '（進行中）') +
+        ' · ' +
+        wins +
+        ' 勝 ' +
+        losses +
+        ' 敗（' +
+        pctStr(wins, losses) +
+        '）' +
+        (ws ? ' · 🏆 世界大賽冠軍' : pen ? ' · 🚩 聯盟冠軍' : '') +
+        (teamAwards.length ? ' · ' + teamAwards.join('、') : '');
+      return { x, wins, losses, ws, pen, tip };
+    });
+
+    const bars = summaries
+      .map((s, i) => {
+        const cx = padL + slotW * (i + 0.5);
+        const bx = cx - barW / 2;
+        const by = yFor(s.wins);
+        const bh = Math.max(3, padT + plotH - by);
+        const fill = s.ws
+          ? '#d49b35'
+          : s.pen
+            ? '#2c79a6'
+            : s.wins >= s.losses && s.wins > 0
+              ? '#167a5d'
+              : '#7c90a1';
+        const showLabel = list.length <= 16 || i % Math.ceil(list.length / 14) === 0 || i === list.length - 1;
+        return (
+          '<g class="mEraBar" data-era-tip="' +
+          esc(s.tip) +
+          '">' +
+          '<rect x="' +
+          bx.toFixed(1) +
+          '" y="' +
+          by.toFixed(1) +
+          '" width="' +
+          barW.toFixed(1) +
+          '" height="' +
+          bh.toFixed(1) +
+          '" rx="5" fill="' +
+          fill +
+          '"/>' +
+          (s.ws
+            ? '<text x="' +
+              cx.toFixed(1) +
+              '" y="' +
+              Math.max(13, by - 7).toFixed(1) +
+              '" text-anchor="middle" font-size="13" fill="#b57a14">★</text>'
+            : s.wins > 0 && list.length <= 20
+              ? '<text x="' +
+                cx.toFixed(1) +
+                '" y="' +
+                Math.max(13, by - 5).toFixed(1) +
+                '" text-anchor="middle" font-size="10.5" font-weight="700" fill="#35495c">' +
+                s.wins +
+                '</text>'
+              : '') +
+          (showLabel
+            ? '<text x="' +
+              cx.toFixed(1) +
+              '" y="' +
+              (H - 8) +
+              '" text-anchor="middle" font-size="10.5" font-weight="600" fill="#617383">' +
+              s.x.y +
+              '</text>'
+            : '') +
+          '</g>'
+        );
+      })
+      .join('');
+
+    const latestTip = summaries[summaries.length - 1]?.tip || '';
+    return (
+      '<section class="mEraCard"><div class="mEraHead"><div><span class="head">DYNASTY ERA TIMELINE</span><h3>隊史逐季勝場走勢</h3></div>' +
+      '<div class="mEraReadout" id="mEraReadout">' +
+      esc(latestTip) +
+      '</div></div><div class="mEraSvgWrap"><svg viewBox="0 0 ' +
+      W +
+      ' ' +
+      H +
+      '" aria-label="隊史逐季勝場走勢圖">' +
+      '<line x1="' + padL + '" y1="' + y100.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y100.toFixed(1) + '" stroke="rgba(198,146,54,0.45)" stroke-dasharray="4 4"/>' +
+      '<text x="' + (padL - 6) + '" y="' + (y100 + 3).toFixed(1) + '" text-anchor="end" font-size="10" font-weight="700" fill="#9c6a15">100W</text>' +
+      '<line x1="' + padL + '" y1="' + y81.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y81.toFixed(1) + '" stroke="rgba(19,35,52,0.24)" stroke-dasharray="4 4"/>' +
+      '<text x="' + (padL - 6) + '" y="' + (y81 + 3).toFixed(1) + '" text-anchor="end" font-size="10" font-weight="700" fill="#617383">81W</text>' +
+      '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="rgba(19,35,52,0.18)"/>' +
+      bars +
+      '</svg></div><div class="mEraLegend">' +
+      '<span><i style="background:#d49b35"></i>★ 世界大賽冠軍</span>' +
+      '<span><i style="background:#2c79a6"></i>聯盟冠軍</span>' +
+      '<span><i style="background:#167a5d"></i>五成以上球季</span>' +
+      '<span><i style="background:#7c90a1"></i>重建／低於五成</span>' +
+      '<span>滑過或點選柱狀查看該季故事</span></div></section>'
     );
+  }
+
+  function bestLineupDiamond(lineup) {
+    if (!lineup.length) return '';
+    const coords = {
+      CF: [50, 15],
+      LF: [19, 25],
+      RF: [81, 25],
+      SS: [35, 44],
+      '2B': [65, 44],
+      '3B': [20, 61],
+      SP: [50, 61],
+      '1B': [80, 61],
+      DH: [16, 86],
+      C: [50, 86],
+      RP: [84, 86],
+    };
+    const pickFor = (pos) => lineup.find((r) => r.pos === pos) || null;
+    const nodes = Object.entries(coords)
+      .map(([pos, [x, y]]) => {
+        const p = pickFor(pos);
+        if (!p) return '';
+        return (
+          '<button type="button" class="mFieldTag" style="left:' +
+          x +
+          '%;top:' +
+          y +
+          '%" data-c="p' +
+          p.id +
+          '"><span class="mFieldTagTop"><span class="mFieldPos">' +
+          (pos === 'SP' ? 'ACE' : pos === 'RP' ? 'CL' : pos) +
+          '</span><span class="mFieldWar">' +
+          format(p.war) +
+          '</span></span><span class="mFieldName">' +
+          esc(shortPlayer(p.name)) +
+          '</span></button>'
+        );
+      })
+      .join('');
+    if (!nodes) return '';
+    return (
+      '<div class="mDiamondWrap"><div class="mDiamondStage">' +
+      '<svg viewBox="0 0 640 408" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      '<path d="M 38 220 Q 320 -24 602 220" fill="none" stroke="#9e744c" stroke-width="18" opacity="0.52"/>' +
+      '<path d="M 34 216 Q 320 -30 606 216" fill="none" stroke="#e7c073" stroke-width="3" opacity="0.78"/>' +
+      '<line x1="320" y1="352" x2="38" y2="220" stroke="rgba(255,255,255,0.45)" stroke-width="2"/>' +
+      '<line x1="320" y1="352" x2="602" y2="220" stroke="rgba(255,255,255,0.45)" stroke-width="2"/>' +
+      '<path d="M 164 258 Q 320 124 476 258 L 320 370 Z" fill="#b88b5d" opacity="0.82"/>' +
+      '<polygon points="320,182 422,254 320,330 218,254" fill="#1b6344"/>' +
+      '<polygon points="320,174 432,254 320,342 208,254" fill="none" stroke="rgba(255,255,255,0.7)" stroke-width="2"/>' +
+      '<circle cx="320" cy="254" r="20" fill="#c29466"/>' +
+      '<rect x="315" y="168" width="10" height="10" transform="rotate(45 320 173)" fill="#ffffff"/>' +
+      '<rect x="427" y="249" width="10" height="10" transform="rotate(45 432 254)" fill="#ffffff"/>' +
+      '<rect x="203" y="249" width="10" height="10" transform="rotate(45 208 254)" fill="#ffffff"/>' +
+      '</svg>' +
+      nodes +
+      '</div></div>'
+    );
+  }
+
+  function milestoneWatch(m) {
+    const goals = {
+      HR: [50, 100, 200, 300, 400, 500],
+      H: [500, 1000, 1500, 2000, 2500, 3000],
+      W: [50, 100, 150, 200],
+      K: [500, 1000, 1500, 2000],
+      SV: [50, 100, 200, 300],
+      war: [15, 30, 50, 70],
+    };
+    const activeIds = new Set(my().filter((p) => ['A', 'R', 'M', 'I'].includes(p.s)).map((p) => p.id));
+    const chases = [];
+    for (const id of activeIds) {
+      const r = m.totals.get(w.me + '/' + id);
+      if (!r) continue;
+      for (const [k, steps] of Object.entries(goals)) {
+        const cur = r[k] || 0;
+        if (cur <= 0) continue;
+        const target = steps.find((n) => cur < n);
+        if (!target) continue;
+        const ratio = cur / target;
+        if (ratio >= 0.45) {
+          chases.push({
+            id: r.id,
+            name: r.name,
+            k,
+            cur,
+            target,
+            ratio,
+            remain: k === 'war' ? (target - cur).toFixed(1) : Math.ceil(target - cur),
+          });
+        }
+      }
+    }
+    chases.sort((a, b) => b.ratio - a.ratio);
+    const top = chases.slice(0, 4);
+    if (!top.length) return '';
+    return (
+      '<hr><div class="head">MILESTONE WATCH</div><h3>逼近隊史下一座里程碑</h3><div class="mWatchList">' +
+      top
+        .map(
+          (c) =>
+            '<div class="mWatchItem"><div class="mWatchTop">' +
+            person(c.id) +
+            '<span>' +
+            (c.k === 'war' ? format(c.cur) : c.cur) +
+            ' / ' +
+            c.target +
+            ' ' +
+            labels[c.k] +
+            '</span><b>還差 ' +
+            c.remain +
+            ' ' +
+            labels[c.k] +
+            '</b></div><div class="mWatchTrack"><i style="width:' +
+            Math.min(100, c.ratio * 100).toFixed(1) +
+            '%"></i></div></div>',
+        )
+        .join('') +
+      '</div>'
+    );
+  }
+
+  function recordCard(title, rows, n = 25) {
+    const clean = rows.filter((r) => (r[stat] || 0) > 0);
+    const topRows = clean.length ? clean : rows;
+    const top3 = topRows.slice(0, 3);
+    const maxVal = Math.max(0.1, topRows[0]?.[stat] || 1);
+
+    const podium =
+      top3.length >= 2
+        ? '<div class="mPodium">' +
+          top3
+            .map((r, i) => {
+              const cls = i === 0 ? 'p1' : i === 1 ? 'p2' : 'p3';
+              const medal = i === 0 ? '👑 #1 紀錄保持人' : i === 1 ? '🥈 #2' : '🥉 #3';
+              return (
+                '<button type="button" class="mPodCard ' +
+                cls +
+                '" data-c="p' +
+                r.id +
+                '"><span class="mPodMedal">' +
+                medal +
+                '</span><span class="mPodVal">' +
+                esc(statVal(r)) +
+                '</span><span class="mPodName">' +
+                esc(r.name) +
+                '</span><span class="mPodSub">' +
+                (r.y ? r.y + ' ' + team(r.t) : esc(r.pos)) +
+                '</span></button>'
+              );
+            })
+            .join('') +
+          '</div>'
+        : '';
+
+    const raceBars =
+      topRows.length
+        ? '<div class="mRaceList">' +
+          topRows
+            .slice(0, 10)
+            .map((r, i) => {
+              const v = Math.max(0, r[stat] || 0);
+              const pct = Math.max(4, Math.min(100, (v / maxVal) * 100));
+              const fillCls = i === 0 ? 'r1' : i < 3 ? 'r2' : '';
+              return (
+                '<div class="mRaceRow"><span class="mRaceRank' +
+                (i < 3 ? ' top' : '') +
+                '">' +
+                (i + 1) +
+                '</span>' +
+                person(r.id) +
+                '<div class="mRaceTrack"><div class="mRaceFill ' +
+                fillCls +
+                '" style="width:' +
+                pct.toFixed(1) +
+                '%"></div></div><span class="mRaceNum">' +
+                esc(statVal(r)) +
+                '</span></div>'
+              );
+            })
+            .join('') +
+          '</div>'
+        : desc('目前尚無紀錄。');
+
+    const fullTable =
+      '<details><summary>展開完整前 ' +
+      Math.min(n, topRows.length) +
+      ' 名數據表</summary>' +
+      table(
+        ['排名', '球員', '年度 / 守位', labels[stat]],
+        topRows
+          .slice(0, n)
+          .map((r, i) => [
+            '#' + (i + 1),
+            person(r.id),
+            r.y ? r.y + ' ' + team(r.t) : esc(r.pos),
+            statVal(r),
+          ]),
+      ) +
+      '</details>';
+
+    return card(title + ' · ' + labels[stat], podium + raceBars + fullTable);
+  }
+
   function clubPage(m, all) {
-    const b = m.teams[w.me],
-      players = all.filter((r) => r.t === w.me).sort((a, b) => b.war - a.war);
+    const b = m.teams[w.me] || { w: 0, l: 0, ws: 0, pennant: 0, division: 0, mvp: 0, cy: 0, years: 0 };
+    const players = all.filter((r) => r.t === w.me).sort((a, b) => b.war - a.war);
     const lineup = [];
     for (const [role, count] of Object.entries({
       C: 2,
@@ -310,54 +699,142 @@ const Front = (() => {
     const milestones = players.filter(
       (p) => p.H >= 1000 || p.HR >= 100 || p.W >= 100 || p.K >= 1000 || p.SV >= 100 || p.war >= 30,
     );
-    return (
-      grid(
-        card(
-          '球團成就',
-          line('完整球季', b.years) +
-            line('累積勝敗', b.w + ' 勝 ' + b.l + ' 敗') +
-            line('分區第一', b.division) +
-            line('聯盟冠軍', b.pennant) +
-            line('世界大賽冠軍', b.ws) +
-            line('MVP / 賽揚獎', b.mvp + ' / ' + b.cy) +
-            line('自家招募的名人堂球員', hof),
-        ) +
-          card(
-            '逐季戰績',
-            m.years
-              .map((x) =>
-                line(
-                  x.y + (x.complete ? '' : ' 進行中'),
-                  x.table.join(' – ') + (x.series?.winner === w.me ? ' ★ 冠軍' : ''),
-                ),
-              )
-              .join(''),
-          ),
-      ) +
-      card(
-        '隊史最佳陣容 · ' + lineup.length + ' / 26',
-        desc('按生涯本隊 WAR 選出 13 名野手、5 名先發及 8 名後援。採用最佳單季主要守位，無人符合時保留空缺。') +
-          table(
-            ['球員', '守位', 'WAR'],
-            lineup.map((r) => [person(r.id), esc(r.pos), format(r.war)]),
-          ),
-      ) +
-      card(
-        '隊史里程碑',
-        milestones
-          .map((r) =>
-            bar(
-              person(r.id) +
+    const wsYears = m.years.filter((x) => x.complete && x.series?.winner === w.me).map((x) => x.y).reverse();
+    const winRatio = b.w + b.l ? (b.w / (b.w + b.l)) * 100 : 50;
+
+    const trophyRow =
+      '<div class="mTrophyRow">' +
+      '<article class="mTrophyCard' +
+      (b.ws ? ' goldCard' : '') +
+      '"><div class="mTrophyTop"><span>世界大賽冠軍</span><span>🏆</span></div><b class="mTrophyNum">' +
+      b.ws +
+      '</b><div class="mTrophySub">' +
+      (wsYears.length ? '封王年度：' + wsYears.join('、') : '尚待奪下隊史首座世界大賽金盃') +
+      '</div></article>' +
+      '<article class="mTrophyCard"><div class="mTrophyTop"><span>聯盟 ／ 分區冠軍</span><span>🚩</span></div><b class="mTrophyNum">' +
+      b.pennant +
+      ' / ' +
+      b.division +
+      '</b><div class="mTrophySub">完成 ' +
+      b.years +
+      ' 個完整球季</div></article>' +
+      '<article class="mTrophyCard"><div class="mTrophyTop"><span>隊史總戰績</span><span>' +
+      pctStr(b.w, b.l) +
+      '</span></div><b class="mTrophyNum">' +
+      b.w +
+      '–' +
+      b.l +
+      '</b><div class="mWinBar"><i style="width:' +
+      winRatio.toFixed(1) +
+      '%"></i></div><div class="mTrophySub">累積勝場與敗場比例</div></article>' +
+      '<article class="mTrophyCard"><div class="mTrophyTop"><span>個人大獎與自家名人堂</span><span>⭐</span></div><b class="mTrophyNum">' +
+      (b.mvp + b.cy) +
+      '</b><div class="mTrophySub">MVP ' +
+      b.mvp +
+      ' · 賽揚 ' +
+      b.cy +
+      ' · 自家名人堂 ' +
+      hof +
+      ' 人</div></article></div>';
+
+    const rushmore = players.slice(0, 4);
+    const rushmoreHtml = rushmore.length
+      ? card(
+          '隊史四大傳奇柱（Mount Rushmore）',
+          desc('本隊累積 WAR 最高的核心傳奇人物，點擊即可查看完整球探檔案與生涯成績。') +
+            '<div class="mRushmore">' +
+            rushmore
+              .map((r, i) => {
+                const isPitch = ['SP', 'RP'].includes(r.pos);
+                const sig = isPitch
+                  ? r.W + ' 勝 · ' + r.K + ' K' + (r.SV ? ' · ' + r.SV + ' SV' : '')
+                  : r.HR + ' 轟 · ' + r.H + ' 安' + (r.SB ? ' · ' + r.SB + ' 盜' : '');
+                return (
+                  '<button type="button" class="mLegendCard' +
+                  (i === 0 ? ' first' : '') +
+                  '" data-c="p' +
+                  r.id +
+                  '"><div class="mLegendRank"><span>' +
+                  (i === 0 ? '👑 FRANCHISE #1' : 'LEGEND #' + (i + 1)) +
+                  '</span><span>' +
+                  esc(r.pos) +
+                  '</span></div><div class="mLegendName">' +
+                  esc(r.name) +
+                  '</div><div class="mLegendWar">' +
+                  format(r.war) +
+                  ' WAR</div><div class="mLegendStats">' +
+                  esc(sig) +
+                  '</div></button>'
+                );
+              })
+              .join('') +
+            '</div>',
+        )
+      : '';
+
+    const milestoneShelf =
+      (milestones.length
+        ? '<div class="mMileShelf">' +
+          milestones
+            .map(
+              (r) =>
+                '<div class="mMileCard">' +
+                person(r.id) +
+                '<div class="mMileBadges">' +
                 Object.entries({ H: 1000, HR: 100, W: 100, K: 1000, SV: 100, war: 30 })
                   .filter(([k, n]) => r[k] >= n)
-                  .map(([k, n]) => tag(Math.floor(r[k] / n) * n + ' ' + labels[k]))
-                  .join(''),
-            ),
-          )
-          .join('') || desc('尚未達到里程碑。'),
+                  .map(([k, n]) => '<span class="mMileBadge">★ ' + Math.floor(r[k] / n) * n + '+ ' + labels[k] + '</span>')
+                  .join('') +
+                '</div></div>',
+            )
+            .join('') +
+          '</div>'
+        : desc('尚未達到大型里程碑，隨著球季推進，隊史巨星的里程碑徽章將陳列於此。')) + milestoneWatch(m);
+
+    return (
+      trophyRow +
+      eraChart(m) +
+      rushmoreHtml +
+      card(
+        '隊史最佳陣容 · ' + lineup.length + ' / 26',
+        desc('按生涯本隊 WAR 選出 13 名野手、5 名先發及 8 名後援；上方球場圖呈現各守位隊史最強代表。') +
+          bestLineupDiamond(lineup) +
+          table(
+            ['球員', '守位', 'WAR', '代表數據'],
+            lineup.map((r) => [
+              person(r.id),
+              esc(r.pos),
+              format(r.war),
+              ['SP', 'RP'].includes(r.pos)
+                ? r.W + 'W · ' + r.K + 'K' + (r.SV ? ' · ' + r.SV + 'SV' : '')
+                : r.HR + 'HR · ' + r.H + 'H' + (r.SB ? ' · ' + r.SB + 'SB' : ''),
+            ]),
+          ),
+      ) +
+      grid(
+        card(
+          '逐季戰績編年',
+          m.years
+            .map((x) => {
+              const wins = x.table ? x.table[0] : 0;
+              const losses = x.table ? x.table[1] : 0;
+              return line(
+                x.y + (x.complete ? '' : ' 進行中'),
+                wins +
+                  ' – ' +
+                  losses +
+                  ' (' +
+                  pctStr(wins, losses) +
+                  ')' +
+                  (x.series?.winner === w.me ? ' 🏆 冠軍' : x.series?.loser === w.me ? ' 🚩 亞軍' : ''),
+              );
+            })
+            .join(''),
+        ) + card('隊史里程碑榮譽架', milestoneShelf),
       )
     );
   }
+
   function awardPage(m) {
     const years = m.years.filter((x) => x.complete).sort((a, b) => b.y - a.y);
     if (!years.length)
@@ -379,43 +856,97 @@ const Front = (() => {
       }
       return { ...x, groups, club };
     });
-    const label = (k) => k === 'champion' ? '冠軍成員' : TeamHall.labels[k] || k;
-    const filters = { all: '全部獎項' };
-    for (const k of Object.keys(counts)) filters[k] = label(k) + ' ' + counts[k];
+    const label = (k) => (k === 'champion' ? '冠軍成員' : TeamHall.labels[k] || k);
+    const totalAwards = Object.values(counts).reduce((a, b) => a + b, 0);
+    const vaultTiles =
+      '<div class="mVaultGrid">' +
+      [
+        ['all', '全部獎項', totalAwards],
+        ...Object.keys(counts).map((k) => [k, label(k), counts[k]]),
+      ]
+        .map(
+          ([k, text, num]) =>
+            '<button type="button" class="mVaultTile' +
+            (awardType === k ? ' active' : '') +
+            '" data-c="f-awardType-' +
+            k +
+            '"><small>' +
+            (awardIcons[k] || '🏅') +
+            ' ' +
+            esc(text) +
+            '</small><b>' +
+            num +
+            '</b></button>',
+        )
+        .join('') +
+      '</div>';
+
     const winner = (a) => {
       const title = a.name + (league ? ' · ' + code(a.t) : '');
       return a.linked ? btn('p' + a.id, title, 'person28') : '<span>' + esc(title) + '</span>';
     };
     const missing = [];
-    const list = seasons.map(({y, series, recorded, groups, club}) => {
-      if (!recorded) missing.push(y);
-      if (awardType !== 'all' && !groups.has(awardType)) return '';
-      if (!recorded && !groups.size && !series) return '';
-      const title = [y + ' 年'];
-      if (awardScope === 'managed' && club) title.push(code(club));
-      if (series && league) title.push(code(series.winner) + '  4 – ' + series.losses + '  ' + code(series.loser));
-      else if (series?.winner && series.winner === club) title.push('世界大賽冠軍');
-      const row = (k) => {
-        const players = groups.get(k);
-        if (!players?.length) return '';
-        return '<div class="award-row" data-award="' + esc(k) + '"><strong>' + esc(label(k)) +
-          '</strong><div>' + players.map(winner).join('') + '</div></div>';
-      };
-      const primary = league && awardType === 'all' ? keys.slice(0, 3) :
-        awardType === 'all' ? Object.keys(counts) : [awardType];
-      let body = primary.map(row).join('');
-      if (league && awardType === 'all') {
-        const other = Object.keys(counts).slice(3).map(row).join('');
-        if (other) body += '<details><summary>全聯盟其他獲獎球員</summary>' + other + '</details>';
-      }
-      return card(title.join(' · '), body || desc(recorded ? '本隊本季未獲獎。' : '未保存個人獎項。'));
-    }).join('');
-    return buttons(scopes, 'awardScope', awardScope) +
-      desc('依得獎當年效力的球隊列出。數字為得獎人次，點選姓名可查看球員生涯。') +
-      buttons(filters, 'awardType', awardType) +
-      '<div class="award-list">' + (list || desc('已保存的紀錄中沒有符合條件的獎項。')) + '</div>' +
-      (missing.length ? desc(missing.reverse().join('、') + ' 年未保存完整獎項，不列為未獲獎。') : '');
+    const list = seasons
+      .map(({ y, series, recorded, groups, club }) => {
+        if (!recorded) missing.push(y);
+        if (awardType !== 'all' && !groups.has(awardType)) return '';
+        if (!recorded && !groups.size && !series) return '';
+        const isChamp = Boolean(series?.winner && (league || series.winner === club));
+        const title = [y + ' 年'];
+        if (awardScope === 'managed' && club) title.push(code(club));
+        if (series && league) title.push(code(series.winner) + '  4 – ' + series.losses + '  ' + code(series.loser));
+        else if (series?.winner && series.winner === club) title.push('世界大賽冠軍');
+        const row = (k) => {
+          const players = groups.get(k);
+          if (!players?.length) return '';
+          return (
+            '<div class="award-row" data-award="' +
+            esc(k) +
+            '"><strong>' +
+            (awardIcons[k] || '') +
+            ' ' +
+            esc(label(k)) +
+            '</strong><div>' +
+            players.map(winner).join('') +
+            '</div></div>'
+          );
+        };
+        const primary =
+          league && awardType === 'all'
+            ? keys.slice(0, 3)
+            : awardType === 'all'
+              ? Object.keys(counts)
+              : [awardType];
+        let body = primary.map(row).join('');
+        if (league && awardType === 'all') {
+          const other = Object.keys(counts).slice(3).map(row).join('');
+          if (other) body += '<details><summary>全聯盟其他獲獎球員</summary>' + other + '</details>';
+        }
+        if (isChamp) {
+          return (
+            '<section class="panel mChampCard"><div class="mChampHeader"><h3>🏆 ' +
+            esc(title.join(' · ')) +
+            '</h3>' +
+            (series ? '<span class="mChampPill">' + esc(code(series.winner)) + ' 4–' + series.losses + ' ' + esc(code(series.loser)) + '</span>' : '') +
+            '</div>' +
+            (body || desc(recorded ? '本隊本季未獲獎。' : '未保存個人獎項。')) +
+            '</section>'
+          );
+        }
+        return card(title.join(' · '), body || desc(recorded ? '本隊本季未獲獎。' : '未保存個人獎項。'));
+      })
+      .join('');
+    return (
+      buttons(scopes, 'awardScope', awardScope) +
+      desc('依得獎當年效力的球隊列出。點擊下方獎盃格可篩選獎項，點擊姓名查看球員生涯。') +
+      vaultTiles +
+      '<div class="award-list">' +
+      (list || desc('已保存的紀錄中沒有符合條件的獎項。')) +
+      '</div>' +
+      (missing.length ? desc(missing.reverse().join('、') + ' 年未保存完整獎項，不列為未獲獎。') : '')
+    );
   }
+
   function history(m) {
     const all = [...m.totals.values()],
       t = scope === 'team' ? w.me : 'all';
@@ -427,8 +958,8 @@ const Front = (() => {
         toggle +
         buttons(labels, 'stat', stat) +
         grid(
-          card('生涯累積', leader(all.filter((r) => r.t === t).sort(sort), 25)) +
-            card('單季紀錄 · 分隊計', leader(m.lines.filter((r) => t === 'all' || r.t === t).sort(sort), 25)),
+          recordCard('生涯累積', all.filter((r) => r.t === t).sort(sort), 25) +
+            recordCard('單季紀錄 · 分隊計', m.lines.filter((r) => t === 'all' || r.t === t).sort(sort), 25),
         )
       );
     }
@@ -438,16 +969,51 @@ const Front = (() => {
         .filter((x) => t === 'all' || [x.a, x.b].includes(t))
         .slice()
         .reverse();
+      const evaluated = list.map((x) => {
+        const a = t === 'all' ? x.a : t,
+          b = a === x.a ? x.b : x.a;
+        return { x, a, b, res: m.result(x, a) };
+      });
+      const netWar = evaluated.reduce((sum, e) => sum + e.res.delta, 0);
+      const wins = evaluated.filter((e) => e.res.delta >= 2).length;
+      const evens = evaluated.filter((e) => e.res.delta > -2 && e.res.delta < 2).length;
+      const losses = evaluated.filter((e) => e.res.delta <= -2).length;
+      const best = evaluated.slice().sort((u, v) => v.res.delta - u.res.delta)[0];
+
+      const summary = evaluated.length
+        ? '<div class="mTradeSummary">' +
+          '<article class="mTrophyCard"><div class="mTrophyTop"><span>總交易筆數</span><span>🤝</span></div><b class="mTrophyNum">' +
+          evaluated.length +
+          '</b><div class="mTrophySub">大賺 ' +
+          wins +
+          ' · 持平 ' +
+          evens +
+          ' · 吃虧 ' +
+          losses +
+          '</div></article>' +
+          '<article class="mTrophyCard' +
+          (netWar >= 5 ? ' goldCard' : '') +
+          '"><div class="mTrophyTop"><span>累積交易淨 WAR</span><span>⚖️</span></div><b class="mTrophyNum">' +
+          (netWar > 0 ? '+' : '') +
+          format(netWar) +
+          '</b><div class="mTrophySub">換入減換出總貢獻差</div></article>' +
+          '<article class="mTrophyCard"><div class="mTrophyTop"><span>代表作交易</span><span>🏆</span></div><b class="mTrophyNum">' +
+          esc(best.res.grade) +
+          '</b><div class="mTrophySub">' +
+          esc(best.x.when + ' · ' + code(best.a) + ' ⇄ ' + code(best.b) + ' (' + (best.res.delta > 0 ? '+' : '') + format(best.res.delta) + ' WAR)') +
+          '</div></article></div>'
+        : '';
+
+      const gradeCls = (g) => (g.startsWith('A') ? 'gA' : g === 'B' ? 'gB' : g === 'C' || g === '待出賽' ? 'gC' : 'gD');
+
       return (
         toggle +
+        summary +
         desc(
           '從 v28 起紀錄。按取得後至離隊的本隊 WAR 差評分，正負 2 以內為 C。年薪按持有日數估算，留付另列。獎項依該季球隊歸屬統計。',
         ) +
-        (list
-          .map((x) => {
-            const a = t === 'all' ? x.a : t,
-              b = a === x.a ? x.b : x.a,
-              { own, other, grade, delta } = m.result(x, a);
+        (evaluated
+          .map(({ x, a, b, res: { own, other, grade, delta } }) => {
             const column = (ids, r) => [
               people(ids.map((p) => p.id)),
               format(r.war),
@@ -458,27 +1024,47 @@ const Front = (() => {
             ];
             const left = column(a === x.a ? x.left : x.right, own),
               right = column(a === x.a ? x.right : x.left, other);
-            return card(
-              x.when +
-                '　' +
-                code(a) +
-                ' ⇄ ' +
-                code(b) +
-                '　' +
-                grade +
-                '　' +
-                (delta > 0 ? '+' : '') +
-                format(delta) +
-                ' WAR',
+            const posA = Math.max(0.2, own.war + 5),
+              posB = Math.max(0.2, other.war + 5),
+              pctA = (posA / (posA + posB)) * 100;
+            return (
+              '<section class="panel"><div class="mTradeHead"><div><small>' +
+              esc(x.when) +
+              '</small><h3>' +
+              esc(code(a) + ' ⇄ ' + code(b)) +
+              '</h3></div><div class="actions"><span class="pill">' +
+              (delta > 0 ? '+' : '') +
+              format(delta) +
+              ' WAR</span><span class="mGradeStamp ' +
+              gradeCls(grade) +
+              '">' +
+              esc(grade) +
+              '</span></div></div>' +
+              '<div class="mTugWrap"><div class="mTugLabels"><span>' +
+              esc(code(a)) +
+              ' 獲得 ' +
+              format(own.war) +
+              ' WAR</span><span>' +
+              esc(code(b)) +
+              ' 獲得 ' +
+              format(other.war) +
+              ' WAR</span></div><div class="mTugBar"><div class="mTugLeft" style="width:' +
+              pctA.toFixed(1) +
+              '%"></div><div class="mTugRight" style="width:' +
+              (100 - pctA).toFixed(1) +
+              '%"></div></div></div>' +
               table(
                 ['取得成果', code(a), code(b)],
                 ['球員', 'WAR', '一軍人季', '明星賽', 'MVP', '估計薪資'].map((k, i) => [k, left[i], right[i]]),
-              ) + (x.cash ? line(code(x.a) + ' 本季留付', money(x.cash)) : ''),
+              ) +
+              (x.cash ? line(code(x.a) + ' 本季留付', money(x.cash)) : '') +
+              '</section>'
             );
           })
           .join('') || desc('尚無可核對的成交紀錄。'))
       );
     }
+
     const picks = w.ps.filter((p) => p.entry?.kind === 'draft'),
       years = [...new Set(picks.map((p) => p.entry.year))].sort((a, b) => b - a);
     if (!years.length) return desc('完成選秀後可查看當屆成果。');
@@ -486,14 +1072,45 @@ const Front = (() => {
       list = picks.filter((p) => p.entry.year === y),
       own = list.filter((p) => t === 'all' || p.entry.team === t);
     const war = (p) => m.totals.get('all/' + p.id)?.war || 0;
-    const row = (p) => [
-      person(p.id),
-      '#' + p.entry.pick,
-      team(p.entry.team),
-      format(m.totals.get(p.entry.team + '/' + p.id)?.war || 0),
-      format(war(p)),
-      short(p.entry.price),
-    ];
+    const maxPickWar = Math.max(1, ...own.map((p) => Math.abs(war(p))));
+    const gradCount = own.filter((p) => m.totals.has('all/' + p.id)).length;
+    const totalClassWar = own.reduce((a, p) => a + war(p), 0);
+    const bestPick = own.slice().sort((a, b) => war(b) - war(a))[0];
+
+    const draftSummary =
+      '<div class="mTradeSummary">' +
+      '<article class="mTrophyCard"><div class="mTrophyTop"><span>MLB 畢業率</span><span>🎓</span></div><b class="mTrophyNum">' +
+      (own.length ? Math.round((gradCount / own.length) * 100) : 0) +
+      '%</b><div class="mTrophySub">' +
+      gradCount +
+      ' / ' +
+      own.length +
+      ' 人已登上一軍</div></article>' +
+      '<article class="mTrophyCard"><div class="mTrophyTop"><span>當屆生涯總 WAR</span><span>📈</span></div><b class="mTrophyNum">' +
+      format(totalClassWar) +
+      '</b><div class="mTrophySub">' +
+      y +
+      ' 年梯次累積貢獻</div></article>' +
+      '<article class="mTrophyCard' +
+      (bestPick && war(bestPick) >= 10 ? ' goldCard' : '') +
+      '"><div class="mTrophyTop"><span>該屆最佳選秀</span><span>🌟</span></div><b class="mTrophyNum">' +
+      (bestPick ? format(war(bestPick)) + ' WAR' : '—') +
+      '</b><div class="mTrophySub">' +
+      (bestPick ? esc(bestPick.name) + '（#' + bestPick.entry.pick + '）' : '尚無一軍紀錄') +
+      '</div></article></div>';
+
+    const row = (p) => {
+      const pw = war(p);
+      const bw = Math.min(72, Math.round((Math.abs(pw) / maxPickWar) * 72));
+      return [
+        person(p.id),
+        '#' + p.entry.pick,
+        team(p.entry.team),
+        format(m.totals.get(p.entry.team + '/' + p.id)?.war || 0),
+        format(pw) + (bw >= 3 ? '<span class="mDraftBar' + (pw < 0 ? ' neg' : '') + '" style="width:' + bw + 'px"></span>' : ''),
+        short(p.entry.price),
+      ];
+    };
     const missed = list
       .filter((p) => p.entry.team !== w.me && own.some((q) => q.entry.pick < p.entry.pick && war(q) < war(p)))
       .sort((a, b) => war(b) - war(a));
@@ -501,24 +1118,35 @@ const Front = (() => {
     return (
       toggle +
       bar(years.map((k) => btn('f-year-' + k, k + ' 年', k === y ? 'active' : '')).join('')) +
+      draftSummary +
       card(
-        y + ' 年 · ' + own.length + ' 人',
-        line(
-          '登上一軍 / 生涯合計 WAR',
-          own.filter((p) => m.totals.has('all/' + p.id)).length +
-            ' 人 / ' +
-            format(own.reduce((a, p) => a + war(p), 0)),
-        ) + table(heads, own.sort((a, b) => a.entry.pick - b.entry.pick).map(row)),
+        y + ' 年選秀梯次 · ' + own.length + ' 人',
+        table(heads, own.sort((a, b) => a.entry.pick - b.entry.pick).map(row)),
       ) +
       (t !== 'all'
         ? card(
-            '後順位打出身價的球員',
+            '後順位打出身價的球員（遺珠雷達）',
             desc('順位在本隊至少一次選擇之後，且累積 WAR 已超越該次選擇。') +
               table(heads, missed.slice(0, 10).map(row)),
           )
         : '')
     );
   }
+
+  document.addEventListener('pointerover', (e) => {
+    const barEl = e.target.closest('.mEraBar[data-era-tip]');
+    if (!barEl) return;
+    const out = $('mEraReadout');
+    if (out) out.textContent = barEl.dataset.eraTip;
+  });
+
+  document.addEventListener('click', (e) => {
+    const barEl = e.target.closest('.mEraBar[data-era-tip]');
+    if (!barEl) return;
+    const out = $('mEraReadout');
+    if (out) out.textContent = barEl.dataset.eraTip;
+  });
+
   function page() {
     if (owner !== w) {
       index = null;
@@ -545,11 +1173,13 @@ const Front = (() => {
       });
     }
     return wrap(
-      '<div class="brief"><small>' +
-        esc(teamName(w.me)) +
-        '　/　存檔歷史</small><h2>王朝歷史博物館</h2></div>' +
-        buttons(pages, 'page', mode) +
-        (index ? history(index) : '<p>正在整理歷年成績　<span id="museumCount"></span></p>') +
+      (index
+        ? museumHero(index)
+        : '<section class="mHero"><div class="mHeroLeft"><div class="mHeroEyebrow"><small>' +
+          esc(teamName(w.me)) +
+          ' · FRANCHISE MUSEUM</small></div><h2>王朝歷史博物館</h2></div></section>') +
+        buttons(pages, 'page', mode, 'mTabs') +
+        (index ? history(index) : '<p class="panel">正在整理歷年成績與榮耀檔案　<span id="museumCount"></span></p>') +
         desc('僅統計本存檔已保存的成績。舊版缺少的年份、獎項與交易不推估。'),
     );
   }
