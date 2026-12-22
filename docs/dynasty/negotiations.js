@@ -16,6 +16,7 @@ function negotiations({
   note,
   cap,
   rules,
+  addDead,
 }) {
   const next = (w) => w.year + Number(w.phase === 'winter');
   const kinds = { plain: '保障合約', team: '球團選擇權', player: '球員選擇權', exit: '球員跳脫權' };
@@ -35,8 +36,8 @@ function negotiations({
   function terms(w, p, x) {
     const { years, pay, kind = 'plain', defer = false, ntc = false } = x;
     check(
-      Number.isInteger(years) && years >= 1 && years <= 7 && Number.isSafeInteger(pay) && pay > 0,
-      '請確認年數與年薪',
+      Number.isInteger(years) && years >= 1 && years <= 30 && Number.isSafeInteger(pay) && pay > 0,
+      '請確認年數（1～30 年）與年薪',
     );
     check(Object.hasOwn(kinds, kind) && (kind === 'plain' || years >= 2), '選擇權需至少兩年');
     check(typeof defer === 'boolean' && typeof ntc === 'boolean', '合約條款錯誤');
@@ -105,7 +106,7 @@ function negotiations({
       p.years = years;
     } else p.ext = { pay, years };
     p.terms = { ...b, issuer: t, openMarket };
-    if (b.later) w.teams[t].dead[b.start + b.years - w.year] += b.later * years;
+    if (b.later) addDead(w.teams[t], b.start + b.years - w.year, b.later * years);
     note(
       w,
       p.name +
@@ -277,7 +278,7 @@ function negotiations({
     }
     check(canExtend(w, p), '無法提前續約');
     const b = terms(w, p, x);
-    check(b.kind === 'plain' || p.sv >= 1032, '受控球員提前續約限保障合約');
+    check(['plain', 'team'].includes(b.kind) || p.sv >= 1032, '受控球員提前續約限保障合約或球團選擇權');
     check(b.pay >= quote(w, p, b.years, b.kind, b.defer, b.ntc), '未達經紀人要求');
     room(w, p, w.me, b, true);
     sign(w, p, w.me, b);
@@ -286,7 +287,7 @@ function negotiations({
     const b = p.terms;
     if (b?.later) {
       const i = b.start + b.years - w.year;
-      w.teams[b.issuer].dead[i] -= b.later * (p.years - 1);
+      addDead(w.teams[b.issuer], i, -b.later * (p.years - 1));
     }
     p.years = 1;
     delete p.terms;

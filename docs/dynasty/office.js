@@ -10,7 +10,7 @@ const mins=[109,109,150,170,200,200,200,200,300,300,316,327,380,390,400,400,414,
 const min=y=>y<=2026?mins[y-1995]*1000:R(780000*1.03**(y-2026));
 const club=(w,t=w.me)=>w.ps.filter(p=>p.t===t),live=p=>p.s==='A',forty=p=>['A','R'].includes(p.s)||p.s==='I'&&p.ilType!==60;
 const onRoster=p=>['A','R','I'].includes(p.s);
-const canExtend=(w,p)=>p?.t===w.me&&onRoster(p)&&p.years===1&&!p.ext&&!p.r5&&p.arb==null;
+const canExtend=(w,p)=>p?.t===w.me&&['A','R','M','I'].includes(p.s)&&p.years<=1&&!p.ext&&!p.r5&&p.arb==null;
 const by=(w,id)=>w.ps.find(p=>p.id===Number(id)),check=(ok,reason)=>{if(!ok)throw Error(reason)};
 const status={I:'傷兵名單',A:'大聯盟',R:'40 人預備',M:'農場',F:'自由球員',D:'指定讓渡',W:'讓渡中',X:'退休'};
 const codes={LAN:'LAD',NYA:'NYY',NYN:'NYM',CHN:'CHC',CHA:'CWS',SFN:'SF',SDN:'SD',SLN:'STL',KCA:'KC',ML4:'MIL',FLO:'FLA'};
@@ -39,6 +39,11 @@ function make(q,m,seed){
  let s=D.create(q,m,seed);D.twoWay(s);const rep=D.scout(s,1)[0];
  return {id:q.pid,name:q.name,pos:q.pos,r:q.role,t:q.org,s:q.org==='FA'?'F':'M',basis:q.basis,src:q.src,age:q.age+1,level:q.level,start:q.start,firstAge:q.age-(1994-q.start),sv:q.sv,opts:q.opt,initial:q.rate,pay:0,years:0,grade:rep.overall,grades:rep.grades,vol:q.total,used:false,md:0,active:0,recall:0,times:0,super:false,career:s,priorTeam:null}
 }
+function addDead(team,i,amount){
+ if(i<0||!amount)return;
+ while(team.dead.length<=i)team.dead.push(0);
+ team.dead[i]+=amount
+}
 function info(w,t=w.me){
  const a=club(w,t),team=w.teams[t],r=rules(w.year,w.day),act=a.filter(live),pitch=act.filter(p=>p.r==='P').length;
  const sums=Array.from({length:4},(_,i)=>a.reduce((v,p)=>v+(i>0&&p.ext&&p.ext.years>=i?p.ext.pay:p.years>i?p.pay:0),0)+(team.dead[i]||0));
@@ -47,7 +52,7 @@ function info(w,t=w.me){
 const note=(w,msg)=>{w.log.unshift([w.phase==='winter'?w.year+' 冬季':w.phase==='postseason'?w.year+' 季後賽':date(w.year,w.day),msg]);w.log.length=Math.min(w.log.length,300)};
 const M=(typeof require==='function'?require('./management'):management)({D,R,cap,min,club,info,note,check,rules});
 const E=(typeof require==='function'?require('./exchange'):exchange)({club,by,check,M,info,tradeGrade,deal,note,date,rules,min,H,cap,forty});
-const N=(typeof require==='function'?require('./negotiations'):negotiations)({E,check,by,club,min,market,ask,info,future,nextPay,forty,canExtend,M,note,cap,rules});
+const N=(typeof require==='function'?require('./negotiations'):negotiations)({E,check,by,club,min,market,ask,info,future,nextPay,forty,canExtend,M,note,cap,rules,addDead});
 function select(p,w){p.s='R';p.pay=p.pay||min(w.year);p.years=p.years||1}
 function start(data,me='LAN',seed=28){
  const w={v:5,ilRules:true,me,year:1995,day:0,phase:'season',teams:{},log:[],ps:[],seed,history:[]};
@@ -425,7 +430,7 @@ function outright(w,p){
   if([old,back].includes(w.me))note(w,p.name+' 通過讓渡，退回原球團');return
  }
  if(p.outright||p.sv>=516){
-  const team=w.teams[old];if(p.sv>=860){for(let i=0;i<p.years;i++)team.dead[i]+=p.pay;if(p.ext)for(let i=1;i<=p.ext.years;i++)team.dead[i]+=p.ext.pay}p.ext=null;
+  const team=w.teams[old];if(p.sv>=860){for(let i=0;i<p.years;i++)addDead(team,i,p.pay);if(p.ext)for(let i=1;i<=p.ext.years;i++)addDead(team,i,p.ext.pay)}p.ext=null;
   p.t='FA';p.s='F';p.years=0;p.pay=0;delete p.terms
  }else{p.s='M';p.outright=true}
  if(old===w.me)note(w,p.name+(p.s==='F'?' 選擇自由球員市場':' 通過讓渡並移出 40 人名單'))
@@ -734,14 +739,31 @@ function future(w,t=w.me){
  return {budget,pay,free:budget-pay}
 }
 function ask(p,w,years,fa=false){
- const y=w.year+(fa&&w.phase==='season'?0:1);
- const val=market(p,y),ctrl=cap(6-p.sv/172,0,years);
- return Math.max(min(y),R((fa?val*.94:(val*(years-ctrl)+salary(p,y)*ctrl)/years)*(.98+.02*years)/1000)*1000)
+ const y=w.year+(fa&&w.phase==='season'?0:1),val=market(p,y),baseMin=min(y);
+ if(fa){
+  const mult=years<=7?.94*(.98+.02*years):.94*Math.max(.82,1.12-(years-7)*.022-Math.max(0,p.age+years-36)*.01);
+  return Math.max(baseMin,R(val*mult/1000)*1000)
+ }
+ const farmWait=p.s==='M'?cap((7-cap(p.level||1,1,6))*.4,.4,2):0,svYrs=p.sv/172;
+ const ctrlLeft=Math.max(0,6-svYrs+farmWait);
+ const earlyMult=p.s==='M'?cap(.64-farmWait*.04,.56,.66):cap(.96-Math.max(0,6-svYrs)*.045,.69,.96);
+ let sum=0;
+ for(let k=0;k<years;k++){
+  const ageK=p.age+1+k,ageDecay=ageK>32?cap(1-(ageK-32)*.035,.58,1):1;
+  const effSv=svYrs+Math.max(0,k-farmWait);
+  if(k<farmWait||effSv<3)sum+=baseMin;
+  else if(effSv<6){
+   const arbFrac=cap(.42+(effSv-3)*.18,.35,.85);
+   sum+=Math.max(baseMin,k===0&&p.s!=='M'?salary(p,y)*.96:0,val*arbFrac*(p.s==='M'?.78:.92))
+  }else sum+=Math.max(baseMin,val*earlyMult*ageDecay)
+ }
+ const termAdj=ctrlLeft>=2?cap(1.02-Math.max(0,years-6)*.012,.9,1.02):years<=7?.98+.02*years:Math.max(.94,1.12-(years-7)*.018);
+ return Math.max(baseMin,R((sum/years)*termAdj/1000)*1000)
 }
 function canSign(w,p,years,amount){
  const fa=p.t==='FA';
  check(fa||canExtend(w,p),'無法提出新合約');
- check(Number.isInteger(years)&&years>0&&years<=7&&Number.isSafeInteger(amount)&&amount>0,'合約限 1～7 年及整數年薪');
+ check(Number.isInteger(years)&&years>0&&years<=30&&Number.isSafeInteger(amount)&&amount>0,'合約限 1～30 年及整數年薪');
  check(M.board(w).trust>=45||years<=3,'老闆信任低於 45，僅授權三年內合約');
  const price=ask(p,w,years,fa);check(amount>=price,'經紀人最低要求 $'+price.toLocaleString('en-US'));
  const i=info(w);if(fa)check(i.n40<40,'需要 40 人名單空位');
@@ -759,7 +781,7 @@ function r5(w,p,t){
  const c=info(w,t),old=p.t,fee=rules(w.year).fee;
  check(w.phase==='winter'&&!w.teams[t].picked&&w.teams[old]&&old!==t&&eligible(p,w.year),'目前無法透過 Rule 5 選進');
  check(c.n40<40&&c.free>=fee&&future(w,t).free>=min(w.year+1),'沒有名額或選秀預算');
- p.t=t;p.s='R';p.r5={from:old,fee,days:0};p.years=1;p.pay=0;p.arb=min(w.year+1);
+ p.t=t;p.s='R';p.r5={from:old,fee,days:0};p.years=1;p.pay=0;p.ext=null;delete p.terms;p.arb=min(w.year+1);
  w.teams[t].picked=true;w.teams[t].fees+=fee;w.teams[old].fees-=fee;
  if([old,t].includes(w.me))note(w,t+' 在 Rule 5 選入 '+old+' 的 '+p.name)
 }
@@ -786,7 +808,7 @@ function newYear(w,data){
  }
  for(const t in w.teams){
   const team=w.teams[t];team.budget=future(w,t).budget;
-  team.dead.shift();team.dead.push(0);team.dev=0;team.fees=0;team.picked=false
+  team.dead.shift();if(team.dead.length<10)team.dead.push(0);team.dev=0;team.fees=0;team.picked=false
  }
  for(const p of w.ps){
   if(p.s==='X')continue;

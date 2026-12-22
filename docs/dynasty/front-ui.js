@@ -68,7 +68,7 @@ const Front = (() => {
     return (
       '<div class="front28"><label>合約條款' +
       sel(
-        Object.entries(N.kinds).filter(([k]) => fa || current.sv >= 1032 || k === 'plain'),
+        Object.entries(N.kinds).filter(([k]) => fa || current.sv >= 1032 || k === 'plain' || k === 'team'),
         'kind28',
       ) +
       '</label>' +
@@ -76,7 +76,7 @@ const Front = (() => {
         '<label><input id="ntc28" type="checkbox"> 禁止交易</label><label><input id="defer28" type="checkbox"> 延付 20%</label>',
       ) +
       desc(
-        '選擇權適用於最後一年，跳脫權於合約過半時判定。延付額由簽約隊在合約期滿次年支付。' +
+        '選擇權適用於最後一年（須至少兩年），跳脫權於合約過半時判定。延付額由簽約隊在合約期滿次年支付。' +
           (fa ? '送出後到「交易與競標」查看對手報價。' : ''),
       ) +
       '</div>'
@@ -84,7 +84,7 @@ const Front = (() => {
   }
   function fields() {
     return {
-      years: +$('term').value,
+      years: Math.trunc(+$('term').value),
       pay: +$('amount').value,
       kind: $('kind28').value,
       ntc: $('ntc28').checked,
@@ -93,26 +93,79 @@ const Front = (() => {
   }
   function initTerms(p, fa) {
     const old = w.exchange.bids.find((r) => r.id === p.id)?.mine;
+    const termEl = $('term');
+    const presets = [...document.querySelectorAll('.termPresets28 [data-term]')];
     if (old) {
-      $('term').value = old.years;
+      termEl.value = old.years;
       $('kind28').value = old.kind;
       $('ntc28').checked = old.ntc;
       $('defer28').checked = old.defer;
     }
-    function price() {
-      const b = fields(),
-        pay = N.quote(w, p, b.years, b.kind, b.defer, b.ntc);
-      $('amount').value = pay;
-      $('ask').textContent =
-        '經紀人開價 ' +
-        money(pay) +
-        '／年 · ' +
-        b.years +
-        ' 年總額 ' +
-        money(pay * b.years) +
-        (fa ? '。符合開價仍需競標。' : '');
+    function syncPresets(years) {
+      for (const b of presets) b.classList.toggle('active', +b.dataset.term === years);
     }
+    function price() {
+      let b = fields();
+      if (!Number.isInteger(b.years) || b.years < 1) return;
+      if (b.years > 30) {
+        termEl.value = 30;
+        b = fields();
+      }
+      if (b.years < 2 && $('kind28').value !== 'plain') {
+        $('kind28').value = 'plain';
+        b = fields();
+      }
+      syncPresets(b.years);
+      const pay = N.quote(w, p, b.years, b.kind, b.defer, b.ntc);
+      $('amount').value = pay;
+      const startYear = w.year + Number(p.t !== 'FA' || w.phase === 'winter');
+      const endYear = startYear + b.years - 1;
+      const endAge = p.age + (endYear - w.year);
+      let detail = '';
+      if (!fa && p.sv < 1032) {
+        const marketNow = O.market(p, w.year + 1);
+        const farmWait = p.s === 'M' ? Math.min(2, Math.max(0.4, (7 - Math.min(6, Math.max(1, p.level || 1))) * 0.4)) : 0;
+        const ctrlYrs = Math.max(0, Math.round(6 - p.sv / 172 + farmWait));
+        detail =
+          p.s === 'M'
+            ? '農場新秀提前綁定：買斷約 ' +
+              ctrlYrs +
+              ' 年球團控制與後續自由市場，享早鳥長約折讓（現行市場行情 ' +
+              money(marketNow) +
+              '／年）。續約不會自動加入 40 人，屆滿規則五仍須手動保護。'
+            : p.sv < 516
+              ? '新秀期提前綁定：買斷約 ' +
+                ctrlYrs +
+                ' 年球團控制與後續自由市場，享早鳥長約折讓（現行市場行情 ' +
+                money(marketNow) +
+                '／年）。'
+              : '仲裁期提前續約：買斷剩餘受控年度並提前鎖定自由市場（現行市場行情 ' +
+                money(marketNow) +
+                '／年）。';
+      }
+      $('ask').innerHTML =
+        '經紀人開價 <b>' +
+        money(pay) +
+        '</b>／年 · ' +
+        b.years +
+        ' 年總額 <b>' +
+        money(pay * b.years) +
+        '</b>（至 ' +
+        endYear +
+        ' 季末 · ' +
+        endAge +
+        ' 歲）' +
+        (fa ? '。符合開價仍需競標。' : '') +
+        (detail ? '<small class="askNote28">' + esc(detail) + '</small>' : '');
+    }
+    termEl.oninput = price;
     for (const id of ['term', 'kind28', 'ntc28', 'defer28']) $(id).onchange = price;
+    for (const b of presets) {
+      b.onclick = () => {
+        termEl.value = b.dataset.term;
+        price();
+      };
+    }
     price();
     if (old) $('amount').value = old.pay;
   }
