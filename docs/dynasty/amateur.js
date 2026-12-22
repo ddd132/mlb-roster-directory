@@ -44,11 +44,14 @@ const Amateur=(()=>{
  }
  // Keep corrected signing years in one place for both scouting and lookup.
  const corrections={
-  593934:2009,660670:2014
+  608070:2009,593934:2009,660670:2014
  };
+ // Cleveland signed Ramírez in November 2009, before his 2011 minor league debut.
+ const joseRamirez=[608070,'José Ramírez',17,'3B','SR','Dominican Republic',1];
  const acuna=[660670,'Ronald Acuña Jr.',16,'RF','RR','Venezuela',1];
  function internationalRows(year,data){
   const rows=[...(I.add[year]||[]),...data[1]];
+  if(year===2009)rows.unshift(joseRamirez);
   if(year===2014)rows.unshift(acuna);
   return rows.filter(([id])=>!pros[id]).filter(([id])=>!corrections[id]||corrections[id]===year)
  }

@@ -60,7 +60,21 @@ const Progress = (() => {
   }
   function lock(value) {
     pending = value;
-    $('new').disabled = $('saveNow').disabled = $('localList').disabled = $('restore').disabled = value;
+    $('save').disabled = $('load').disabled = $('new').disabled = $('saveNow').disabled = $('localList').disabled = $('restore').disabled = value;
+  }
+  async function transfer(label, action) {
+    if (pending || working) return;
+    lock(true);
+    $('close').disabled = true;
+    try {
+      modal(label, '<p role="status">請稍候，完成前請勿關閉頁面。</p>');
+      await action();
+    } catch (e) {
+      modal('存檔操作失敗', '<p>' + esc(message(e)) + ' 原有存檔未變動。</p>');
+    } finally {
+      $('close').disabled = false;
+      lock(false);
+    }
   }
   function metadata(world, name = '') {
     const r = world.season.byTeam[world.me];
@@ -264,7 +278,13 @@ const Progress = (() => {
       entry = entries.find((a) => a.rev === rev);
       const m = entry || entries.find((a) => a.previous?.rev === rev)?.previous;
       if (!m) throw Error('清單已有更新，請重新整理。');
-      const value = await load(m);
+      lock(true);
+      let value;
+      try {
+        value = await load(m);
+      } finally {
+        lock(false);
+      }
       if (!current()) return;
       preview = { value, entry };
       modal(
@@ -336,6 +356,7 @@ const Progress = (() => {
   $('new').onclick = $('recoverNew').onclick = () => newGame();
   $('recoverImport').onclick = () => $('load').click();
   return {
+    transfer,
     resume,
     save,
     menu,

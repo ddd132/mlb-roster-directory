@@ -159,6 +159,12 @@ const October = (() => {
         if (mine)
           controls +=
             '<div class="actions">' + btn('gm-roster', '名單與輪值') + btn('gm-start', '手動戰術', 'go') + '</div>';
+        if (mine && !Season.eligible(w,w.me,mine.day).some(q => Season.positionsFor(q).includes('C'))) {
+          const sub = Season.catcherLoan(w,mine.day,O.priority);
+          controls += '<p>' + (sub
+            ? '本場將從' + (sub.s === 'M' ? '農場' : '40 人名單') + '借調 ' + esc(sub.name) + ' 蹲捕，原名單不變。'
+            : '本場沒有可用捕手，教練會安排野手應急蹲捕，守備能力暫時降低。') + '</p>';
+        }
         controls +=
           '<small>快速模擬</small><div class="actions">' +
           btn('po-day', '下一個比賽日', 'go') +

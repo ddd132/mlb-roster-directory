@@ -139,18 +139,24 @@ const DynastyStore = (() => {
     for (const year of years) await add(archive[year]);
     return { manifest: { format: 2, gzip, sizes, years, count: ps.length }, parts };
   }
-  async function unpack(header, parts) {
+  async function unpack(header, parts, fetchParts) {
     if (typeof header.json === 'string') return JSON.parse(header.json);
     const { format, gzip, sizes, years, count } = header;
     if (format !== 2 || !sizes?.length || !Array.isArray(years)) throw missing();
     if (gzip && typeof DecompressionStream !== 'function') throw Error('需要支援 gzip 的瀏覽器才能讀取這份存檔。');
-    let at = 0,
+    let at = 0, consumed = 0,
       world;
     const offset = sizes.length - years.length;
     for (let i = 0; i < sizes.length; i++) {
       const bytes = new Uint8Array(sizes[i]);
       for (let j = 0; j < bytes.length; ) {
-        const next = parts[at++];
+        if (fetchParts && at === parts.length) {
+          parts = await fetchParts(consumed);
+          at = 0;
+        }
+        const next = parts[at];
+        consumed++;
+        parts[at++] = null;
         if (!next?.length || j + next.length > bytes.length) throw missing();
         bytes.set(next, j);
         j += next.length;
@@ -166,22 +172,24 @@ const DynastyStore = (() => {
     return world;
   }
   async function load(m) {
-    const { header, parts } = await retryRead((retry) =>
+    const header = await retryRead((retry) =>
       transaction([body], 'readonly', (tx, read, set) => {
         const store = tx.objectStore(body);
-        // A fresh connection and a keyed cursor provide a second path for old large records.
         read(retry ? store.openCursor(m.rev) : store.get(m.rev), (result) => {
           const header = retry ? result?.value : result;
           if (!header || header.rev !== m.rev) throw missing();
-          if (typeof header.json === 'string') return set({ header });
-          read(store.getAll(range(m.rev)), (parts) => {
-            if (!parts.length) throw missing();
-            set({ header, parts });
-          });
+          set(header);
         });
       }),
     );
-    return unpack(header, parts);
+    // Each revision is immutable. Fetch at most 4 MiB per transaction, so
+    // decompression never holds a second complete copy of a long career.
+    return unpack(header, [], (offset) => retryRead(() =>
+      transaction([body], 'readonly', (tx, read, set) => {
+        const keys = IDBKeyRange.bound([m.rev, offset], [m.rev, offset + 7]);
+        read(tx.objectStore(body).getAll(keys), set);
+      }),
+    ));
   }
 
   function removeRevision(store, rev) {
@@ -218,7 +226,10 @@ const DynastyStore = (() => {
           return;
         }
         const store = tx.objectStore(body);
-        packed.parts.forEach((part, i) => store.add(part, [row.rev, i]));
+        packed.parts.forEach((part, i) => {
+          store.add(part, [row.rev, i]);
+          packed.parts[i] = null;
+        });
         store.add({ ...packed.manifest, rev: row.rev }, row.rev);
         index.add(row, row.rev);
         if (current) {
@@ -237,5 +248,134 @@ const DynastyStore = (() => {
     row.previous = unchanged && target.previous ? target.previous : target ? { ...target, previous: null } : null;
     return update(target, packed, row);
   }
-  return { list, load, write, remove, select: (target) => update(target) };
+  // Keep the portable format as one JSON object (optionally one gzip member).
+  // Only stringify a batch of players or one season at a time.
+  function* fragments(world) {
+    const { ps, archive, ...core } = world;
+    const start = JSON.stringify(core);
+    yield start.slice(0, -1) + (start.length > 2 ? ',' : '') + '"ps":[';
+    for (let i = 0; i < ps.length; i += 128)
+      yield (i ? ',' : '') + JSON.stringify(ps.slice(i, i + 128)).slice(1, -1);
+    yield '],"archive":{';
+    let comma = '';
+    for (const year of Object.keys(archive)) {
+      const value = JSON.stringify(archive[year]);
+      if (value === undefined) continue;
+      yield comma + JSON.stringify(year) + ':' + value;
+      comma = ',';
+    }
+    yield '}}';
+  }
+  async function portable(world) {
+    const zip = typeof CompressionStream === 'function' && typeof DecompressionStream === 'function';
+    const encoder = new TextEncoder(), iterator = fragments(world);
+    let last = performance.now();
+    const stream = new ReadableStream({
+      async pull(controller) {
+        if (performance.now() - last > 30) {
+          await yieldTask();
+          last = performance.now();
+        }
+        const item = iterator.next();
+        if (item.done) controller.close();
+        else controller.enqueue(encoder.encode(item.value));
+      },
+    });
+    const file = await new Response(zip ? stream.pipeThrough(new CompressionStream('gzip')) : stream,
+      { headers: { 'Content-Type': zip ? 'application/octet-stream' : 'application/json' } }).blob();
+    return { file, zip };
+  }
+
+  // Split only at JSON member boundaries. JSON.parse still validates each
+  // member, including escaped quotes and nested structures inside box scores.
+  async function readFile(file) {
+    const zip = new Uint8Array(await file.slice(0, 1).arrayBuffer())[0] === 31;
+    if (zip && typeof DecompressionStream !== 'function') throw Error('請用支援 gzip 的新版瀏覽器開啟。');
+    const source = file.stream();
+    const reader = (zip ? source.pipeThrough(new DecompressionStream('gzip')) : source).getReader();
+    const decoder = new TextDecoder('utf-8', { fatal: true }), world = {};
+    let group = '', depth = 0, quoted = false, escaped = false, ended = false;
+    let part = '', first = true, completedGroup = false, last = performance.now();
+    const invalid = () => { throw new SyntaxError('存檔內容不完整或格式錯誤。'); };
+    function finish(closing) {
+      if (completedGroup) {
+        if (part.trim()) invalid();
+        completedGroup = false;
+      } else if (!part.trim()) {
+        if (!first || !closing) invalid();
+      } else if (group === 'ps') world.ps.push(JSON.parse(part));
+      else {
+        const obj = JSON.parse('{' + part + '}');
+        const keys = Object.keys(obj);
+        if (keys.length !== 1 || keys[0] === '__proto__') invalid();
+        (group ? world.archive : world)[keys[0]] = obj[keys[0]];
+      }
+      part = '';
+      first = false;
+    }
+    function feed(text) {
+      let start = 0;
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (quoted) {
+          if (escaped) escaped = false;
+          else if (c === '\\') escaped = true;
+          else if (c === '"') quoted = false;
+          continue;
+        }
+        if (!depth) {
+          if (/\s/.test(c)) continue;
+          if (ended || c !== '{') invalid();
+          depth = 1;
+          start = i + 1;
+        } else if (c === '"') quoted = true;
+        else if (c === '{' || c === '[') {
+          if (depth === 1 && !completedGroup) {
+            part += text.slice(start, i);
+            start = i;
+            if ((c === '[' && /^\s*"ps"\s*:\s*$/.test(part)) ||
+                (c === '{' && /^\s*"archive"\s*:\s*$/.test(part))) {
+              group = c === '[' ? 'ps' : 'archive';
+              world[group] = group === 'ps' ? [] : {};
+              first = true;
+              part = '';
+              start++;
+            }
+          }
+          depth++;
+        } else if (c === ',' || c === '}' || c === ']') {
+          if (depth === (group ? 2 : 1)) {
+            part += text.slice(start, i);
+            start = i + 1;
+            finish(c !== ',');
+            if (c !== ',') {
+              if (c !== (group === 'ps' ? ']' : '}')) invalid();
+              if (group) {
+                group = '';
+                completedGroup = true;
+              } else ended = true;
+            }
+          }
+          if (c !== ',') depth--;
+        }
+      }
+      if (depth) part += text.slice(start);
+    }
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        feed(decoder.decode(value, { stream: !done }));
+        if (done) break;
+        if (performance.now() - last > 30) {
+          await yieldTask();
+          last = performance.now();
+        }
+      }
+      if (!ended) invalid();
+      return world;
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+  }
+  return { portable, readFile, list, load, write, remove, select: (target) => update(target) };
 })();

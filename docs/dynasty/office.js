@@ -9,6 +9,8 @@ const R=Math.round,cap=(x,a,b)=>Math.min(b,Math.max(a,x));
 const mins=[109,109,150,170,200,200,200,200,300,300,316,327,380,390,400,400,414,480,490,500,507.5,507.5,535,545,555,563.5,570.5,700,720,740,760,780];
 const min=y=>y<=2026?mins[y-1995]*1000:R(780000*1.03**(y-2026));
 const club=(w,t=w.me)=>w.ps.filter(p=>p.t===t),live=p=>p.s==='A',forty=p=>['A','R'].includes(p.s)||p.s==='I'&&p.ilType!==60;
+const onRoster=p=>['A','R','I'].includes(p.s);
+const canExtend=(w,p)=>p?.t===w.me&&onRoster(p)&&p.years===1&&!p.ext&&!p.r5&&p.arb==null;
 const by=(w,id)=>w.ps.find(p=>p.id===Number(id)),check=(ok,reason)=>{if(!ok)throw Error(reason)};
 const status={I:'傷兵名單',A:'大聯盟',R:'40 人預備',M:'農場',F:'自由球員',D:'指定讓渡',W:'讓渡中',X:'退休'};
 const codes={LAN:'LAD',NYA:'NYY',NYN:'NYM',CHN:'CHC',CHA:'CWS',SFN:'SF',SDN:'SD',SLN:'STL',KCA:'KC',ML4:'MIL',FLO:'FLA'};
@@ -45,7 +47,7 @@ function info(w,t=w.me){
 const note=(w,msg)=>{w.log.unshift([w.phase==='winter'?w.year+' 冬季':w.phase==='postseason'?w.year+' 季後賽':date(w.year,w.day),msg]);w.log.length=Math.min(w.log.length,300)};
 const M=(typeof require==='function'?require('./management'):management)({D,R,cap,min,club,info,note,check,rules});
 const E=(typeof require==='function'?require('./exchange'):exchange)({club,by,check,M,info,tradeGrade,deal,note,date,rules,min,H,cap,forty});
-const N=(typeof require==='function'?require('./negotiations'):negotiations)({E,check,by,club,min,market,ask,info,future,nextPay,forty,M,note,cap,rules});
+const N=(typeof require==='function'?require('./negotiations'):negotiations)({E,check,by,club,min,market,ask,info,future,nextPay,forty,canExtend,M,note,cap,rules});
 function select(p,w){p.s='R';p.pay=p.pay||min(w.year);p.years=p.years||1}
 function start(data,me='LAN',seed=28){
  const w={v:5,ilRules:true,me,year:1995,day:0,phase:'season',teams:{},log:[],ps:[],seed,history:[]};
@@ -165,7 +167,7 @@ function retention(w){
   if(!personal(w,p))continue;
   const reasons=[];
   if(!winter){
-   if(pendingFA(w,p)||p.s==='I'&&p.ilType===60&&p.years===1&&!p.ext&&!p.r5&&contract(w,p).fa===w.year+1)reasons.push('fa');
+   if(pendingFA(w,p))reasons.push('fa');
    if(p.s==='M'&&p.minorDeal<=w.year&&!p.years&&!p.ext)reasons.push('minor');
    const b=p.terms;
    if(!p.ext&&p.years>=2&&(b?.kind==='player'&&p.years===2||b?.kind==='exit'&&w.year===b.start+Math.ceil(b.years/2)-1))reasons.push('optOut');
@@ -181,7 +183,7 @@ function retention(w){
  return risks
 }
 function pendingFA(w,p){
- return w.phase!=='winter'&&p.t===w.me&&forty(p)&&p.years===1&&!p.ext&&p.arb==null&&
+ return w.phase!=='winter'&&p.t===w.me&&onRoster(p)&&p.years===1&&!p.ext&&p.arb==null&&
   (!p.r5||p.r5.days+rules(w.year).len-w.day>=90)&&contract(w,p).fa===w.year+1
 }
 // The board and roster planner must use the same scouting report and tie breakers.
@@ -402,6 +404,7 @@ function executeTrade(w,x){
 function waive(w,p,consent=false){check(p.t!==w.me||consent,'讓渡須經本人確認');p.s='W';p.due=w.day+2}
 function outright(w,p){
  const old=p.t;
+ delete p.ilType;
  if(p.r5){
   const back=p.r5.from,fee=R(p.r5.fee/2);p.t=back;if(w.teams[back].retiredNumbers?.includes(p.jerseyNumber))H.init(w);p.s='M';p.r5=null;p.years=0;p.pay=0;
   w.teams[old].fees-=fee;w.teams[back].fees+=fee;
@@ -417,6 +420,12 @@ function claim(w,p,to){
  check(p.s==='W'&&p.t!==to,'無法申領');
  const c=info(w,to);check(c.n40<40&&c.free>=p.pay,'沒有 40 人空間或預算');
  const must=p.r5||p.sv>=860||(!p.opts&&!p.used);
+ if(p.ilType&&w.phase==='season'&&w.season.usage[p.id]?.until>w.day){
+  p.t=to;p.s='I';p.due=null;p.recall=0;
+  if(w.teams[to].retiredNumbers?.includes(p.jerseyNumber))H.init(w);
+  return
+ }
+ delete p.ilType;
  if(must)check(c.n<c.limit&&(p.r!=='P'||c.pitch<c.pitchLimit),'申領需要大聯盟空位');
  p.t=to;p.s=must?'A':'R';if(w.teams[to].retiredNumbers?.includes(p.jerseyNumber))H.init(w);p.due=null;p.recall=0
 }
@@ -717,7 +726,7 @@ function ask(p,w,years,fa=false){
 }
 function canSign(w,p,years,amount){
  const fa=p.t==='FA';
- check(fa||p.t===w.me&&forty(p)&&p.years===1&&!p.ext&&p.arb==null,'無法提出新合約');
+ check(fa||canExtend(w,p),'無法提出新合約');
  check(Number.isInteger(years)&&years>0&&years<=7&&Number.isSafeInteger(amount)&&amount>0,'合約限 1～7 年及整數年薪');
  check(M.board(w).trust>=45||years<=3,'老闆信任低於 45，僅授權三年內合約');
  const price=ask(p,w,years,fa);check(amount>=price,'經紀人最低要求 $'+price.toLocaleString('en-US'));
@@ -861,7 +870,7 @@ function doAction(w,d,x){
   note(w,p.name+(p.focusTeam?' · 列為重點培養':' · 取消重點培養'));return
  }
  case 'playoffs':{
-  Season.playPostseason(w,d,D,x);
+  Season.playPostseason(w,{...d,priority},D,x);
   const p=w.season.post;
   if(p.winner){
    const r=w.season.series;
@@ -896,18 +905,19 @@ function doAction(w,d,x){
   check(c.free>=Math.max(0,r.min-p.pay),'預算不足');select(p,w);msg='加入 40 人名單';break;
  case 'restore':restore(w,p);msg='移出傷兵名單';break;
  case 'withdraw':
-  check(p.s==='D'&&c.n40<40,'撤回 DFA 需要 40 人空位');
+  check(p.s==='D'&&(p.ilType===60||c.n40<40),'撤回 DFA 需要 40 人空位');
+  if(p.ilType){p.s='I';p.due=null;msg='撤回 DFA，回到原傷兵名單';break}
   check(c.n<r.limit&&(p.r!=='P'||c.pitch<r.pitch),'需一軍空位才能撤回');
   p.s='A';p.due=null;msg='撤回 DFA';break;
  case 'direct':
-  check(w.phase==='season'&&['A','R'].includes(p.s),'限球季中的一軍或 40 人預備球員');
-  waive(w,p,x.consent===true);msg='移出 40 人名單，進入兩日讓渡期';break;
+  check(w.phase==='season'&&onRoster(p),'限球季中的一軍、40 人預備或傷兵球員');
+  waive(w,p,x.consent===true);msg='進入兩日讓渡期';break;
  case 'waivePending':{
   const pending=club(w).filter(q=>q.s==='D');
   check(pending.length,'沒有待處理的 DFA 球員');
   for(const q of pending)waive(w,q,x.consent===true);
   msg='一併啟動兩日讓渡 · '+pending.map(q=>q.name).join('、');break}
- case 'dfa':check(w.phase==='season'&&['R','A'].includes(p.s),'本版僅在球季中處理 DFA');check(x.consent===true,'DFA 須經本人確認');p.s='D';p.due=w.day+r.dfa;msg='DFA，期限 '+date(w.year,p.due);break;
+ case 'dfa':check(w.phase==='season'&&onRoster(p),'限球季中的一軍、40 人預備或傷兵球員');check(x.consent===true,'DFA 須經本人確認');p.s='D';p.due=w.day+r.dfa;msg='DFA，期限 '+date(w.year,p.due);break;
  case 'waive':check(p.s==='D','尚未 DFA');waive(w,p,x.consent===true);msg='進入兩日讓渡期';break;
  case 'claim':claim(w,p,t);msg='申領成功，承接合約';break;
  case 'sign':{
@@ -987,6 +997,6 @@ function migrate(raw,detached=false,model){
  }
  E.init(w);E.prune(w);Season.syncFields(w);H.init(w);H.history(w);validate(w);return w
 }
-return {M,E,N,contract,pendingFA,personal,ownRecruit,retention,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,eligible,rule5Years,boardRows,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
+return {M,E,N,contract,pendingFA,personal,ownRecruit,retention,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,onRoster,canExtend,eligible,rule5Years,boardRows,priority,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
 })();
 if(typeof module==='object')module.exports=Office;

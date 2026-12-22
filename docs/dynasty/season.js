@@ -146,10 +146,13 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
   if(promote(gap.position,p=>canField(p,gap.position),keep))return rebuild();
   // Emergency defense uses only a player already on the active roster.
   if(hitters.length<9&&gap.position!=='DH'&&promote('DH',p=>canField(p,'DH'),hitters.map(p=>p.id)))return rebuild();
-  if(gap.position==='C')throw Object.assign(Error(t+' 缺少可蹲捕的捕手，請調整名單。'),{rosterPause:true,team:t});
-  // Emergency utility duty is limited to unclassified bats. Never invent a catcher.
+  const emergencyDefense=s.october&&(t!==w.me||gap.position==='C');
+  if(gap.position==='C'&&!emergencyDefense)throw Object.assign(Error(t+' 缺少可蹲捕的捕手，請調整名單。'),{rosterPause:true,team:t});
+  // Prefer unclassified bats for emergency duty.
   const unused=hitters.filter(p=>!lineup.some(x=>x.id===p.id)&&(
    p.emergencyBat||['DH','?'].includes(p.position)&&!originals(active.find(q=>q.id===p.id)).length));
+  // Last resort after postseason depth repair: a spare bat with a game-only fielding penalty.
+  if(emergencyDefense&&!unused.length)unused.push(...hitters.filter(p=>!lineup.some(x=>x.id===p.id)&&p.position!=='TWP'));
   const emergencyOF=t===w.me&&isOutfield(gap.position);
   const id=unused.sort((a,b)=>emergencyOF?b.speed-a.speed||a.id-b.id:Number(b.position==='?')-Number(a.position==='?'))[0]?.id;
   if(!id&&hitters.length<9&&(t!==w.me||s.october)){
@@ -176,11 +179,26 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
   if(!id)throw Object.assign(Error(t+' 無法組成九人打線，缺少 '+gap.position+'（第 '+day+' 天）'),{rosterPause:true,team:t});
   const i=hitters.findIndex(p=>p.id===id);
   const backupBat={...hitters[i],fieldPositions:[...hitters[i].fieldPositions,gap.position]};
-  if(emergencyOF){
+  if(emergencyOF||emergencyDefense){
    const base=fieldingSkill(backupBat,gap.position);
-   backupBat.fielding={...backupBat.fielding,[gap.position]:{...base,range:base.range-.029,errorRate:base.errorRate+.029*.23}}
+   backupBat.fielding={...backupBat.fielding,[gap.position]:{...base,range:base.range-.029,errorRate:base.errorRate+.029*.23,
+    ...(gap.position==='C'?{framing:-.003,blocking:-.002,throwing:-.002}:{})}}
   }
   hitters[i]=pool.players[id]=backupBat;
+ }
+ const restedArm=p=>day-(s.usage[p.id]?.lastStart??-10)>=5&&!restingReliever(s.usage[p.id],day);
+ // If every arm is injured or resting, use only spare, healthy bench bats.
+ // Give them replacement pitching rates, never their batting ratings.
+ if(s.october&&t!==w.me&&arms.filter(restedArm).length<2){
+  const spare=hitters.filter(p=>!startingBats.includes(p.id)&&p.position!=='TWP'&&!p.emergencyBat&&restedArm(p))
+   .sort((a,b)=>Number(a.position==='C')-Number(b.position==='C')||a.hitting.ability-b.hitting.ability);
+  for(const bat of spare){
+   if(arms.filter(restedArm).length>=3)break;
+   const rates=convert([.09,.13,.055,.22]);
+   const pitching={...bat.pitching,ability:5,rates,splits:{L:{rates},R:{rates}}};
+   hitters.splice(hitters.indexOf(bat),1);
+   arms.push(pool.players[bat.id]={...bat,position:'RP',roles:['pitching'],pitching});
+  }
  }
  const priority=p=>p.position==='TWP'||focus.has(p.id);
  if(plan)for(const q of arms)if(!canStart(q)&&['SP','SW'].includes(plan.role[q.id])){
@@ -189,6 +207,11 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
  const sp=arms.filter(q=>canStart(q)&&!bull(plan?.role[q.id])).sort((a,b)=>Number(b.id===w.chosenStarter)-Number(a.id===w.chosenStarter)||Number(priority(b))-Number(priority(a))||b.pitching.ability-a.pitching.ability);
  const club={name:w.teams[t].name,games:r.w+r.l,opening:active.map(p=>p.id),lastDay:r.lastDay,startingOuts:r.startingOuts,bullpenOuts:r.bullpenOuts};
  const config={rotation:sp.slice(0,s.october?4:5).map(p=>p.id),lineup:POSITIONS.map(position=>({position,id:null})),bench:[],strategy:w.teams[t].board.team.manager?.style===0?'leverage':'rest'};
+ // With no rested relief depth, release extra rested starters for long relief.
+ if(s.october&&t!==w.me){
+  const first=sp.find(restedArm);
+  if(first&&arms.filter(p=>!canStart(p)&&restedArm(p)).length<2)config.rotation=[first.id];
+ }
  if(plan)manage(w,arms,config,club,plan);
  if(t===w.me)config.dynastyPositions=s.october?w.teams[t].strategyPO?.positions:current.positions;
  if(s.october&&t===w.me){
@@ -198,7 +221,6 @@ function prepare(w,t,ctx,depth,register,loans=new Set()){
  }
  const ids=a=>a.map(p=>p.id);
  const starter=()=>leagueStarter(ids(arms),config,pool,s.usage,{day,clubs:[club],postseason:s.october},0);
- const restedArm=p=>day-(s.usage[p.id]?.lastStart??-10)>=5&&!restingReliever(s.usage[p.id],day);
  let starterId;
  try{starterId=starter().starter}catch(e){
   if(!e.message.includes('沒有可用先發投手'))throw e;
@@ -444,8 +466,8 @@ export function beginPlayoffs(w){
  w.phase='postseason';
  return true
 }
-import {rosterDay,eligible} from './roster-po.js?v=37';
-export {eligible,autoRoster,quota,registerPO} from './roster-po.js?v=37';
+import {rosterDay,eligible} from './roster-po.js?v=41';
+export {eligible,autoRoster,quota,registerPO,catcherLoan} from './roster-po.js?v=41';
 const isStarter=q=>q.r==='P'&&(q.pos==='SP/DH'||q.career.units[0].mu[4]>=49);
 export function availableStarters(w){
  const p=w.season.post,game=nextGames(p).find(g=>g.pair.includes(w.me));
@@ -461,9 +483,9 @@ export function availableStarters(w){
 function playOctoberDate(w,d,D,p,choice){
  const fixtures=nextGames(p),day=fixtures[0].day,playing=new Set(fixtures.flatMap(x=>x.pair));
  const first=p.results.length;
- // Build temporary depth charts from healthy 40-man players. Emergency coverage
+ // Build game-only depth charts, including any emergency catcher. Emergency coverage
  // changes only these copies and cannot spend options, service days or payroll.
- const ps=rosterDay(w,p,fixtures,day,choice);
+ const ps=rosterDay(w,p,fixtures,day,choice,d.priority);
  const post={...w,ps,day,season:p,seed:w.seed+'-October',chosenStarter:choice};
  function cover(t,role,candidates){
   if(role==='備援投手'||!candidates.length)return false;

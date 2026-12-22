@@ -1,3 +1,4 @@
+import { restingReliever } from '../draft/lineup.js?v=36';
 import { starter, bull } from './arms.js?v=34';
 import { coverBats, positionsFor, validatePositions } from './positions.js?v=37';
 export { positionsFor };
@@ -52,6 +53,36 @@ export function autoRoster(w, t, day, choice) {
   if (chosen.size < n && w.year < 2022) pick(() => true, n - chosen.size, pitching);
   return [...chosen];
 }
+const catches = q => q.r === 'B' && positionsFor(q).includes('C');
+// A game-only loan never adds a player to the cutoff or series registration.
+export function catcherLoan(w, day, priority) {
+  const p = w.season.post;
+  const club = w.ps.filter(q => q.t === w.me);
+  const options = club.filter(q => ['A','R','M'].includes(q.s) && catches(q) &&
+    !(q.recall > day) && !(p.usage[q.id]?.until > day) &&
+    (p.banned?.[q.id] || 0) < p.rounds.length && w.teams[w.me].arms?.role?.[q.id] !== 'OFF');
+  const compare = (a,b) => b.level - a.level || b.grade - a.grade || a.id - b.id;
+  const reserve = options.filter(q => q.s !== 'M').sort(compare)[0];
+  if (reserve || !options.length) return reserve;
+  return priority?.(w,club).find(q => options.includes(q)) || options.sort(compare)[0];
+}
+function coverCatcher(w, team, eligiblePlayers, day, priority) {
+  if (team.some(catches)) return;
+  const sub = eligiblePlayers.filter(catches).sort((a,b) => b.grade - a.grade || a.id - b.id)[0]
+    || catcherLoan(w, day, priority);
+  if (!sub) return; // prepare() will use an emergency receiver.
+  if (team.length >= quota(w.year)) {
+    const plan = w.teams[w.me].strategyPO || {};
+    const protectedBat = q => !!plan.positions?.[q.id] || !!plan.order?.includes(q.id);
+    const gaps = coverBats([...team,sub]).gaps.length;
+    const drop = team.filter(q => q.r === 'B')
+      .sort((a,b) => Number(protectedBat(a)) - Number(protectedBat(b)) || a.grade - b.grade || a.id - b.id)
+      .find(q => coverBats([...team.filter(x => x !== q),sub]).gaps.length === gaps);
+    if (!drop) return;
+    team.splice(team.indexOf(drop),1);
+  }
+  team.push(sub);
+}
 export function registerPO(w, x, game) {
   if (!game) throw Error('本隊尚無系列賽');
   const p = w.season.post,
@@ -67,7 +98,7 @@ export function registerPO(w, x, game) {
     players.filter((q) => q.r === 'B').length < 9 ||
     players.filter((q) => q.r === 'P').length < 4 ||
     (w.year >= 2022 && players.filter((q) => q.r === 'P' && q.pos !== 'SP/DH').length > 13) ||
-    !players.some((q) => positionsFor(q).includes('C')) ||
+    (a.some(catches) && !players.some(catches)) ||
     !players.some((q) => q.r === 'P' && starter(q))
   )
     throw Error('請確認資格、人數、捕手與投手配置');
@@ -100,7 +131,75 @@ export function registerPO(w, x, game) {
     order: x.order || [],
   };
 }
-export function rosterDay(w, p, fixtures, day, choice) {
+// Repair only the AI's game-day copies. Keep series registrations, options
+// and the user's manual plan intact, including when replaying a live game.
+function repairDepth(w, t, team, eligiblePlayers, day) {
+  const p = w.season.post, limit = quota(w.year);
+  const regular = new Set(eligiblePlayers.map(q => q.id));
+  const reserves = eligiblePlayers.concat(w.ps.filter(q =>
+    q.t === t && !regular.has(q.id) && ['A','R'].includes(q.s) &&
+    !(p.usage[q.id]?.until > day) && !(q.recall > day) &&
+    (p.banned?.[q.id] || 0) < p.rounds.length && w.teams[t].arms?.role[q.id] !== 'OFF'
+  )).filter(q => !team.includes(q)).sort((a,b) =>
+    Number(regular.has(b.id)) - Number(regular.has(a.id)) ||
+    b.grade - a.grade || a.id - b.id);
+  const pitcher = q => q.r === 'P';
+  const fresh = q => pitcher(q) && day - (p.usage[q.id]?.lastStart ?? -10) >= 5 &&
+    !restingReliever(p.usage[q.id], day);
+  const start = q => fresh(q) && starter(q);
+  const relief = q => fresh(q) && !starter(q);
+  function insert(q, keep) {
+    const atCap = pitcher(q) && team.filter(x => pitcher(x) && x.pos !== 'SP/DH').length >= 13;
+    if (team.length >= limit || atCap) {
+      const drop = team.filter(x => !keep.has(x.id) && (!atCap || (pitcher(x) && x.pos !== 'SP/DH')))
+        .sort((a,b) => Number(pitcher(b) === pitcher(q)) - Number(pitcher(a) === pitcher(q)) ||
+          Number(fresh(a)) - Number(fresh(b)) || a.grade - b.grade)[0];
+      if (!drop) return false;
+      team.splice(team.indexOf(drop), 1);
+    }
+    team.push(q);
+    reserves.splice(reserves.indexOf(q), 1);
+    return true;
+  }
+  // Re-solve all positions: one addition can free a utility player for another base.
+  const defense = a => coverBats(a.filter(q => !pitcher(q)));
+  let fit = defense(team);
+  while (fit.gaps.length) {
+    const sub = reserves.find(q => !pitcher(q) && defense([...team,q]).gaps.length < fit.gaps.length);
+    if (!sub) break;
+    const keep = new Set(fit.assigned.keys());
+    const ace = team.find(start);
+    if (ace) keep.add(ace.id);
+    if (!insert(sub, keep)) break;
+    fit = defense(team);
+  }
+  // Even if there is no natural defender, supply nine distinct bats.
+  const keep = new Set(fit.assigned.keys());
+  for (const q of [...team,...reserves]) {
+    if (keep.size >= 9) break;
+    if (!pitcher(q) && (team.includes(q) || insert(q, keep))) keep.add(q.id);
+  }
+  const ace = team.find(start) || reserves.find(start);
+  if (ace && (team.includes(ace) || insert(ace, keep))) keep.add(ace.id);
+  const pen = team.filter(relief);
+  for (const q of pen) keep.add(q.id);
+  for (const q of reserves.filter(relief)) {
+    if (!regular.has(q.id) && pen.length >= 4) break;
+    if (pen.length >= 5 || !insert(q, keep)) break;
+    pen.push(q);
+    keep.add(q.id);
+  }
+  if (pen.length < 2) {
+    for (const q of team.filter(fresh)) keep.add(q.id);
+    let depth = team.filter(fresh).length;
+    for (const q of reserves.filter(start)) {
+      if (depth >= 4 || !insert(q, keep)) break;
+      keep.add(q.id);
+      depth++;
+    }
+  }
+}
+export function rosterDay(w, p, fixtures, day, choice, priority) {
   const r = p.rounds.at(-1),
     out = [];
   r.rosters ??= {};
@@ -110,9 +209,12 @@ export function rosterDay(w, p, fixtures, day, choice) {
     const team = ids.map((id) => a.find((q) => q.id === id)).filter(Boolean);
     for (const id of ids.slice())
       if (!team.some((q) => q.id === id)) {
+        const old = w.ps.find((q) => q.id === id);
+        if (!old) continue;
+        // Do not ban the only injured catcher just to register an unrelated bat.
+        if (t === w.me && catches(old) && !a.some(catches)) continue;
         const need = coverBats(team).gaps;
-        const old = w.ps.find((q) => q.id === id),
-          sub = a
+        const sub = a
             .filter((q) => !ids.includes(q.id) && q.r === old.r)
             .sort((x, y) => (need.length && old.r === 'B' ? coverBats([...team,x]).gaps.length - coverBats([...team,y]).gaps.length : 0)
               || Number(y.pos === old.pos) - Number(x.pos === old.pos) || y.grade - x.grade)[0];
@@ -123,6 +225,8 @@ export function rosterDay(w, p, fixtures, day, choice) {
           (r.replacements ??= []).push({ day, t, id, to: sub.id });
         }
       }
+    if (t !== w.me) repairDepth(w, t, team, a, day);
+    else coverCatcher(w, team, a, day, priority);
     out.push(...team.map((q) => ({ ...q, s: 'A' })));
   }
   return out;
