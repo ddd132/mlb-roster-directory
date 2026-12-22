@@ -235,7 +235,7 @@ function cmd(k){
  if(k==='yes'){const fresh=imported===candidate;
  const switchTeam=!fresh&&(w.me!==candidate.me||w.dismissed),finish=!fresh&&!winter()&&candidate.phase==='winter';
  undo=fresh?null:w;w=candidate;imported=null;Progress.save(fresh);
- if(fresh){resetStats();view=october()?'october':'roster';candidate=null;close();jump('A');render();showGame();window.scrollTo(0,0);return}
+ if(fresh){current=null;resetStats();view=october()?'october':'roster';candidate=null;close();jump('A');render();showGame();window.scrollTo(0,0);return}
  if(undo.year!==w.year||switchTeam||undo.day>w.day)resetStats();candidate=null;close();if(Amateur.gate(w)&&!Amateur.gate(undo)&&!switchTeam){resetRecruit();view='recruit'}else if(switchTeam){view='roster';jump('A')}else if(october()&&undo.phase!=='postseason'){resetStats();view='october'}else if(finish)view='owner';else if(view==='recruit'&&O.info(w).n>O.rules(w.year,w.day).limit)view='roster';else if(undo.phase==='winter'&&!winter())view='roster';render();
  const due=my().find(p=>p.s==='D'&&(p.due<=w.day||w.day+1>=O.rules(w.year).len));
  if(due&&!w.dismissed)player(due);
@@ -278,15 +278,39 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-c]'),row=e
 $('close').onclick=close;
 $('help').onclick=()=>modal('總經理的權限與規則','<h3>你負責人事與經營</h3><p>先到「老闆考核」查看目標，再到「教練與主管」調整人選和部門經費。你決定登錄、40 人保護、交易、自由市場與資源配置。點選本隊球員可設為重點培養，教練團會優先安排出賽。若多人競爭同一位置，仍須依守位和負荷調度。老闆依球團規模設定年度預算。每次推進依日程逐場模擬。請到「戰績與賽程」看比分，或從「球員數據」切換投打與守備。1995 年每隊 144 場、2020 年 60 場，其餘球季 162 場。1997 年起加入跨聯盟賽程，2013 年太空人轉入美西，賽程依年代模擬生成，兩聯盟均用 DH，例行賽結束後進入「季後賽」，依年代決定外卡與種子。「先發野手」可設定基本先發。教練會自動安排傷停補位、輪休及歸隊。若一軍額滿，優先下放可合法調回的替補。若仍無空間，請至傷兵名單處理。「當前出賽陣容」可臨時換人或交給教練，不會清除基本先發。「投手調度」可排先發順位、指定固定後援與替補。季後賽可指定下一場先發、逐打席下戰術，或快速模擬一天、整輪或直到封王。兩聯盟冠軍打七戰四勝制世界大賽，確認進入休季後結算合約。歷史投打慣用手與球種不足處用模型估計，推進日曆時如有名額，優先從隊內新秀榜補足一軍及 40 人。隊內名次與層級各占一半，受預算、召回期、投手上限和守位需求限制。留給 60 天傷兵、待處理 DFA 的名額不會自動填滿。單場臨時守位或投手支援不改變正式登錄。</p><h3>多人交易</h3><p>到「球員名單」的「交易」選擇對手，可在送出與換入兩側加入一軍、40 人預備或農場球員。對方會考慮即戰力、年齡、守位、合約和新秀潛力，次要籌碼會逐一折價。球季中 7 月 31 日截止，休季重新開放。預覽會列出兩隊的升降與預算，確認後才會生效。</p><h3>開局與推進</h3><p>先檢視 28 人，於 5 月 15 日完成縮編。選擇權看累計下放天數，1995 年一般召回需等 10 天。DFA 在 2017 年前為 10 天，之後為 7 天。到期會暫停，須另行確認讓渡。選「一鍵讓渡」確認後可直接開始讓渡，無須再處理 DFA。讓渡窗口簡化為 2 天。其他球團在第 5 天起每 30 天檢視預備名單，想申領時可逐日推進。</p><h3>年資與休季</h3><p>年資 2.100 表示兩年又 100 天。172 天算一年，通常滿三年可仲裁，六年可進入自由市場。可在季末前延長合約。未手動處理的受控合約採估算年薪。選進的 Rule 5 球員須整季留在一軍，至少有 90 天登錄。</p><h3>資料界線</h3><p>開局有 28 隊，1997 年休季進行三輪擴編選秀，1998 年加入響尾蛇與魔鬼魚。已過擴編年度的 28 隊舊存檔會在下一次休季補辦。國際職業球員在加盟前一個休季進入「球員名單 → 國際自由球員」，採自由市場競標。歷史歸屬、合約年限、年資與選擇權含估計。選秀與國際簽約分別在季中暫停日曆，簽約後進入農場。其他未入隊者依年度紀錄補入，養成由遊戲決定。金額採年度承諾，不依交易日拆帳。沒有精確傷兵名單或完整勞資協議例外。此版僅有歷史接管入口。</p><p>球員個性為遊戲設定。競標按送出順序檢查預算，推進日曆會結算未決報價。合格報價自 2012 年季末起，採市場前 125 份年薪平均的簡化模型，補償輪在首輪後。確認操作後自動存到此瀏覽器。重開網頁會接續最近進度，也能在「我的存檔」切換。換裝置前請匯出備份。</p>');
 for(const k of ['q','order','role','contractFilter'])$(k).oninput=()=>{page=0;draw()};
-$('save').onclick=async()=>{try{const raw=new Blob([JSON.stringify(w)],{type:'application/json'});
- const zip=typeof CompressionStream==='function'&&typeof DecompressionStream==='function';
- const file=zip?await new Response(raw.stream().pipeThrough(new CompressionStream('gzip'))).blob():raw;
- const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download='GM_'+w.me+'_'+w.year+'_'+w.day+(zip?'.gm':'.json');document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}catch(e){problem(e)}};
-$('load').onchange=async()=>{try{const file=$('load').files[0];if(!file)return;const buf=await file.arrayBuffer();if(new Uint8Array(buf)[0]===31&&typeof DecompressionStream!=='function')throw Error('這份舊存檔有壓縮。請用支援 gzip 的新版 Safari 或 Chrome 讀取。');
- const input=new Uint8Array(buf)[0]===31?await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text():new TextDecoder().decode(buf);
- const raw=JSON.parse(input),version=raw.v;const a=O.migrate(raw,true,d.model);if(!Object.keys(a.teams).every(t=>Object.hasOwn(d.teams,t)||['ARI','TBA'].includes(t))||!Object.hasOwn(a.teams,a.me)||!a.ps.every(p=>Number.isSafeInteger(p.id)&&Number.isInteger(p.age)&&Number.isInteger(p.grade)&&Number.isInteger(p.opts))||!Number.isSafeInteger(a.year)||!Number.isSafeInteger(a.day))throw Error('存檔格式不正確');
+let downloadURL = null;
+$('dlg').addEventListener('close', () => {
+  if ($('dlg').open) return;
+  if (imported) {
+    if (candidate === imported) candidate = null;
+    imported = null;
+  }
+  if (downloadURL) {
+    const url = downloadURL;
+    downloadURL = null;
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+});
+$('save').onclick = () => Progress.transfer('正在分批匯出存檔…', async () => {
+  const { file, zip } = await DynastyStore.portable(w);
+  const name = 'GM_' + w.me + '_' + w.year + '_' + w.day + (zip ? '.gm' : '.json');
+  modal('存檔已準備好', '<p>請按下方連結將存檔下載到裝置。</p><a id="downloadGM" class="go"></a>');
+  const a = $('downloadGM');
+  a.download = name;
+  a.textContent = '下載 ' + name;
+  a.href = downloadURL = URL.createObjectURL(file);
+  a.focus();
+});
+$('load').onchange = () => {
+ const file = $('load').files[0];
+ $('load').value = '';
+ if (!file) return;
+ return Progress.transfer('正在分批讀取存檔…', async () => {
+ const raw=await DynastyStore.readFile(file),version=raw.v;
+ const a=O.migrate(raw,true,d.model);if(!Object.keys(a.teams).every(t=>Object.hasOwn(d.teams,t)||['ARI','TBA'].includes(t))||!Object.hasOwn(a.teams,a.me)||!a.ps.every(p=>Number.isSafeInteger(p.id)&&Number.isInteger(p.age)&&Number.isInteger(p.grade)&&Number.isInteger(p.opts))||!Number.isSafeInteger(a.year)||!Number.isSafeInteger(a.day))throw Error('存檔格式不正確');
  imported=candidate=a;modal('讀取存檔','<p>'+esc(a.teams[a.me].name)+'　'+a.year+' 年　'+esc(a.phase==='winter'?'休季':a.phase==='postseason'?'季後賽':'球季中')+'</p>'+(version===5?'<p>舊存檔沒有逐場比分，戰績將從接續日開始計算。</p>':version===4?'<p>將保留原有名單、合約與進度，加入管理階層。季中接手當季僅試評。</p>':'')+btn('yes','確認讀取','go'))
- }catch(e){problem(e)}finally{$('load').value=''}};
+ });
+};
 
 function tradeButton(p){
  return ['A','R','M'].includes(p.s)&&!p.r5&&!w.dismissed?btn('offer'+p.id,'交易','ghost'):''
