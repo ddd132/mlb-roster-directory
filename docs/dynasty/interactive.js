@@ -964,33 +964,56 @@ const Interactive = (() => {
     hoverEl.style.top = Math.round(top) + 'px';
   }
 
-  // ── Player Modal Visual Scouting Radar & 20–80 Tool Bars ─────────────
-  function buildRadarSvg(labels, grades) {
+  // ── Player Modal Switchable Radar (Scouting / Season / Career) ───────
+  let modalPlayer = null;
+  let radarMode = 'scout';
+  let radarRole = 'B';
+
+  function normScore(val, low, high, invert = false) {
+    if (val == null || !Number.isFinite(val)) return 15;
+    const t = invert ? (low - val) / (low - high) : (val - low) / (high - low);
+    return Math.round(Math.max(12, Math.min(99, 12 + t * 87)));
+  }
+
+  function scoreTier(score) {
+    if (score >= 82) return 'g70';
+    if (score >= 66) return 'g60';
+    if (score >= 48) return 'g50';
+    if (score >= 32) return 'g40';
+    return 'g30';
+  }
+
+  function buildRadarSvg({ labels, values, min = 0, max = 100, stroke = '#146c53', fill = 'rgba(20,108,83,0.24)', ghostValues = null }) {
     const n = labels.length;
-    const cx = 89;
-    const cy = 89;
+    const cx = 92;
+    const cy = 92;
     const maxR = 62;
     const pt = (i, val) => {
       const ang = -Math.PI / 2 + (i * 2 * Math.PI) / n;
-      const r = Math.max(0.12, Math.min(1, (val - 20) / 60)) * maxR;
+      const r = Math.max(0.12, Math.min(1, (val - min) / (max - min))) * maxR;
       return [cx + Math.cos(ang) * r, cy + Math.sin(ang) * r];
     };
-    const ring = (val) =>
-      Array.from({ length: n }, (_, i) => pt(i, val).map((v) => v.toFixed(1)).join(',')).join(' ');
+    const ring = (frac) =>
+      Array.from({ length: n }, (_, i) => pt(i, min + frac * (max - min)).map((v) => v.toFixed(1)).join(',')).join(' ');
     const axes = Array.from({ length: n }, (_, i) => {
-      const [x, y] = pt(i, 80);
+      const [x, y] = pt(i, max);
       return '<line x1="' + cx + '" y1="' + cy + '" x2="' + x.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="rgba(19,35,52,0.12)" stroke-width="1"/>';
     }).join('');
-    const dataPts = grades.map((g, i) => pt(i, g));
+    const ghostPoly = ghostValues
+      ? '<polygon points="' +
+        ghostValues.map((g, i) => pt(i, g).map((v) => v.toFixed(1)).join(',')).join(' ') +
+        '" fill="rgba(198,146,54,0.1)" stroke="#c69236" stroke-width="1.5" stroke-dasharray="3.5 3" stroke-linejoin="round"/>'
+      : '';
+    const dataPts = values.map((g, i) => pt(i, g));
     const poly = dataPts.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ');
     const dots = dataPts
-      .map(([x, y]) => '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.4" fill="#146c53" stroke="#ffffff" stroke-width="1.4"/>')
+      .map(([x, y]) => '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.4" fill="' + stroke + '" stroke="#ffffff" stroke-width="1.4"/>')
       .join('');
     const lbls = labels
       .map((text, i) => {
         const ang = -Math.PI / 2 + (i * 2 * Math.PI) / n;
-        const rx = cx + Math.cos(ang) * (maxR + 17);
-        const ry = cy + Math.sin(ang) * (maxR + 15);
+        const rx = cx + Math.cos(ang) * (maxR + 18);
+        const ry = cy + Math.sin(ang) * (maxR + 16);
         const anchor = Math.cos(ang) > 0.25 ? 'start' : Math.cos(ang) < -0.25 ? 'end' : 'middle';
         return (
           '<text x="' +
@@ -1000,88 +1023,282 @@ const Interactive = (() => {
           '" text-anchor="' +
           anchor +
           '" font-size="10.5" font-weight="700" fill="#35495c">' +
-          esc(text.slice(0, 4)) +
+          esc(text) +
           '</text>'
         );
       })
       .join('');
 
     return (
-      '<svg viewBox="0 0 178 178" aria-label="球探雷達圖">' +
-      [40, 60, 80]
+      '<svg viewBox="0 0 184 184" aria-label="球員能力與表現雷達圖">' +
+      [0.34, 0.67, 1]
         .map(
-          (v) =>
+          (f) =>
             '<polygon points="' +
-            ring(v) +
+            ring(f) +
             '" fill="' +
-            (v === 80 ? 'rgba(255,255,255,0.6)' : 'none') +
+            (f === 1 ? 'rgba(255,255,255,0.65)' : 'none') +
             '" stroke="rgba(19,35,52,' +
-            (v === 80 ? '0.16' : '0.1') +
+            (f === 1 ? '0.16' : '0.1') +
             ')" stroke-width="1"/>',
         )
         .join('') +
       axes +
+      ghostPoly +
       '<polygon points="' +
       poly +
-      '" fill="rgba(20,108,83,0.24)" stroke="#146c53" stroke-width="2" stroke-linejoin="round"/>' +
+      '" fill="' +
+      fill +
+      '" stroke="' +
+      stroke +
+      '" stroke-width="2.1" stroke-linejoin="round"/>' +
       dots +
       lbls +
       '</svg>'
     );
   }
 
+  function performanceAxes(bucket, role, seasonsCount = 1) {
+    const raw = bucket.raw;
+    const x = bucket.rates;
+    if (role === 'P') {
+      const ipPerSeason = (raw.O / 3) / Math.max(1, seasonsCount);
+      return [
+        { label: '壓制 ERA', short: 'ERA', score: normScore(x.ERA, 6.2, 2.0, true), val: metric6('ERA', x.ERA), sub: raw.ER + ' ER' },
+        { label: '控壘 WHIP', short: 'WHIP', score: normScore(x.WHIP, 1.65, 0.9, true), val: metric6('WHIP', x.WHIP), sub: raw.H + ' H' },
+        { label: '三振 K/9', short: 'K/9', score: normScore(x['K/9'], 4.0, 11.5, false), val: metric6('K/9', x['K/9']), sub: raw.SO + ' K' },
+        { label: '控球 BB/9', short: '控球', score: normScore(x['BB/9'], 5.5, 1.2, true), val: metric6('BB/9', x['BB/9']), sub: raw.BB + ' BB' },
+        { label: '抑轟 HR/9', short: '抑轟', score: normScore(x['HR/9'], 2.1, 0.35, true), val: metric6('HR/9', x['HR/9']), sub: raw.HR + ' HR' },
+        { label: '吃局 IP', short: '吃局', score: normScore(ipPerSeason, 15, 210, false), val: x.IP, sub: raw.G + ' G' },
+      ];
+    }
+    const pa = Math.max(1, raw.PA);
+    const hrPer600 = (raw.HR / pa) * 600;
+    const bbPct = (raw.BB / pa) * 100;
+    const sbPer600 = (raw.SB / pa) * 600;
+    return [
+      { label: '打擊 AVG', short: 'AVG', score: normScore(x.AVG, 0.18, 0.33, false), val: metric6('AVG', x.AVG), sub: raw.H + ' H' },
+      { label: '上壘 OBP', short: 'OBP', score: normScore(x.OBP, 0.25, 0.42, false), val: metric6('OBP', x.OBP), sub: raw.PA + ' PA' },
+      { label: '長打 SLG', short: 'SLG', score: normScore(x.SLG, 0.3, 0.62, false), val: metric6('SLG', x.SLG), sub: metric6('OPS', x.OPS) },
+      { label: '火力 HR', short: '長打', score: normScore(hrPer600, 0, 44, false), val: raw.HR + ' 轟', sub: raw.RBI + ' RBI' },
+      { label: '選球 BB%', short: '選球', score: normScore(bbPct, 2.5, 16, false), val: bbPct.toFixed(1) + '%', sub: raw.BB + ' BB' },
+      { label: '速度 SB', short: '跑壘', score: normScore(sbPer600, 0, 36, false), val: raw.SB + ' 盜', sub: raw.R + ' R' },
+    ];
+  }
+
+  function renderRadarCardHtml(p) {
+    const dual = p.pos === 'SP/DH';
+    const role = dual ? radarRole : p.r;
+    const repAll = M.report(w, p);
+    const rep = dual && role === 'B' && repAll.batting ? repAll.batting : repAll;
+    const metrics = typeof playerCareerMetrics === 'function' ? playerCareerMetrics(p, role) : null;
+    const hasSeason = Boolean(metrics && metrics.season.raw.G > 0);
+    const hasCareer = Boolean(metrics && metrics.career.raw.G > 0);
+
+    const tabsHtml =
+      '<div class="radarTabs" role="tablist">' +
+      [
+        ['scout', '🔮 球探評分'],
+        ['season', '📅 當季表現'],
+        ['career', '🏆 生涯表現'],
+      ]
+        .map(
+          ([k, lbl]) =>
+            '<button type="button" role="tab" aria-selected="' +
+            (radarMode === k) +
+            '" class="' +
+            (radarMode === k ? 'active' : '') +
+            '" data-ix="radar-mode" data-val="' +
+            k +
+            '">' +
+            lbl +
+            '</button>',
+        )
+        .join('') +
+      '</div>' +
+      (dual
+        ? '<div class="radarRoleTabs">' +
+          [
+            ['B', '⚾ 打擊'],
+            ['P', '🔥 投球'],
+          ]
+            .map(
+              ([k, lbl]) =>
+                '<button type="button" class="' +
+                (role === k ? 'active' : '') +
+                '" data-ix="radar-role" data-val="' +
+                k +
+                '">' +
+                lbl +
+                '</button>',
+            )
+            .join('') +
+          '</div>'
+        : '');
+
+    let bodyHtml = '';
+    if (radarMode === 'scout') {
+      const dims = Dynasty.dim[role] || [];
+      const radarIndices = dims.length >= 6 ? [0, 1, 2, 3, 4, 6] : dims.map((_, i) => i);
+      const radarLabels = radarIndices.map((i) => (dims[i] || '').slice(0, 4));
+      const radarGrades = radarIndices.map((i) => rep.grades?.[i] ?? 50);
+      const bars = dims
+        .map((label, i) => {
+          const g = rep.grades?.[i] ?? 50;
+          const band = rep.bands?.[i] || [g, g];
+          const left = Math.max(0, Math.min(100, ((band[0] - 20) / 60) * 100));
+          const right = Math.max(left + 4, Math.min(100, ((band[1] - 20) / 60) * 100));
+          const pct = Math.max(8, Math.min(100, ((g - 20) / 60) * 100));
+          return (
+            '<div class="scoutRow"><span>' +
+            esc(label) +
+            '</span><div class="scoutTrack"><div class="scoutBand" style="left:' +
+            left.toFixed(1) +
+            '%;width:' +
+            (right - left).toFixed(1) +
+            '%"></div><div class="scoutMark hcBarFill ' +
+            gradeTier(g) +
+            '" style="width:' +
+            pct.toFixed(1) +
+            '%"></div></div><div class="scoutVal"><b>' +
+            g +
+            '</b>' +
+            band[0] +
+            '–' +
+            band[1] +
+            '</div></div>'
+          );
+        })
+        .join('');
+      bodyHtml =
+        '<div class="scoutVisual"><div class="scoutRadarWrap">' +
+        buildRadarSvg({ labels: radarLabels, values: radarGrades, min: 20, max: 80 }) +
+        '<small>20–80 球探工具雷達（總評 ' +
+        rep.overall +
+        '）</small></div><div class="scoutTools">' +
+        bars +
+        '</div></div>';
+    } else if (radarMode === 'season') {
+      if (!hasSeason) {
+        bodyHtml =
+          '<div class="radarEmpty">' +
+          w.year +
+          ' 年尚無大聯盟' +
+          (role === 'P' ? '投球' : '打擊') +
+          '出賽紀錄。推進球季日程後將顯示當季表現雷達圖。</div>';
+      } else {
+        const axes = performanceAxes(metrics.season, role, 1);
+        const ghost =
+          hasCareer && metrics.career.seasons > 1
+            ? performanceAxes(metrics.career, role, metrics.career.seasons).map((a) => a.score)
+            : null;
+        const bars = axes
+          .map(
+            (a) =>
+              '<div class="scoutRow"><span>' +
+              esc(a.label) +
+              '</span><div class="scoutTrack"><div class="scoutMark hcBarFill ' +
+              scoreTier(a.score) +
+              '" style="width:' +
+              a.score +
+              '%"></div></div><div class="scoutVal"><b>' +
+              esc(a.val) +
+              '</b></div></div>',
+          )
+          .join('');
+        bodyHtml =
+          '<div class="radarMeta"><span><b>' +
+          w.year +
+          ' 當季大聯盟</b> · ' +
+          metrics.season.raw.G +
+          ' 場 · ' +
+          (role === 'P' ? metrics.season.rates.IP + ' 局' : metrics.season.raw.PA + ' 打席') +
+          '</span><span>當季 WAR <b>' +
+          metric6('WAR', metrics.season.war) +
+          '</b></span></div>' +
+          '<div class="scoutVisual"><div class="scoutRadarWrap">' +
+          buildRadarSvg({
+            labels: axes.map((a) => a.short),
+            values: axes.map((a) => a.score),
+            min: 0,
+            max: 100,
+            stroke: '#146c53',
+            fill: 'rgba(20,108,83,0.24)',
+            ghostValues: ghost,
+          }) +
+          '<div class="radarLegend"><span><i style="background:#146c53"></i>' +
+          w.year +
+          ' 當季</span>' +
+          (ghost ? '<span><i style="background:#c69236"></i>生涯平均基準</span>' : '') +
+          '</div></div><div class="scoutTools">' +
+          bars +
+          '</div></div>';
+      }
+    } else {
+      if (!hasCareer) {
+        bodyHtml =
+          '<div class="radarEmpty">本存檔尚無大聯盟生涯' +
+          (role === 'P' ? '投球' : '打擊') +
+          '累積紀錄。升上一軍出賽後將自動累積生涯雷達。</div>';
+      } else {
+        const axes = performanceAxes(metrics.career, role, metrics.career.seasons);
+        const bars = axes
+          .map(
+            (a) =>
+              '<div class="scoutRow"><span>' +
+              esc(a.label) +
+              '</span><div class="scoutTrack"><div class="scoutMark hcBarFill ' +
+              scoreTier(a.score) +
+              '" style="width:' +
+              a.score +
+              '%"></div></div><div class="scoutVal"><b>' +
+              esc(a.val) +
+              '</b></div></div>',
+          )
+          .join('');
+        bodyHtml =
+          '<div class="radarMeta"><span><b>MLB 生涯累積</b> · ' +
+          metrics.career.seasons +
+          ' 季 · ' +
+          metrics.career.raw.G +
+          ' 場（' +
+          esc(metrics.career.teams.join(' / ')) +
+          '）</span><span>生涯 WAR <b>' +
+          metric6('WAR', metrics.career.war) +
+          '</b></span></div>' +
+          '<div class="scoutVisual"><div class="scoutRadarWrap">' +
+          buildRadarSvg({
+            labels: axes.map((a) => a.short),
+            values: axes.map((a) => a.score),
+            min: 0,
+            max: 100,
+            stroke: '#b98122',
+            fill: 'rgba(198,146,54,0.24)',
+          }) +
+          '<div class="radarLegend"><span><i style="background:#b98122"></i>生涯累積表現（' +
+          metrics.career.seasons +
+          ' 季）</span></div></div><div class="scoutTools">' +
+          bars +
+          '</div></div>';
+      }
+    }
+
+    return '<div class="radarCard" id="playerRadarCard"><div class="radarHeader">' + tabsHtml + '</div>' + bodyHtml + '</div>';
+  }
+
   function enhancePlayerModal(p) {
     const body = $('body');
     if (!body || !p) return;
     hideHoverCard();
-    const rep = M.report(w, p);
-    const dims = Dynasty.dim[p.r] || [];
-    if (!dims.length || !rep.grades?.length) return;
-
-    const radarIndices = dims.length >= 6 ? [0, 1, 2, 3, 4, 6] : dims.map((_, i) => i);
-    const radarLabels = radarIndices.map((i) => dims[i] || '');
-    const radarGrades = radarIndices.map((i) => rep.grades[i] ?? 50);
-
-    const bars = dims
-      .map((label, i) => {
-        const g = rep.grades[i] ?? 50;
-        const band = rep.bands?.[i] || [g, g];
-        const left = Math.max(0, Math.min(100, ((band[0] - 20) / 60) * 100));
-        const right = Math.max(left + 4, Math.min(100, ((band[1] - 20) / 60) * 100));
-        const pct = Math.max(8, Math.min(100, ((g - 20) / 60) * 100));
-        return (
-          '<div class="scoutRow"><span>' +
-          esc(label) +
-          '</span><div class="scoutTrack"><div class="scoutBand" style="left:' +
-          left.toFixed(1) +
-          '%;width:' +
-          (right - left).toFixed(1) +
-          '%"></div><div class="scoutMark hcBarFill ' +
-          gradeTier(g) +
-          '" style="width:' +
-          pct.toFixed(1) +
-          '%"></div></div><div class="scoutVal"><b>' +
-          g +
-          '</b>' +
-          band[0] +
-          '–' +
-          band[1] +
-          '</div></div>'
-        );
-      })
-      .join('');
-
-    const visual =
-      '<div class="scoutVisual">' +
-      '<div class="scoutRadarWrap">' +
-      buildRadarSvg(radarLabels, radarGrades) +
-      '<small>20–80 球探能力雷達</small></div>' +
-      '<div class="scoutTools">' +
-      bars +
-      '</div></div>';
+    modalPlayer = p;
+    radarRole = p.r;
+    const metrics = typeof playerCareerMetrics === 'function' ? playerCareerMetrics(p, radarRole) : null;
+    if (metrics?.season.raw.G > 0) radarMode = 'season';
+    else if (metrics?.career.raw.G > 0) radarMode = 'career';
+    else radarMode = 'scout';
 
     const firstSummary = body.querySelector('.summary');
-    if (firstSummary) firstSummary.insertAdjacentHTML('beforebegin', visual);
+    if (firstSummary) firstSummary.insertAdjacentHTML('beforebegin', renderRadarCardHtml(p));
   }
 
   // ── Sidebar Payroll Breakdown Visual Bar ─────────────────────────────
@@ -1329,6 +1546,13 @@ const Interactive = (() => {
       const mode = ix.dataset.mode || 'field';
       const card = $('diamondCard');
       if (card) card.outerHTML = buildDiamondHtml(mode);
+    } else if (act === 'radar-mode' || act === 'radar-role') {
+      if (!modalPlayer) return;
+      if (act === 'radar-mode') radarMode = ix.dataset.val;
+      else radarRole = ix.dataset.val;
+      playSound('click');
+      const card = $('playerRadarCard');
+      if (card) card.outerHTML = renderRadarCardHtml(modalPlayer);
     } else if (act === 'focus-slot') {
       const pos = ix.dataset.pos;
       const selEl =

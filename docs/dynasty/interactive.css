@@ -705,10 +705,120 @@
   border-top: 1px solid var(--line);
 }
 
-/* ── Player Modal Visual Scouting Radar & Bars ──────────────────────── */
+/* ── Player Modal Switchable Radar (Scouting / Season / Career) ─────── */
+.radarCard {
+  background: linear-gradient(145deg, #faf8f3 0%, #f3efe6 100%);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 13px 15px;
+  margin: 12px 0;
+}
+
+.radarHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 11px;
+}
+
+.radarTabs,
+.radarRoleTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(19, 35, 52, 0.06);
+  border: 1px solid var(--line);
+}
+
+.radarTabs button,
+.radarRoleTabs button {
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  box-shadow: none;
+  min-height: 0;
+}
+
+.radarTabs button:hover:not(.active),
+.radarRoleTabs button:hover:not(.active) {
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--ink);
+}
+
+.radarTabs button.active,
+.radarRoleTabs button.active {
+  background: var(--navy);
+  color: #ffffff;
+  box-shadow: var(--shadow-xs);
+}
+
+.radarCard .scoutVisual {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.radarMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.radarMeta b {
+  color: var(--navy);
+}
+
+.radarLegend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.radarLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.radarLegend i {
+  width: 9px;
+  height: 3px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.radarEmpty {
+  padding: 16px 14px;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px dashed var(--line-strong);
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .scoutVisual {
   display: grid;
-  grid-template-columns: 188px minmax(0, 1fr);
+  grid-template-columns: 194px minmax(0, 1fr);
   gap: 16px;
   align-items: center;
   background: linear-gradient(145deg, #faf8f3 0%, #f3efe6 100%);
@@ -726,8 +836,8 @@
 }
 
 .scoutRadarWrap svg {
-  width: 178px;
-  height: 178px;
+  width: 184px;
+  height: 184px;
   overflow: visible;
 }
 
@@ -739,7 +849,7 @@
 
 .scoutRow {
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr) 54px;
+  grid-template-columns: 82px minmax(0, 1fr) 60px;
   align-items: center;
   gap: 8px;
   font-size: 12px;
