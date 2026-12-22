@@ -1,0 +1,15 @@
+const assert = require('node:assert/strict');
+const A = require('../docs/dynasty/amateur.js');
+const classes = Object.assign({}, ...[2007,2009,2011].map(y=>require('../docs/dynasty/data/class-'+y+'.json')));
+const id = 608070;
+const hits = (w)=>A.pool(w,{classes},'intl').filter(p=>p.id===id);
+const world = {year:2009,seed:27,ps:[],recruit:{cap:3200000}};
+const [p] = hits(world);
+assert.equal(hits(world).length,1);
+assert.deepEqual([p.name,p.age,p.pos,p.hands],['José Ramírez',17,'3B','SR']);
+assert.equal(A.internationalRows(2011,classes[2011]).some(r=>r[0]===id),false);
+assert.equal(hits({...world,year:2010})[0].returning,2009);
+for(const year of [2011,2012])assert.equal(hits({...world,year}).length,0);
+for(const year of [2009,2010,2011,2012])assert.equal(hits({...world,year,ps:[{id}]}).length,0);
+assert.ok(A.pool(world,{classes},'intl').some(r=>r.id===570627));
+console.log('PASS José Ramírez signing year, age, return window, duplicate protection and namesake');
