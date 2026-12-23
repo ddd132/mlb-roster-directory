@@ -180,9 +180,8 @@ const Retention = (() => {
       rings = 0,
       hof = 0;
     if (byId.size) {
-      const seasons = [...Object.values(w.archive || {}), w.season];
-      for (const raw of seasons) {
-        const s = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const seasons = [...Object.keys(w.archive || {}).map((y) => TeamHall.archiveYear(w, y)), w.season];
+      for (const s of seasons) {
         const row = s?.byTeam?.[w.me];
         if (!row) continue;
         let warFn = null;

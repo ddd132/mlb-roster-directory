@@ -1595,14 +1595,15 @@ const Front = (() => {
       owner = w;
       const original = w,
         m = museum(w, TeamHall),
-        archive = Object.values(w.archive);
+        years = Object.keys(w.archive);
       async function build() {
-        for (const item of [...archive, w.season]) {
+        for (const y of [...years, null]) {
           await new Promise((r) => setTimeout(r, 0));
           if (original !== w || owner !== original) return;
-          m.add(typeof item === 'string' ? JSON.parse(item) : item);
+          const item = y === null ? original.season : TeamHall.archiveYear(original, y);
+          if (item) m.add(item);
           const el = $('museumCount');
-          if (el) el.textContent = m.years.length + ' / ' + (archive.length + 1);
+          if (el) el.textContent = m.years.length + ' / ' + (years.length + 1);
         }
         index = m;
         if (view === 'museum') $('orgview').innerHTML = page();

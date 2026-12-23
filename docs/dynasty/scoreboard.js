@@ -6,11 +6,10 @@ const scoreCols={
  pitch:'G GS W L HLD SV BS IP ERA WHIP BF P H R ER HR BB HBP SO K/9 BB/9 WAR'.split(' '),
  field:'GS Plays E OAA DRS ARM DP CAT'.split(' ')
 };
-const seasonCache=new WeakMap(),warCache=new WeakMap();
+const warCache=new WeakMap();
 function selectedSeason(){
  if(!boardYear||boardYear==='CAREER'||boardYear===w.year||!w.archive[boardYear])return w.season;
- if(seasonCache.get(w)?.year!==boardYear)seasonCache.set(w,JSON.parse(w.archive[boardYear]));
- return seasonCache.get(w)
+ return TeamHall.archiveYear(w,boardYear)||w.season
 }
 function metric6(k,v){
  if(v==null||!Number.isFinite(v))return '—';
@@ -130,7 +129,8 @@ function allSeasons6(){
  const list=[w.season];
  for(const y of Object.keys(w.archive).sort((a,b)=>Number(b)-Number(a))){
   if(Number(y)===w.year)continue;
-  list.push(typeof w.archive[y]==='string'?JSON.parse(w.archive[y]):w.archive[y])
+  const s=TeamHall.archiveYear(w,y);
+  if(s)list.push(s)
  }
  return list
 }
@@ -248,7 +248,7 @@ function playerCareerMetrics(p,role){
   }
  }
  merge(w.season,true);
- for(const y of Object.keys(w.archive).reverse())if(+y>=(p.start??0)&&+y!==w.year)merge(typeof w.archive[y]==='string'?JSON.parse(w.archive[y]):w.archive[y],false);
+ for(const y of Object.keys(w.archive).reverse())if(+y>=(p.start??0)&&+y!==w.year){const s=TeamHall.archiveYear(w,y);if(s)merge(s,false)}
  const enrich=raw=>{
   const x=Season.rates(raw,arm?'pitch':'bat');
   if(arm){
@@ -301,7 +301,7 @@ function careerRole(p,role,dual){
   }
  }
  add(w.season);
- for(const y of Object.keys(w.archive).reverse())if(+y>=(p.start??0)&&+y!==w.year)add(typeof w.archive[y]==='string'?JSON.parse(w.archive[y]):w.archive[y]);
+ for(const y of Object.keys(w.archive).reverse())if(+y>=(p.start??0)&&+y!==w.year){const s=TeamHall.archiveYear(w,y);if(s)add(s)}
  cols.splice(3,0,'WAR');
  let summaryCard='';
  if(mlbTotals.G>0){

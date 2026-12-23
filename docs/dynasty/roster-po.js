@@ -107,11 +107,12 @@ export function registerPO(w, x, game) {
   if (game.series.games.length && old) {
     const lost = old.filter((id) => !ids.includes(id)),
       added = players.filter((q) => !old.includes(q.id));
+    const byId = new Map(w.ps.map((q) => [q.id, q]));
     if (
       lost.length !== added.length ||
       lost.some((id) => !(p.usage[id]?.until > game.day)) ||
       lost
-        .map((id) => w.ps.find((q) => q.id === id).r)
+        .map((id) => byId.get(id).r)
         .sort()
         .join() !==
         added
@@ -202,6 +203,7 @@ function repairDepth(w, t, team, eligiblePlayers, day) {
 export function rosterDay(w, p, fixtures, day, choice, priority) {
   const r = p.rounds.at(-1),
     out = [];
+  let byId = null;
   r.rosters ??= {};
   for (const t of fixtures.flatMap((g) => g.pair)) {
     const a = eligible(w, t, day),
@@ -209,7 +211,8 @@ export function rosterDay(w, p, fixtures, day, choice, priority) {
     const team = ids.map((id) => a.find((q) => q.id === id)).filter(Boolean);
     for (const id of ids.slice())
       if (!team.some((q) => q.id === id)) {
-        const old = w.ps.find((q) => q.id === id);
+        byId ??= new Map(w.ps.map((q) => [q.id, q]));
+        const old = byId.get(id);
         if (!old) continue;
         // Do not ban the only injured catcher just to register an unrelated bat.
         if (t === w.me && catches(old) && !a.some(catches)) continue;

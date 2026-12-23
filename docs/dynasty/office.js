@@ -11,7 +11,33 @@ const min=y=>y<=2026?mins[y-1995]*1000:R(780000*1.03**(y-2026));
 const club=(w,t=w.me)=>w.ps.filter(p=>p.t===t),live=p=>p.s==='A',forty=p=>['A','R'].includes(p.s)||p.s==='I'&&p.ilType!==60;
 const onRoster=p=>['A','R','I'].includes(p.s);
 const canExtend=(w,p)=>p?.t===w.me&&['A','R','M','I'].includes(p.s)&&p.years<=1&&!p.ext&&!p.r5&&p.arb==null;
-const by=(w,id)=>w.ps.find(p=>p.id===Number(id)),check=(ok,reason)=>{if(!ok)throw Error(reason)};
+const byIndex=new WeakMap();
+function by(w,id){
+ const ps=w?.ps;if(!ps)return undefined;
+ const key=Number(id);
+ let entry=byIndex.get(ps);
+ if(!entry||entry.len>ps.length){
+  const map=new Map();
+  for(let i=0;i<ps.length;i++)map.set(ps[i].id,ps[i]);
+  entry={map,len:ps.length};
+  byIndex.set(ps,entry);
+ }else if(entry.len<ps.length){
+  for(let i=entry.len;i<ps.length;i++)entry.map.set(ps[i].id,ps[i]);
+  entry.len=ps.length;
+ }
+ const hit=entry.map.get(key);
+ if(hit&&hit.id===key)return hit;
+ const found=ps.find(p=>p.id===key);
+ if(found)entry.map.set(key,found);
+ return found
+}
+function clubs(w){
+ const groups=new Map();
+ for(const t of Object.keys(w.teams))groups.set(t,[]);
+ for(const p of w.ps){const g=groups.get(p.t);if(g)g.push(p)}
+ return groups
+}
+const check=(ok,reason)=>{if(!ok)throw Error(reason)};
 const status={I:'傷兵名單',A:'大聯盟',R:'40 人預備',M:'農場',F:'自由球員',D:'指定讓渡',W:'讓渡中',X:'退休'};
 const codes={LAN:'LAD',NYA:'NYY',NYN:'NYM',CHN:'CHC',CHA:'CWS',SFN:'SF',SDN:'SD',SLN:'STL',KCA:'KC',ML4:'MIL',FLO:'FLA'};
 function date(y,d){return new Date(Date.UTC(y,y===1995?3:y===2020?6:2,(y===1995?25:y===2020?23:29)+d)).toISOString().slice(0,10)}
@@ -44,8 +70,8 @@ function addDead(team,i,amount){
  while(team.dead.length<=i)team.dead.push(0);
  team.dead[i]+=amount
 }
-function info(w,t=w.me){
- const a=club(w,t),team=w.teams[t],r=rules(w.year,w.day),act=a.filter(live),pitch=act.filter(p=>p.r==='P').length;
+function info(w,t=w.me,roster=null){
+ const a=roster||club(w,t),team=w.teams[t],r=rules(w.year,w.day),act=a.filter(live),pitch=act.filter(p=>p.r==='P').length;
  const sums=Array.from({length:4},(_,i)=>a.reduce((v,p)=>v+(i>0&&p.ext&&p.ext.years>=i?p.ext.pay:p.years>i?p.pay:0),0)+(team.dead[i]||0));
  return {n:act.length,n40:a.filter(forty).length,pitch,limit:r.limit,pitchLimit:r.pitch,pay:sums[0],sums,budget:team.budget,free:team.budget-sums[0]-team.dev-team.fees,dev:team.dev,fees:team.fees}
 }
@@ -59,15 +85,16 @@ function start(data,me='LAN',seed=28){
  for(const [t,name] of Object.entries(data.teams))w.teams[t]={name,dead:Array(10).fill(0),dev:0,fees:0,budget:0,policy:'balance'};
  check(w.teams[me],'未知球團');
  w.ps=data.players.map(p=>make(p,data.model,seed));
+ const byTeam=clubs(w);
  for(const t of Object.keys(w.teams)){
-  const a=club(w,t);
+  const a=byTeam.get(t)||[];
   const rank=p=>(p.sv>=860?125:0)+(p.initial>min(w.year)?78:0)+(p.level===7?41:0)+(p.basis==='rights'?12:0)+p.grade+p.level*3+Math.log1p(p.vol);
   a.sort((a,b)=>rank(b)-rank(a));
   const active=[...a.filter(p=>p.r==='P').slice(0,13),...a.filter(p=>p.r==='B').slice(0,15)];
   for(const p of active)p.s='A';
   for(const p of a.filter(p=>!live(p)&&p.sv<860&&p.opts>0).slice(0,10))p.s='R';
   for(const p of a)if(forty(p)||p.initial>109000){p.pay=Math.max(109000,p.initial||salary(p,1995));p.years=1}
-  const cost=info(w,t).pay;
+  const cost=info(w,t,a).pay;
   w.teams[t].budget=R(Math.max(cost*1.13,data.teamPay[t]*1.08)/10000)*10000;
   w.teams[t].policy=cost>34000000?'win':cost<23000000?'build':'balance'
  }
@@ -235,7 +262,7 @@ function reserveSlots(a){
  return a.filter(p=>p.s==='D'||p.s==='I'&&p.ilType===60).length
 }
 function fillMine(w,losses=[],{pad40=false}={}){
- const a=club(w),c=info(w),active=a.filter(live);
+ const a=club(w),c=info(w,w.me,a),active=a.filter(live);
  // In April 1995 the GM may already have trimmed the temporary 28-man roster to 25.
  const limit=w.year===1995&&w.day<20&&c.n+losses.length<=25?25:c.limit;
  let room=40-c.n40-reserveSlots(a),free=c.free,pitch=c.pitch;
@@ -570,10 +597,11 @@ function advance(w,days,data){
  const y=w.year,r=rules(y,w.day);let count=0;
  const depth=new Map(priority(w,club(w)).map((p,i)=>[p.id,i]));w.teams[w.me].arms?.order.forEach((id,i)=>depth.set(id,i-10000));
  while(count<days&&w.day<r.len&&!A.gate(w)){
-  const pending=club(w).find(p=>p.s==='D'&&(w.day>=p.due||w.day+1>=r.len));
+  const mine=club(w);
+  const pending=mine.find(p=>p.s==='D'&&(w.day>=p.due||w.day+1>=r.len));
   if(pending){if(count)break;throw Error(pending.name+' 的 DFA 待決，請至讓渡名單確認或撤回。')}
   if(w.day+1>=r.len){
-   const n=info(w).n40,il=club(w).filter(p=>p.s==='I'&&p.ilType===60).length;
+   const n=info(w,w.me,mine).n40,il=mine.filter(p=>p.s==='I'&&p.ilType===60).length;
    if(n+il>40){
     const reason='季末 40 人名單現有 '+n+' 人，另有 '+il+' 名 60 天 IL 球員要歸隊。請先騰出 '+(n+il-40)+' 個 40 人名額，僅下放不會騰出名額。';
     if(count){note(w,'日曆暫停 · '+reason);break}
@@ -590,13 +618,16 @@ function advance(w,days,data){
   }
   const register=(...args)=>registerForGame(w,remember,...args);
   if(!count){
-   const c=info(w);
+   const c=info(w,w.me,mine);
    if(c.n<c.limit||c.n40<40)Season.coverOpenings(w,data,D,r.len,depth,register);
    fillMine(w)
   }
-  if(!w.season.cutoff&&date(y,w.day).slice(5)>='08-31')w.season.cutoff=Object.fromEntries(Object.keys(w.teams).map(t=>[t,club(w,t).filter(p=>forty(p)||p.s==='I').map(p=>p.id)]));
-  const now=rules(y,w.day),next=rules(y,w.day+1),a=info(w);
-  if(w.day===0&&club(w).some(p=>p.s==='R'&&canDown(w,p)))throw Error('有預備球員不能直接下放，請先登錄、交易或 DFA');
+  if(!w.season.cutoff&&date(y,w.day).slice(5)>='08-31'){
+   const byTeam=clubs(w);
+   w.season.cutoff=Object.fromEntries(Object.keys(w.teams).map(t=>[t,(byTeam.get(t)||[]).filter(p=>forty(p)||p.s==='I').map(p=>p.id)]))
+  }
+  const now=rules(y,w.day),next=rules(y,w.day+1),curMine=count?mine:club(w),a=info(w,w.me,curMine);
+  if(w.day===0&&curMine.some(p=>p.s==='R'&&canDown(w,p)))throw Error('有預備球員不能直接下放，請先登錄、交易或 DFA');
   if(a.n>now.limit||a.pitch>now.pitch){if(count)break;throw Error('先完成縮編或下放超額投手')}
   if(a.n<Math.min(24,now.limit)){if(count)break;throw Error('登錄不足 24 人，請先補人')}
   try{
@@ -778,9 +809,9 @@ function nextPay(p,w){
  if(!forty(p)&&p.s!=='I')return 0;
  return salary(p,w.year+1)
 }
-function future(w,t=w.me){
+function future(w,t=w.me,roster=null){
  const b=w.teams[t],budget=R(b.budget*b.board.factor*cap(min(w.year+1)/min(w.year),1.025,1.14)/10000)*10000;
- const pay=club(w,t).reduce((a,p)=>a+nextPay(p,w),b.dead[1]);
+ const pay=(roster||club(w,t)).reduce((a,p)=>a+nextPay(p,w),b.dead[1]);
  return {budget,pay,free:budget-pay}
 }
 function ask(p,w,years,fa=false){
@@ -836,13 +867,14 @@ function newYear(w,data){
  while(Season.expansionDue(w))Season.expand(w,null,M.stamp);
  N.decide(w,true);
  const y=w.year;
+ const byTeamPre=clubs(w);
  for(const t in w.teams)if(t!==w.me){
-  const a=club(w,t),needs=a.filter(p=>eligible(p,y)||p.s==='M'&&p.recommend).sort((a,b)=>(b.grade+b.form)-(a.grade+a.form));
+  const a=byTeamPre.get(t)||[],needs=a.filter(p=>eligible(p,y)||p.s==='M'&&p.recommend).sort((a,b)=>(b.grade+b.form)-(a.grade+a.form));
   let room=39-a.filter(forty).length;
   for(const p of needs)if(room>0&&(p.grade>=51||p.recommend)){select(p,w);room--}
  }
  const recent=Market.recent(w,H);
- const signed=Market.run(w,recent,{club,forty,future,nextPay,ask,min,canRelease,report:M.report,rules});
+ const signed=Market.run(w,recent,{club,clubs,forty,future,nextPay,ask,min,canRelease,report:M.report,rules});
  const nextOrder=Season.order(w.season).reverse();
  nextOrder.push(...Object.keys(w.teams).filter(t=>!nextOrder.includes(t)));
  N.compensate(w,nextOrder);E.track(w);
@@ -854,7 +886,7 @@ function newYear(w,data){
   if(p)try{r5(w,p,t);taken.add(p.id)}catch{}
  }
  for(const t in w.teams){
-  const team=w.teams[t];team.budget=future(w,t).budget;
+  const team=w.teams[t];team.budget=R(team.budget*team.board.factor*cap(min(w.year+1)/min(w.year),1.025,1.14)/10000)*10000;
   team.dead.shift();if(team.dead.length<10)team.dead.push(0);team.dev=0;team.fees=0;team.picked=false
  }
  for(const p of w.ps){
@@ -880,9 +912,9 @@ function newYear(w,data){
   p.career.year=y;p.age=age+1;p.career.age=age;p.firstAge=age;
   w.ps.push(p)
  }
- const lim=rules(w.year).limit;
+ const lim=rules(w.year).limit,byTeamOpen=clubs(w);
  for(const t in w.teams){
-  const a=club(w,t).filter(forty);
+  const a=(byTeamOpen.get(t)||[]).filter(forty);
   const openingRank=p=>t===w.me?(p.focusTeam===w.me?4:0)+(personal(w,p)?2:0):(signed.has(p.id)?1:0)+(p.years>1?2:0)+(recent.get(p.id)?.star?4:0);
   a.sort((a,b)=>Number(!!b.r5)-Number(!!a.r5)||openingRank(b)-openingRank(a)||Number(!!canDown(w,b))-Number(!!canDown(w,a))||M.assignment(w,t,b)-M.assignment(w,t,a)||sort(a,b));
   let num=0,np=0;
@@ -1103,6 +1135,6 @@ function migrate(raw,detached=false,model){
  }
  E.init(w);E.prune(w);Season.syncFields(w);H.init(w);H.history(w);validate(w);return w
 }
-return {M,E,N,contract,pendingFA,personal,personalRecruit,personalTrade,activeTradeRecord,ownRecruit,retention,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,onRoster,canExtend,eligible,rule5Years,boardRows,priority,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min}
+return {M,E,N,contract,pendingFA,personal,personalRecruit,personalTrade,activeTradeRecord,ownRecruit,retention,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,onRoster,canExtend,eligible,rule5Years,boardRows,priority,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min,archiveYear:H.archiveYear,clubs}
 })();
 if(typeof module==='object')module.exports=Office;

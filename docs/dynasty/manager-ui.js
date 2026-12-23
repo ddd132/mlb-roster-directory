@@ -648,7 +648,12 @@ const Dugout = (() => {
     for (const [year, raw] of Object.entries(w.archive)) {
       let item = summaries.get(year);
       if (!item || item.raw !== raw) {
-        const p = raw.includes('"post":') ? JSON.parse(raw).post : null;
+        const p =
+          typeof raw !== 'string'
+            ? raw?.post
+            : raw.includes('"post":')
+              ? (O.archiveYear ? O.archiveYear(w, year) : JSON.parse(raw))?.post
+              : null;
         item = {
           raw,
           year: Number(year),

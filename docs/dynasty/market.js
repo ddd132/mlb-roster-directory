@@ -6,7 +6,7 @@ const DynastyMarket=(()=>{
   for(let i=0;i<3;i++){
    const raw=i?w.archive?.[w.year-i]:w.season;
    if(!raw)continue;
-   const s=typeof raw==='string'?JSON.parse(raw):raw,war=H.warFor(s);
+   const s=i&&H.archiveYear?H.archiveYear(w,w.year-i):typeof raw==='string'?JSON.parse(raw):raw,war=H.warFor(s);
    for(const [team,r] of Object.entries(s.byTeam))for(const [id,stats] of Object.entries(r.stats)){
     const key=Number(id),row=book.get(key)||{war:[0,0,0],honor:false};
     const value=war(id,stats,team).total;
@@ -23,14 +23,16 @@ const DynastyMarket=(()=>{
   return book
  }
  function run(w,book,api){
-  const {club,forty,future,nextPay,ask,min,canRelease,report,rules}=api;
+  const {club,clubs,forty,future,nextPay,ask,min,canRelease,report,rules}=api;
   const floor=min(w.year+1),lim=rules(w.year+1),signed=new Set();
   const comeback=p=>p.career.away>=1&&(p.career.prior||p.sv>=516)&&p.grade>=54;
   const form=p=>book.get(p.id),star=p=>form(p)?.star||p.grade>=60;
   const score=p=>p.grade+Math.min(16,Math.max(-4,(form(p)?.form||0)*3))+(star(p)?6:0);
+  const byTeam=clubs?clubs(w):null;
   const teams=Object.keys(w.teams).filter(t=>t!==w.me).map(t=>{
-   const a=club(w,t).filter(forty),team=w.teams[t];
-   const costs=Array.from({length:7},(_,i)=>i===0?future(w,t).free:
+   const roster=byTeam?byTeam.get(t)||[]:club(w,t);
+   const a=roster.filter(forty),team=w.teams[t];
+   const costs=Array.from({length:7},(_,i)=>i===0?future(w,t,roster).free:
     futureBudget(team,w.year+1,i,min)-team.dead[i+1]-a.reduce((sum,p)=>sum+(p.ext?p.ext.years>i?p.ext.pay:0:p.years>i+1?p.pay:0),0));
    return {t,a,costs,team,count:0,minor:0}
   });

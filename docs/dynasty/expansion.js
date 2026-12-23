@@ -78,8 +78,9 @@ export function expand(w, selection, stamp) {
     };
     stamp(w, t);
   }
+  const byId = new Map(w.ps.map((q) => [q.id, q]));
   for (const row of draft.picks) {
-    const p = w.ps.find((q) => q.id === row.id);
+    const p = byId.get(row.id);
     if (p.t !== row.from) throw Error('擴編期間球員已異動');
     p.t = row.to;
     p.tenure = 0;

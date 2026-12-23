@@ -39,7 +39,23 @@ const TeamHall = (() => {
       }
     }
   }
-  function warFor(s) {
+  const archiveCache = new Map();
+  const archivedObjects = new WeakSet();
+  const archiveWarCache = new WeakMap();
+  function archiveYear(w, y) {
+    const raw = w?.archive?.[y];
+    if (!raw) return null;
+    if (typeof raw !== 'string') return raw;
+    const key = String(y),
+      hit = archiveCache.get(key);
+    if (hit && hit.raw === raw) return hit.data;
+    const data = JSON.parse(raw);
+    archivedObjects.add(data);
+    archiveCache.set(key, { raw, data });
+    if (archiveCache.size > 120) archiveCache.delete(archiveCache.keys().next().value);
+    return data;
+  }
+  function buildWarFor(s) {
     const records = {},
       teams = {},
       players = {};
@@ -52,6 +68,17 @@ const TeamHall = (() => {
     }
     const env = Season.warEnvironment({ year: s.year, league: { records } }, { players }, { teams });
     return (id, a, t) => Season.playerWar(a, players[id], env, t);
+  }
+  function warFor(s) {
+    if (s && archivedObjects.has(s)) {
+      let fn = archiveWarCache.get(s);
+      if (!fn) {
+        fn = buildWarFor(s);
+        archiveWarCache.set(s, fn);
+      }
+      return fn;
+    }
+    return buildWarFor(s);
   }
   function awards(s, war, series) {
     const candidates = [],
@@ -139,8 +166,8 @@ const TeamHall = (() => {
   }
   function history(w) {
     const b = w.teams[w.me];
-    for (const [year, raw] of Object.entries(w.archive))
-      if (!b.hofBook?.years.includes(+year)) record(w, typeof raw === 'string' ? JSON.parse(raw) : raw);
+    for (const year of Object.keys(w.archive))
+      if (!b.hofBook?.years.includes(+year)) record(w, archiveYear(w, year));
     if (w.phase === 'winter') record(w, w.season);
   }
   function finish(w, d, D) {
@@ -279,6 +306,6 @@ const TeamHall = (() => {
     }
     b.hofPending = b.hofPending.filter((id) => !x.auto && !hall.some((m) => m.playerId === id));
   }
-  return { labels, init, history, finish, profile, nominate, apply, score, warFor };
+  return { labels, init, history, finish, profile, nominate, apply, score, warFor, archiveYear };
 })();
 if (typeof module === 'object') module.exports = TeamHall;

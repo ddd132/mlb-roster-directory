@@ -11,7 +11,8 @@ const Amateur=(()=>{
  }
  function init(w,min,order){
   const old=w.archive?.[w.year-1];
-  const teams=order||(old?Season.order(JSON.parse(old)).reverse():opening.slice());
+  const prev=old?(typeof TeamHall!=='undefined'&&TeamHall.archiveYear?TeamHall.archiveYear(w,w.year-1):typeof old==='string'?JSON.parse(old):old):null;
+  const teams=order||(prev?Season.order(prev).reverse():opening.slice());
   const ended=w.phase==='winter';
   const late=w.year===2020;
   w.recruit={year:w.year,order:teams,rounds:late?5:20,draftDay:late?8:w.year===1995?37:65,intlDay:late?30:w.year===1995?68:95,

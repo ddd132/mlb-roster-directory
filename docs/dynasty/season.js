@@ -15,7 +15,7 @@ import {planFor,manage,bullpen,bull} from './arms.js?v=34';
 export {planFor,rotationPool,migrateArms,slots,roles,savePlan,starter,bull} from './arms.js?v=34';
 import {alignment,groups,league,calendar,rename} from './history.js';
 export {groups};
-export {expand,expansionPool,expansionDue} from './expansion.js';
+export {expand,expansionPool,expansionDue} from './expansion.js?v=54-perf';
 const games=y=>y===1995?144:y===2020?60:162;
 const scheduleCache=new Map();
 function schedule(year,seed,len,s={alignment:alignment(year)}){
@@ -464,8 +464,8 @@ export function beginPlayoffs(w){
  w.phase='postseason';
  return true
 }
-import {rosterDay,eligible} from './roster-po.js?v=41';
-export {eligible,autoRoster,quota,registerPO,catcherLoan} from './roster-po.js?v=41';
+import {rosterDay,eligible} from './roster-po.js?v=54-perf';
+export {eligible,autoRoster,quota,registerPO,catcherLoan} from './roster-po.js?v=54-perf';
 const isStarter=q=>q.r==='P'&&(q.pos==='SP/DH'||q.career.units[0].mu[4]>=49);
 export function availableStarters(w){
  const p=w.season.post,game=nextGames(p).find(g=>g.pair.includes(w.me));
