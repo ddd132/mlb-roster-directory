@@ -1,7 +1,7 @@
 import { baserunningProfile, clamp, countAfterCall, matchup, samplePitch, seeded, stealChances } from "./model.js";
 import { battingValue } from "./draft.js";
 import { canRemovePitcher, chooseReliever, defenseSlots, eligibleSlot, fieldTeam, leagueStarter, pitcherFatigue, recentLoad,
-  injuryReplacement, restingReliever } from "./lineup.js?v=36";
+  injuryReplacement, restingReliever } from "./lineup.js?v=50-shortage-fix";
 import { callupBoard, callupSelector, teamCallups } from "./callups.js";
 import { boxScore } from "./box-score.js";
 import { fieldingPlay, fieldingSkill, fieldingValue, fieldingZone, isOutfield, positionFit } from "./fielding.js?v=36";

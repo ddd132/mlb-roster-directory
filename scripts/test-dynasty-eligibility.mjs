@@ -59,8 +59,10 @@ function setup(room=true){
  const w=structuredClone(start)
  for(const p of O.club(w).filter(O.live))if(p.r==='P')w.season.usage[p.id]={lastStart:0}
  for(const p of O.club(w))if(p.r==='P'&&!O.live(p))p.recall=5
- assert.throws(()=>play(w),/先發投手/)
- console.log('PASS no SP')
+ const z=play(w)
+ assert(z.season.results.some(g=>g.pair.includes(z.me)))
+ assert(O.club(z).filter(p=>p.r==='P'&&p.recall===5).every(p=>!O.live(p)))
+ console.log('PASS no SP recovered via emergency starter without breaking recall wait')
 }
 {
  const w=structuredClone(start)
@@ -68,14 +70,18 @@ function setup(room=true){
  const sp=O.club(w).filter(p=>O.live(p)&&p.r==='P'&&p.career.units[0].mu[4]>=49)
  for(const p of sp.slice(1))w.season.usage[p.id]={until:3}
  for(const p of O.club(w))if(p.r==='P'&&!O.live(p))p.recall=5
- assert.throws(()=>play(w),/後援投手/)
- console.log('PASS no RP')
+ const z=play(w)
+ assert(z.season.results.some(g=>g.pair.includes(z.me)))
+ assert(O.club(z).filter(p=>p.r==='P'&&p.recall===5).every(p=>!O.live(p)))
+ console.log('PASS no RP recovered without breaking recall wait')
 }
 {
  const {w,chosen}=setup()
  chosen.recall=5
- assert.throws(()=>play(w),/沒有可立即登錄的人選/)
- console.log('PASS recall waiting period')
+ const z=play(w)
+ assert(z.season.results.some(g=>g.pair.includes(z.me)))
+ assert.notEqual(O.by(z,chosen.id).s,'A')
+ console.log('PASS recall waiting period respected while emergency defense prevents freeze')
 }
 {
  const w=structuredClone(start)

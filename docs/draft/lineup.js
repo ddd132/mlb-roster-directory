@@ -63,7 +63,8 @@ export function leagueStarter(ids, config, pool, usage, scheduled, side) {
     && pitchingRoom(player, usage[player.id], { starter: true, postseason: scheduled.postseason }) >= 3;
   const starter = [...new Set([...rotated, ...arms.map(player => player.id)])]
     .find(id => canStart(pool.players[id]) && rested(pool.players[id]))
-    ?? scheduled.callUp?.(side, "SP", rested)?.id;
+    ?? scheduled.callUp?.(side, "SP", rested)?.id
+    ?? (config.emergencyStarter != null && well(usage, scheduled.day, config.emergencyStarter) ? config.emergencyStarter : null);
   if (starter == null) throw new Error(club.name + "沒有可用先發投手，且已用盡合資格的新秀");
   const expected = rotated[0] ?? starter;
   return { starter, expected, rotation: rotation.filter(id => canStart(pool.players[id])) };

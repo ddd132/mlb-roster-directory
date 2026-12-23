@@ -497,13 +497,22 @@ function registerForGame(w,remember,t,role,candidates,keep){
  // A controlled club can option a spare, but must never auto-waive a player.
  const short=!mine&&!pitch&&a.filter(p=>live(p)&&p.r==='B'&&!(w.season.usage[p.id]?.until>w.day)).length<9;
  // Only after the entire organization has been checked for a healthy bat.
+ const relief=p=>p.r==='P'&&p.career.units[0].mu[4]<49;
  const needFielder=!mine&&!pitch&&role!=='DH';
+ const needPitcher=!mine&&pitch&&!depth;
+ const faBudget=Math.max(c.free,min(w.year));
+ const faArmOk=p=>{
+  const u=w.season.usage[p.id];
+  if(w.day-(u?.lastStart??-10)<5||u?.pitches?.some(([d])=>d===w.day-1))return false;
+  return role==='先發投手'?!relief(p)&&(u?.outs||0)<360:relief(p)&&(u?.outs||0)<200;
+ };
  const incoming=pick||eligible[0]||((short&&role==='DH'||needFielder)&&w.ps.filter(p=>p.s==='F'&&p.t==='FA'&&
   (role==='DH'||(typeof Season!=='undefined'?Season.positionsFor(p).includes(role):p.pos===role))&&
-  p.r==='B'&&!p.r5&&!p.ext&&ready(w,p)&&salary(p,w.year)<=c.free)
+  p.r==='B'&&!p.r5&&!p.ext&&ready(w,p)&&salary(p,w.year)<=faBudget)
+  .sort((a,b)=>salary(a,w.year)-salary(b,w.year)||sort(a,b))[0])||(needPitcher&&w.ps.filter(p=>p.s==='F'&&p.t==='FA'&&
+  p.r==='P'&&!p.r5&&!p.ext&&ready(w,p)&&faArmOk(p)&&salary(p,w.year)<=faBudget)
   .sort((a,b)=>salary(a,w.year)-salary(b,w.year)||sort(a,b))[0]);
  if(!incoming)return false;
- const relief=p=>p.r==='P'&&p.career.units[0].mu[4]<49;
  const spareArm=p=>relief(p)&&!p.ext&&p.years<=1;
  const expendable=p=>live(p)&&(!mine||!w.teams[t].arms?.role[p.id]||['auto','SW'].includes(w.teams[t].arms.role[p.id]))&&!keep.has(p.id)&&!p.r5&&(p.r===incoming.r||
    !pitch&&(short?c.pitch>6&&spareArm(p):c.pitch>10&&relief(p)));
