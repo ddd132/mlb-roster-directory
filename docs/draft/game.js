@@ -185,8 +185,10 @@ function considerPitcher(context, team, opening = false, forced = "") {
     && !(dominant && runs === 0 && current.pitches < limit - 8)
     && current.id !== team.closer && team.active.has(team.closer) && !team.used.has(team.closer);
   if (!forced && !relay && !preserve && current.pitches + workload * 0.30 < limit) return;
+  const opp = context.teams?.[other(team.side)];
+  const nextId = opp?.lineup?.[opp.order % 9]?.id;
   const choice = chooseReliever(team, pool, usage[team.side], schedule,
-    { inning: state.inning, lead, outs: state.outs, runners, crisis, homeTie, left:pool.players[context.teams[other(team.side)].lineup[context.teams[other(team.side)].order%9].id].bats==='L' }, Boolean(forced));
+    { inning: state.inning, lead, outs: state.outs, runners, crisis, homeTie, left: pool.players[nextId]?.bats === 'L' }, Boolean(forced));
   if (!choice && schedule.dynasty && forced) {
     // No mid-game call-ups. Only unused, healthy members of the game-day bench.
     const blowout = context.year >= 2023 ? lead <= -8 || (state.inning >= 9 && lead >= 10) : Math.abs(lead) >= 6;

@@ -1,5 +1,5 @@
 // The existing pitch-by-pitch engine and official scorer are shared with the draft game.
-import {simulateGame} from '../draft/game.js?v=50-shortage-fix';
+import {simulateGame} from '../draft/game.js?v=54-perf';
 import {seeded,shuffle,POSITIONS,clamp} from '../draft/model.js';
 import {eligibleLineup} from '../draft/draft.js';
 import {canField,fieldingSkill,isOutfield} from '../draft/fielding.js?v=36';

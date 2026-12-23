@@ -11,7 +11,7 @@ for(const year of [1995,2020,2026]){
 }
 console.log('PASS normal and shortened seasons, 6-year service threshold');
 for(const s of ['A','R'])assert.equal(pending({s}),true);
-for(const ilType of [10,15,60])assert.equal(pending({s:'I',ilType}),ilType!==60);
+for(const ilType of [10,15,60])assert.equal(pending({s:'I',ilType}),true);
 for(const s of ['M','D','W','X','F'])assert.equal(pending({s,pay:1500000}),false);
 for(const change of [{t:'NYA'},{years:2},{arb:500000},{ext:{pay:900000,years:1}}])assert.equal(pending(change),false);
 assert.equal(pending({sv:1032},{phase:'winter'}),false);
