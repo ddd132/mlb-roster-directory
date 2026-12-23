@@ -60,8 +60,21 @@ const Front = (() => {
           ),
       );
     }
-    if (p.s === 'F' && p.former === w.me && p.qoYear === w.year && !p.qoUsed && winter())
-      h += btn('f-qo-' + p.id, '提出合格報價 · ' + money(N.qoPrice(w)));
+    if (p.s === 'F' && p.qo === w.year && p.former) {
+      h +=
+        p.former === w.me
+          ? tag('已拒絕本隊 QO · 轉隊獲首輪補償籤')
+          : '<span class="pill" style="background:rgba(196,65,45,.14);color:#9f2c1c;border-color:rgba(196,65,45,.32)">已拒絕 ' +
+            esc(code(p.former)) +
+            ' 合格報價 · 簽約將失第 ' +
+            N.qoForfeitRound(
+              w,
+              w.me,
+              w.ps.filter((q) => q.qo === w.year && q.t === w.me && q.former !== w.me && O.forty(q)).length,
+            ) +
+            ' 輪選秀權</span>';
+    }
+    if (N.qoEligible(w, p, w.me)) h += btn('f-qo-' + p.id, '提出合格報價 · ' + money(N.qoPrice(w)));
     return wrap(h);
   }
   function clauses(fa) {
@@ -143,6 +156,16 @@ const Front = (() => {
                 money(marketNow) +
                 '／年）。';
       }
+      if (fa && p.qo === w.year && p.former && p.former !== w.me) {
+        const already = w.ps.filter((q) => q.qo === w.year && q.t === w.me && q.former !== w.me && O.forty(q)).length;
+        const lostRound = N.qoForfeitRound(w, w.me, already);
+        detail =
+          '注意：此球員已拒絕 ' +
+          code(p.former) +
+          ' 的合格報價（QO），若成功簽下他，本隊將失去明年選秀第 ' +
+          lostRound +
+          ' 輪選秀權，原隊將獲得首輪補償籤。';
+      }
       $('ask').innerHTML =
         '經紀人開價 <b>' +
         money(pay) +
@@ -191,9 +214,7 @@ const Front = (() => {
       teamPlayers = my();
     const marked = teamPlayers.filter((p) => p.listing || p.requested);
     const options = teamPlayers.filter((p) => p.optionDue);
-    const wants = w.ps.filter(
-      (p) => p.s === 'F' && p.former === w.me && p.qoYear === w.year && !p.qoUsed && winter(),
-    );
+    const wants = w.ps.filter((p) => N.qoEligible(w, p, w.me));
     const mood = teamPlayers
       .filter((p) => O.forty(p) || p.requested)
       .map((p) => ({ p, ...E.mood(w, p) }))
@@ -221,8 +242,9 @@ const Front = (() => {
         (wants.length
           ? card(
               '合格報價 · ' + money(N.qoPrice(w)),
-              desc('點選球員提出一年合約。拒絕後若休季改簽別隊大聯盟合約，可獲得首輪後補償順位。') +
-                bar(people(wants.map((p) => p.id))),
+              desc(
+                '點選球員提出一年合約（約滿或合約跳脫皆具資格；2017 年起每人限一次）。拒絕後若休季改簽他隊大聯盟合約，本隊獲得首輪補償籤，簽約隊則失去明年選秀權。',
+              ) + bar(people(wants.map((p) => p.id))),
             )
           : '') +
         '<div class="flex"><h3>自由球員談判 · ' +

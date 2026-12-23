@@ -82,6 +82,13 @@ const Amateur=(()=>{
   const jitter=n=>(roll(p.key+opening.indexOf(t)*353+n)-.5)*spread*2;
   return {now:limit(p.current+jitter(7)*.7),future:limit(p.potential+jitter(8)),spread}
  }
+ function slots(a){
+  const list=[],skip=new Set((a.forfeits||[]).map(f=>f.team+':'+f.round));
+  for(const t of a.order)if(!skip.has(t+':1'))list.push({team:t,round:1,comp:false});
+  for(const t of a.comp||[])list.push({team:t,round:1,comp:true});
+  for(let r=2;r<=a.rounds;r++)for(const t of a.order)if(!skip.has(t+':'+r))list.push({team:t,round:r,comp:false});
+  return list
+ }
  function run(w,d,x,api){
   const {make,check,note,min,D,M}=api,a=w.recruit,kind=gate(w);
   check(kind&&x.market===kind,'目前不在此招募期間');
@@ -92,7 +99,7 @@ const Amateur=(()=>{
    a.payroll=Object.fromEntries(a.order.map(t=>[t,w.teams[t].dead[0]]));
    for(const p of w.ps)if(p.t in a.payroll)a.payroll[p.t]+=p.pay;
   }
-  function sign(p,t,price,pick=0){
+  function sign(p,t,price,pick=0,slot=null){
    check(poolMap.delete(p.id),'球員已被簽下');
    if(intl){
     I.sign(w,t,price,check);a.signed.push(p.id)
@@ -110,6 +117,7 @@ const Amateur=(()=>{
    const rep=D.scout(c,1)[0];rookie.grade=rep.overall;rookie.grades=rep.grades;
    rookie.entry={manual:t===owner&&p.id===x.id&&x.op===(intl?'bid':'pick'),year:w.year,day:w.day,team:t,kind,pick,price,hands:p.hands,source:p.source,verified:!!p.verified,estimated:p.estimated};
    if(!intl&&a.comp?.length)rookie.entry.compCount=a.comp.length;
+   if(slot){rookie.entry.round=slot.round;if(slot.comp)rookie.entry.comp=true}
    w.ps.push(rookie);
    if(t===owner)chosen.push(p.name)
   }
@@ -123,22 +131,22 @@ const Amateur=(()=>{
   };
   let result='';
   if(!intl){
-   const turn=n=>n<a.order.length?a.order[n]:n<a.order.length+(a.comp?.length||0)?a.comp[n-a.order.length]:a.order[(n-(a.comp?.length||0))%a.order.length];
-   const target=a.rounds*a.order.length+(a.comp?.length||0);
+   const orderSlots=slots(a),target=orderSlots.length;
+   const turn=n=>orderSlots[n]?.team;
    check(['open','pick','auto'].includes(x.op),'無效選秀操作');
    if(x.op==='open')check(!a.opened,'選秀已經開始');
    if(x.op==='pick')check(a.opened&&turn(a.picks.length)===owner&&poolMap.has(x.id),'尚未輪到你或該球員已被選走');
    a.opened=true;
    const queues={};let manual=x.op==='pick';
    while(a.picks.length<target&&poolMap.size){
-    const n=a.picks.length,t=turn(n);let p;
+    const n=a.picks.length,slot=orderSlots[n],t=slot.team;let p;
     if(t===owner&&manual){p=poolMap.get(x.id);manual=false}
     else if(t===owner&&x.op!=='auto')break;
     else{
      if(!queues[t])queues[t]=list.map(p=>[value(p,t),p]).sort((a,b)=>a[0]-b[0]);
      do{p=queues[t].pop()[1]}while(!poolMap.has(p.id))
     }
-    sign(p,t,thousand(scale*(.12+14*Math.exp(-n/45))),n+1)
+    sign(p,t,thousand(scale*(.12+14*Math.exp(-n/45))),n+1,slot)
    }
    a.draftDone=a.picks.length>=target||!poolMap.size;
    result=(chosen.length?'選入 '+chosen.slice(0,3).join('、')+(chosen.length>3?' 等 '+chosen.length+' 人':'')+'。':'')+(a.draftDone?'本屆選秀完成。':'輪到你，第 '+(a.picks.length+1)+' 順位。')
@@ -179,6 +187,6 @@ const Amateur=(()=>{
   delete a.payroll;note(w,result);
   if(intl?a.intlDone:a.draftDone)M.mail(w,intl?'國際業餘簽約結束':'新人選秀結束',result+' 已簽新秀可在農場及招募紀錄查看。','球探總監')
  }
- return {init,pros,gate,pool,run,report,I,ranks,internationalRows}
+ return {init,slots,pros,gate,pool,run,report,I,ranks,internationalRows}
 })();
 if(typeof module==='object')module.exports=Amateur;

@@ -9,10 +9,15 @@ function recruitNotice(){
  $('top').insertAdjacentHTML('afterbegin','<div class="legacy6">日曆已暫停。請先完成'+(Amateur.gate(w)==='draft'?'新人選秀':'國際業餘簽約')+'，或委託球探處理。</div>')
 }
 const marketName=kind=>kind==='draft'?'新人選秀':'國際業餘簽約';
-const pickLabel=(n,c=w.recruit.comp?.length||0,size=w.recruit.order.length)=>(n>size&&n<=size+c?'補償輪':'第 '+(1+Math.floor((n-1-(n>size?c:0))/size))+' 輪')+' · 總第 '+n+' 順位';
+const pickLabel=(n,c=w.recruit.comp?.length||0,size=w.recruit.order.length,slot=null)=>{
+ const s=slot||(typeof Amateur!=='undefined'&&Amateur.slots?Amateur.slots(w.recruit)[n-1]:null);
+ if(s)return (s.comp?'首輪補償輪':'第 '+s.round+' 輪')+' · 總第 '+n+' 順位';
+ return (n>size&&n<=size+c?'首輪補償輪':'第 '+(1+Math.floor((n-1-(n>size?c:0))/size))+' 輪')+' · 總第 '+n+' 順位';
+};
 function entrySummary(p){
  const e=p.entry;
- return '<div class="summary"><b>'+e.year+'　'+esc(code(e.team))+'　'+marketName(e.kind)+'</b>'+line(e.pick?pickLabel(e.pick,e.compCount||0):'簽約金',money(e.price))+line('打擊 / 投球',e.hands.split('').join(' / '))+'</div>'
+ const slot=e.round?{round:e.round,comp:!!e.comp}:null;
+ return '<div class="summary"><b>'+e.year+'　'+esc(code(e.team))+'　'+marketName(e.kind)+'</b>'+line(e.pick?pickLabel(e.pick,e.compCount||0,w.recruit.order.length,slot):'簽約金',money(e.price))+line('打擊 / 投球',e.hands.split('').join(' / '))+'</div>'
 }
 // Load signing classes on demand. Share requests between the board and lookup.
 const classRequests8=new Map();
@@ -97,10 +102,13 @@ function recruitPage(){
  const tabs=Object.entries({draft:'新人選秀',intl:'國際業餘簽約',history:'招募紀錄'}).map(([k,v])=>btn('r-view-'+k,v,k===board8?'active':'')).join('');
  const head='<div class="flex"><h2>'+w.year+'　選秀與簽約</h2><div class="actions recruitNav">'+tabs+'</div>'+btn('r-find','查球員去向','ghost')+'</div>';
  if(board8==='history')return head+records8();
+ const myComp=(a.comp||[]).filter(t=>t===w.me).length;
+ const myLost=(a.forfeits||[]).filter(f=>f.team===w.me).map(f=>'第 '+f.round+' 輪');
+ const qoNote=!intl&&(myComp||myLost.length)?'本屆 QO 選秀調整：'+(myComp?'獲得 '+myComp+' 支首輪補償籤':'')+(myComp&&myLost.length?'；':'')+(myLost.length?'因簽下他隊 QO 球員失去 '+myLost.join('、'):'')+'。':'';
  const my=a.order.indexOf(w.me)+1,n=a.opened?a.picks.length+1:my;
  const title=done?'本屆已結束':ready?(intl?'開放報價':a.opened?'輪到你選人':'選秀日'):'開放前球探報告';
  const detail=intl?International.mode(w.year)+' · 單筆可用 '+money(International.remaining(w,w.me)):'每隊 '+a.rounds+' 輪　·　'+(done?'已選 '+a.picks.length+' 人':a.opened?pickLabel(n):'首輪第 '+my+' 順位');
- const intro=(intl?poolPanel(a,ready):'')+'<div class="brief flex"><div><small>'+when+'　／　'+title+'</small><h2>'+detail+'</h2><p>'+(intl?'報價達開價才可競標。對手出價更高就會簽走球員，同額由你優先。':'依順位配發簽約金，選中即簽進農場。球探評估會有誤差。')+'</p></div>'+
+ const intro=(intl?poolPanel(a,ready):'')+'<div class="brief flex"><div><small>'+when+'　／　'+title+'</small><h2>'+detail+'</h2><p>'+(intl?'報價達開價才可競標。對手出價更高就會簽走球員，同額由你優先。':'依順位配發簽約金，選中即簽進農場。球探評估會有誤差。'+(qoNote?' '+qoNote:''))+'</p></div>'+
  (done?btn('r-view-history','查看招募紀錄'):!ready&&!current?btn('r-skip','推進至下一次招募'):ready?'<div class="actions">'+(!intl&&!a.opened?btn('r-open','開始選秀'):'')+btn('r-auto',intl?'委託球探簽約':'委託剩餘輪次')+(intl?btn('r-pass','結束報價'):'')+'</div>':'')+'</div>';
  const info='<details class="panel rules8"><summary>名單來源與遊戲規則</summary><p>1995 年首輪依歷史順序每隊取一席，缺席球團補在末尾。之後依上季戰績倒序。每隊每輪一席，2020 年 5 輪，其餘 20 輪。選秀使用當年紀錄，重複入選者一旦已簽約即排除。</p><p>國際市場以首次美職紀錄、年齡、出生地與簽約線索篩選，可能有缺漏或誤分，早年尤其明顯。2027 年起為模擬新秀。能力、潛力、守位、簽約金與日程均含估計。球探預算及人選影響判讀，其他球團依方針與需求選人。</p><p>2012 年前由球隊預算競標，2012–16 年超支另計稅費與後續限制，2017 年起採獨立硬上限。球團額度與開市日含估算。歷史國際新秀若未簽約且尚未入隊，隔年可再報價一次。落選或未簽球員日後仍可能以小聯盟合約補入。季末 Rule 5 另外處理。</p></details>';
  if(done)return head+intro+records8(board8)+info;

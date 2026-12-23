@@ -59,7 +59,8 @@ const DynastyMarket=(()=>{
      if(!cut)continue
     }
     const depth=a.filter(q=>q.pos===p.pos).length;
-    const bid=report(w,p,t).overall+Math.min(5,costs[0]/floor/10)-depth*.45+
+    const qoCost=p.qo===w.year&&p.former&&p.former!==t?3.5:0;
+    const bid=report(w,p,t).overall+Math.min(5,costs[0]/floor/10)-depth*.45-qoCost+
      (team.policy==='win'?2:team.policy==='build'?(27-p.age)*.45:0)-count;
     if(!best||bid>best.bid)best={state,cut,years,pay,bid}
    }

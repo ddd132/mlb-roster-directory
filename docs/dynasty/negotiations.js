@@ -229,6 +229,54 @@ function negotiations({
       note(w, msg);
     }
   }
+  const qoBlocked = (w, p) => w.year >= 2017 && !!p?.qoUsed;
+  function qoEligible(w, p, t = w.me) {
+    return (
+      w.phase === 'winter' &&
+      w.year >= 2012 &&
+      p?.s === 'F' &&
+      p.qoYear === w.year &&
+      p.former === t &&
+      !qoBlocked(w, p)
+    );
+  }
+  function qoForfeitRound(w, t, alreadyLost = 0, order) {
+    let list = order;
+    if (!list?.length && typeof Season !== 'undefined' && w.season?.byTeam) {
+      try {
+        list = Season.order(w.season).reverse();
+      } catch {}
+    }
+    const idx = list?.length ? list.indexOf(t) : -1;
+    const base = w.year < 2017 ? (idx >= 0 && idx < 10 ? 2 : 1) : 2;
+    return Math.min(5, base + alreadyLost);
+  }
+  function aiQualifyingOffers(w) {
+    if (w.year < 2012) return;
+    const price = qoPrice(w);
+    const candidates = w.ps.filter(
+      (p) =>
+        p.s === 'F' &&
+        p.qoYear === w.year &&
+        p.former &&
+        p.former !== w.me &&
+        w.teams[p.former] &&
+        !qoBlocked(w, p),
+    );
+    for (const p of candidates) {
+      const t = p.former;
+      const worth = market(p, w.year + 1) >= price * 0.92 || (p.grade >= 56 && ask(p, w, 1, true) >= price * 0.95);
+      if (!worth) continue;
+      const b = terms(w, p, { years: 1, pay: price });
+      if (!room(w, p, t, b, false)) continue;
+      p.qoUsed = true;
+      if (ask(p, w, 1, true) <= price) {
+        sign(w, p, t, b);
+      } else {
+        p.qo = w.year;
+      }
+    }
+  }
   function request(w, p, x) {
     const e = E.init(w);
     if (x.op === 'bid') return submit(w, p, x);
@@ -246,15 +294,7 @@ function negotiations({
       return;
     }
     if (x.op === 'qo') {
-      check(
-        w.phase === 'winter' &&
-          p?.s === 'F' &&
-          p.qoYear === w.year &&
-          p.former === w.me &&
-          !p.qoUsed &&
-          !e.bids.some((b) => b.id === p.id),
-        '不符合合格報價資格',
-      );
+      check(qoEligible(w, p, w.me) && !e.bids.some((b) => b.id === p.id), '不符合合格報價資格');
       const pay = qoPrice(w),
         b = terms(w, p, { years: 1, pay });
       room(w, p, w.me, b, true);
@@ -262,7 +302,7 @@ function negotiations({
       if (ask(p, w, 1, true) <= pay) sign(w, p, w.me, b);
       else {
         p.qo = w.year;
-        note(w, p.name + ' 拒絕合格報價，若休季轉隊將補償選秀權');
+        note(w, p.name + ' 拒絕合格報價，若休季轉隊將獲首輪補償選秀權');
       }
       return;
     }
@@ -299,6 +339,7 @@ function negotiations({
       p.pay = 0;
       p.years = 0;
       p.arb = null;
+      if (p.qoEligibleYear === w.year && !qoBlocked(w, p)) p.qoYear = w.year;
     }
   }
   function options(w, p) {
@@ -326,13 +367,20 @@ function negotiations({
       .slice(0, 125);
     return Math.max(min(w.year + 1), round(top.reduce((a, b) => a + b, 0) / top.length));
   }
-  function compensate(w) {
+  function compensate(w, order) {
     const e = E.init(w);
     e.picks = [];
+    e.forfeits = [];
+    const lost = {};
     for (const p of w.ps) {
       if (p.qo === w.year && p.t !== p.former && w.teams[p.t] && forty(p) && w.teams[p.former]) {
         e.picks.push(p.former);
-        note(w, p.former + ' 獲得 ' + p.name + ' 的選秀補償順位');
+        const round = qoForfeitRound(w, p.t, lost[p.t] || 0, order);
+        lost[p.t] = (lost[p.t] || 0) + 1;
+        e.forfeits.push({ team: p.t, round });
+        if (p.former === w.me || p.t === w.me) {
+          note(w, p.former + ' 獲得 ' + p.name + ' 的首輪補償選秀權，' + p.t + ' 失去第 ' + round + ' 輪選秀權');
+        }
       }
       if (p.optionDue) {
         delete p.optionDue;
@@ -341,6 +389,6 @@ function negotiations({
       if (p.terms && p.terms.start + p.terms.years <= w.year + 1) delete p.terms;
     }
   }
-  return { quote, kinds, request, decide, options, compensate, qoPrice, utility };
+  return { quote, kinds, request, decide, options, compensate, qoPrice, qoEligible, qoForfeitRound, aiQualifyingOffers, utility };
 }
 if (typeof module === 'object') module.exports = negotiations;

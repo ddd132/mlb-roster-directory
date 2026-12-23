@@ -717,9 +717,11 @@ function winter(w,data){
    return [role,total]
   })):null;
   const row=D.advance(p.career,data.model,{byRole,recent:recent.get(p.id),service:p.sv,guaranteed:p.years>1||!!p.ext,gmLevel:l,minor:minor?{...minor,role:p.r,ch:0,errors:0}:null,gmShare:l===7?p.active/len:p.entry?.year===y?Math.max(.05,1-p.entry.day/len):1,...staff,mlb:l===7?(mlb||{role:p.r,n:0,k:0,bb:0,hr:0,h:0,sb:0,cs:0,ch:0,errors:0}):null,missed:w.season.injuries[p.id]||0});
+  const qoReady=!row.retired&&w.year>=2012&&w.teams[p.t]&&p.sv>=1032&&!p.ext&&!(w.year>=2017&&p.qoUsed)&&
+   (!p.joined||p.joined.year<w.year||p.joined.day===0)&&Object.keys(p.orgDays||{}).every(t=>t===p.t);
+  if(qoReady)p.qoEligibleYear=w.year;
   if(!row.retired)N.options(w,p);
-  if(w.year>=2012&&p.t===w.me&&p.sv>=1032&&p.years===1&&!p.ext&&!p.qoUsed&&
-   (!p.joined||p.joined.year<w.year||p.joined.day===0)&&Object.keys(p.orgDays||{}).every(t=>t===w.me))p.qoYear=w.year;
+  if(qoReady&&((p.s==='F'&&p.former)||(w.teams[p.t]&&p.years===1&&!p.r5&&!p.ext)))p.qoYear=w.year;
   p.orgDays=null;
   p.last={...row.lines[0],days:row.days,season:y,mlb:l===7};p.grade=row.report[0].overall;p.grades=row.report[0].grades;
   if(row.l)p.level=row.l;
@@ -763,6 +765,7 @@ function winter(w,data){
   if(p.t===w.me)note(w,p.name+' 合約期滿，進入自由市場');
   p.t='FA';p.s='F';p.pay=0;p.years=0;p.arb=null;
  }
+ if(w.year>=2012)N.aiQualifyingOffers(w);
  for(const p of watched)if(p.s==='F'){if(ownRecruit(w,p))p.entry.marketYear=y;if(personalTrade(w,p))p.tradedPick.marketYear=y}
  internationalFA(w,data.model);
  note(w,'球季結束。請處理薪資仲裁、續約及 Rule 5 保護。')
@@ -839,7 +842,9 @@ function newYear(w,data){
  }
  const recent=Market.recent(w,H);
  const signed=Market.run(w,recent,{club,forty,future,nextPay,ask,min,canRelease,report:M.report,rules});
- N.compensate(w);E.track(w);
+ const nextOrder=Season.order(w.season).reverse();
+ nextOrder.push(...Object.keys(w.teams).filter(t=>!nextOrder.includes(t)));
+ N.compensate(w,nextOrder);E.track(w);
  const taken=new Set();
  const pool=w.ps.filter(p=>w.teams[p.t]&&eligible(p,y)&&p.grade>=49).sort(sort);
  for(const t of Object.keys(w.teams).sort((a,b)=>w.teams[a].budget-w.teams[b].budget)){
@@ -853,7 +858,7 @@ function newYear(w,data){
  }
  for(const p of w.ps){
   if(p.s==='X')continue;
-  p.active=p.md=p.times=p.recall=0;p.used=false;
+  p.active=p.md=p.times=p.recall=0;p.used=false;delete p.qoEligibleYear;
   if(!w.teams[p.t])continue;
   const pay=nextPay(p,w);
   p.years=p.ext?p.ext.years:p.years>1?p.years-1:pay>0?1:0;p.pay=pay;
@@ -861,9 +866,9 @@ function newYear(w,data){
   if(forty(p))p.s='R'
  }
  A.I.settle(w);
- const nextOrder=Season.order(w.season).reverse();
- nextOrder.push(...Object.keys(w.teams).filter(t=>!nextOrder.includes(t)));
- w.year++;w.day=0;w.phase='season';Season.rollover(w);M.renew(w);A.init(w,min,nextOrder);w.recruit.comp=E.init(w).picks.slice();
+ w.year++;w.day=0;w.phase='season';Season.rollover(w);M.renew(w);A.init(w,min,nextOrder);
+ w.recruit.comp=E.init(w).picks.slice();
+ w.recruit.forfeits=(E.init(w).forfeits||[]).map(x=>({...x}));
  const seen=new Set(w.ps.map(p=>p.id));
  for(const [pid,name,t,age,pos,layer] of data.intake[y]||[]){
   if(A.pros[pid]||seen.has(pid))continue;seen.add(pid);
