@@ -43,9 +43,10 @@ const TradeUI=(()=>{
   offset=Math.max(0,Math.min(offset,pages-1));
   const old=keep?$('list9')?.scrollTop:0;
   const body=rows.slice(offset*size,(offset+1)*size).map(({p,value,grade})=>{
-   const on=selected(p);
+   const on=selected(p),c=O.contract(w,p);
+   const termTxt=p.ext?' · 續 '+p.ext.years+' 年':c.years>1?' · 剩 '+c.years+' 年':c.years===1?' · 1 年':'';
    return '<div class="row9'+(on?' picked9':'')+'"><button class="person9" data-c="p'+p.id+'"><b>'+esc(p.name)+'</b>'+Retention.badge(p)+'<small>'+(league?esc(code(p.t)+' · '+teamName(p.t))+' · ':'')+esc(p.pos)+' · '+p.age+' 歲 · '+esc(rosterName(p))+'</small></button>'+
-    '<div class="grade9"><b>'+grade+'</b><small>球探</small></div><div class="cost9"><b>'+value+' 分</b><small>'+money(p.pay)+'</small></div>'+
+    '<div class="grade9"><b>'+grade+'</b><small>球探</small></div><div class="cost9"><b>'+value+' 分</b><small>'+money(p.pay)+termTxt+'</small></div>'+
     '<button class="'+(on?'active':'')+'" data-c="t-add-'+p.id+'" aria-pressed="'+on+'" aria-label="'+(on?'移除 ':'加入 ')+esc(p.name)+'">'+(on?'移除':'＋ 加入')+'</button></div>'
   }).join('');
   $('pool9').innerHTML='<div class="flex count9"><small>'+(league?'全聯盟換入 · ':'')+rows.length+' 人　·　對方估值與年薪</small><div class="actions">'+(offset?btn('t-back','上頁','ghost'):'')+'<small>'+(offset+1)+' / '+pages+'</small>'+(offset+1<pages?btn('t-more','下頁','ghost'):'')+'</div></div>'+

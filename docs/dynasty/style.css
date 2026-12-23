@@ -824,6 +824,37 @@ td:first-child small.pill {
   padding: 1.5px 6px;
 }
 
+td .termSub {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-top: 2px;
+  line-height: 1.3;
+}
+
+td .termSub.long {
+  color: var(--ivy-dark);
+}
+
+.termBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--surface-soft);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-2);
+}
+
+.termBadge.long {
+  background: var(--ivy-soft);
+  border-color: var(--ivy-border);
+  color: var(--ivy-dark);
+}
+
 .ghost {
   padding: 5px 10px;
   font-size: 12.5px;
