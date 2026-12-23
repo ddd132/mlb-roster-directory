@@ -278,17 +278,23 @@
 
 @media (max-width: 740px) {
   #staffNav {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    column-gap: 4px;
-    row-gap: 2px;
-    overflow-x: visible;
-    padding-bottom: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
   }
-  #staffNav button {
-    font-size: 13px;
+  .navGroups {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .navGrp5 {
     padding: 7px 2px;
-    text-align: center;
+    font-size: 12px;
+    gap: 3px;
+  }
+  .navSubs button {
+    font-size: 12.5px;
+    padding: 6px 8px 7px;
   }
   .rec6 {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -160,8 +160,159 @@ const Retention = (() => {
     return true;
   }
   let pendingDays;
+  let scope = 'active',
+    kind = 'all';
+  const statsCache = new WeakMap();
+  const kindOf = (p) => (O.personalRecruit(w, p) ? (p.entry.kind === 'draft' ? 'draft' : 'intl') : 'trade');
+  function legacyStats() {
+    if (statsCache.has(w)) return statsCache.get(w);
+    const all = w.ps.filter((p) => O.personal(w, p));
+    const byId = new Map(
+      all.map((p) => [p.id, { war: 0, seasons: 0, star: 0, mvp: 0, cy: 0, glove: 0, bat: 0, champion: 0, wsMvp: 0 }]),
+    );
+    const hofSet = new Set((w.teams[w.me]?.teamHallOfFame || []).map((x) => x.playerId));
+    let totalWar = 0,
+      stars = 0,
+      mvp = 0,
+      cy = 0,
+      glove = 0,
+      bat = 0,
+      rings = 0,
+      hof = 0;
+    if (byId.size) {
+      const seasons = [...Object.values(w.archive || {}), w.season];
+      for (const raw of seasons) {
+        const s = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        const row = s?.byTeam?.[w.me];
+        if (!row) continue;
+        let warFn = null;
+        for (const [id, rec] of byId) {
+          const a = row.stats?.[id];
+          if (a && ((a.bat?.G || 0) + (a.pitch?.G || 0) > 0)) {
+            if (!warFn) warFn = TeamHall.warFor(s);
+            const val = warFn(id, a, w.me).total || 0;
+            rec.war += val;
+            rec.seasons++;
+            totalWar += val;
+          }
+          const labels = s.honors?.[w.me]?.[id] || [];
+          for (const lbl of labels) {
+            if (lbl === 'star') {
+              rec.star++;
+              stars++;
+            } else if (lbl === 'mvp') {
+              rec.mvp++;
+              mvp++;
+            } else if (lbl === 'cy') {
+              rec.cy++;
+              cy++;
+            } else if (lbl === 'glove') {
+              rec.glove++;
+              glove++;
+            } else if (lbl === 'bat') {
+              rec.bat++;
+              bat++;
+            }
+          }
+          if (s.series?.winner === w.me && (s.series.players || []).includes(id)) {
+            rec.champion++;
+            rings++;
+          }
+          if (s.series?.winner === w.me && Number(s.series.mvp) === id) rec.wsMvp++;
+        }
+      }
+      for (const p of all) if (hofSet.has(p.id)) hof++;
+    }
+    const active = all.filter((p) => p.t === w.me);
+    const counts = {
+      all: all.length,
+      active: active.length,
+      past: all.length - active.length,
+      draft: all.filter((p) => kindOf(p) === 'draft').length,
+      intl: all.filter((p) => kindOf(p) === 'intl').length,
+      trade: all.filter((p) => kindOf(p) === 'trade').length,
+    };
+    const res = { byId, counts, totalWar, stars, mvp, cy, glove, bat, rings, hof, hofSet };
+    statsCache.set(w, res);
+    return res;
+  }
+  function filter(p) {
+    if (scope === 'active' && p.t !== w.me) return false;
+    if (kind !== 'all' && kindOf(p) !== kind) return false;
+    return true;
+  }
+  function warOf(p) {
+    return legacyStats().byId.get(p.id)?.war || 0;
+  }
+  function board() {
+    const st = legacyStats(),
+      c = st.counts;
+    const awardParts = [
+      st.mvp ? 'MVP ' + st.mvp : '',
+      st.cy ? '賽揚 ' + st.cy : '',
+      st.glove ? '金手套 ' + st.glove : '',
+      st.bat ? '銀棒 ' + st.bat : '',
+    ].filter(Boolean);
+    return (
+      '<div class="pickedBoard35">' +
+      '<div class="pickedKpis35">' +
+      '<div class="pickedKpi35"><small>親選總人數</small><b>' +
+      c.all +
+      ' 人</b><span>現役 ' +
+      c.active +
+      ' · 離隊/退休 ' +
+      c.past +
+      '</span></div>' +
+      '<div class="pickedKpi35"><small>親選累計隊史 WAR</small><b class="' +
+      (st.totalWar >= 0 ? 'up' : 'down') +
+      '">' +
+      (st.totalWar > 0 ? '+' : '') +
+      st.totalWar.toFixed(1) +
+      '</b><span>選秀 ' +
+      c.draft +
+      ' · 國際 ' +
+      c.intl +
+      ' · 交易 ' +
+      c.trade +
+      '</span></div>' +
+      '<div class="pickedKpi35"><small>全明星與個人獎項</small><b>' +
+      st.stars +
+      ' 次全明星</b><span>' +
+      (awardParts.length ? awardParts.join(' · ') : '尚無個人年度大獎') +
+      '</span></div>' +
+      '<div class="pickedKpi35"><small>隊伍名人堂與冠軍</small><b>' +
+      st.hof +
+      ' 位名人堂</b><span>冠軍成員累計 ' +
+      st.rings +
+      ' 人次</span></div>' +
+      '</div>' +
+      '<div class="pickedBar35">' +
+      '<div class="pickedGrp35" role="group" aria-label="在籍範圍">' +
+      btn('retain-scope-active', '現役在籍 (' + c.active + ')', scope === 'active' ? 'active' : '') +
+      btn('retain-scope-all', '歷屆全部親選 (' + c.all + ')', scope === 'all' ? 'active' : '') +
+      '</div>' +
+      '<div class="pickedGrp35" role="group" aria-label="來源篩選">' +
+      btn('retain-kind-all', '全部', kind === 'all' ? 'active' : '') +
+      btn('retain-kind-draft', '◆ 新秀 (' + c.draft + ')', kind === 'draft' ? 'active' : '') +
+      btn('retain-kind-intl', '◆ 國際 (' + c.intl + ')', kind === 'intl' ? 'active' : '') +
+      btn('retain-kind-trade', '◆ 交易 (' + c.trade + ')', kind === 'trade' ? 'active' : '') +
+      '</div>' +
+      legacyButton() +
+      '</div></div>'
+    );
+  }
   function command(k) {
     const [, op, arg] = k.split('-');
+    if (op === 'scope') {
+      scope = arg === 'all' ? 'all' : 'active';
+      page = 0;
+      return draw();
+    }
+    if (op === 'kind') {
+      kind = ['all', 'draft', 'intl', 'trade'].includes(arg) ? arg : 'all';
+      page = 0;
+      return draw();
+    }
     if (op === 'review') return review(O.retention(w));
     if (op === 'expand') {
       close();
@@ -227,5 +378,5 @@ const Retention = (() => {
           '</p>確認前可取消，重新調整決定。</div>'
       : '';
   }
-  return { badge, legacyButton, profile, tradeSummary, banner, intercept, warning, command };
+  return { badge, legacyButton, profile, tradeSummary, banner, intercept, warning, command, board, filter, warOf };
 })();

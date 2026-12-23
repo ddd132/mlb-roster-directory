@@ -661,7 +661,7 @@ function winter(w,data){
  const y=w.year,len=rules(y).len;w.phase='winter';FarmStats.summary(w.season);
  H.finish(w,data,D);
  const recent=Market.recent(w,H);
- const snapshot=Object.fromEntries(Object.keys(w.teams).map(t=>[t,M.goals(w,t)])),expenses=info(w);
+ const snapshot=Object.fromEntries(Object.keys(w.teams).map(t=>[t,M.goals(w,t)])),expenses=info(w),devRows=[];
  for(const p of w.ps){
   if(p.s==='X')continue;
   if(p.s==='I'){
@@ -673,6 +673,7 @@ function winter(w,data){
   }
   if(p.s==='D'){check(p.t!==w.me,'請先確認 DFA');waive(w,p)}
   if(p.s==='W')settle(w,p);
+  const wasMine=p.t===w.me,beforeGrade=p.grade,beforeLevel=p.level,beforeGrades=wasMine&&Array.isArray(p.grades)?p.grades.slice():null;
   const credit=p.active+(p.md<20?p.md:0);
   p.credit=Math.min(172,R(credit*(y===2020||y===1995?172/len:1)));
   p.tenure=p.tenureTeam===p.t?(p.tenure||0)+1:1;p.tenureTeam=p.t;p.sv+=p.credit;p.super=false;
@@ -704,11 +705,28 @@ function winter(w,data){
   if(row.tags.includes('大器晚成')&&p.t===w.me)note(w,p.name+' 大器晚成，球探已更新評級');
   // Complete box scores are kept once in the season archive, including split stints.
   p.career.history.pop();p.age++;
+  if(wasMine&&!row.retired){
+   const delta=p.grade-beforeGrade,lvlDelta=p.level-beforeLevel,breakout=row.tags.includes('大器晚成');
+   const isPersonal=personal(w,p),isFocus=p.focusTeam===w.me;
+   if(delta!==0||lvlDelta!==0||breakout||isPersonal||isFocus){
+    let bestDim=-1,bestShift=0;
+    if(beforeGrades&&Array.isArray(p.grades)){
+     for(let i=0;i<Math.min(beforeGrades.length,p.grades.length);i++){
+      const diff=p.grades[i]-beforeGrades[i];
+      if(Math.abs(diff)>Math.abs(bestShift)){bestShift=diff;bestDim=i}
+     }
+    }
+    const item={id:p.id,name:p.name,pos:p.pos,r:p.r,age:p.age,s:p.s,before:beforeGrade,after:p.grade,delta,beforeLv:beforeLevel,afterLv:p.level,lvlDelta,breakout,personal:isPersonal,focus:isFocus};
+    if(bestDim>=0&&Math.abs(bestShift)>=2){item.dim=bestDim;item.dimDelta=bestShift}
+    devRows.push(item)
+   }
+  }
   if(row.retired){
    if(p.t===w.me)note(w,p.name+' 宣布退休');
    p.s='X';p.t='RET';H.nominate(w,p);p.pay=0;p.years=0;p.r5=null;p.ext=null
   }
  }
+ w.devReport={year:y,team:w.me,rows:devRows};
  M.review(w,snapshot);
  for(const p of w.ps)if(p.minorDeal<=y){
   if(p.s==='M'&&!p.years&&!p.ext){p.t='FA';p.s='F';p.pay=0}
