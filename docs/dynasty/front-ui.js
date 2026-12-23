@@ -60,21 +60,43 @@ const Front = (() => {
           ),
       );
     }
+    const pre = w.year < 2012;
     if (p.s === 'F' && p.qo === w.year && p.former) {
-      h +=
-        p.former === w.me
-          ? tag('已拒絕本隊 QO · 轉隊獲首輪補償籤')
-          : '<span class="pill" style="background:rgba(196,65,45,.14);color:#9f2c1c;border-color:rgba(196,65,45,.32)">已拒絕 ' +
-            esc(code(p.former)) +
-            ' 合格報價 · 簽約將失第 ' +
-            N.qoForfeitRound(
-              w,
-              w.me,
-              w.ps.filter((q) => q.qo === w.year && q.t === w.me && q.former !== w.me && O.forty(q)).length,
-            ) +
-            ' 輪選秀權</span>';
+      if (p.former === w.me) {
+        h += tag(
+          pre
+            ? '已拒絕本隊仲裁（Type ' +
+                p.faType +
+                '）· 轉隊獲' +
+                (p.faType === 'A' ? '對方首／次輪＋首輪補償籤' : '首輪補償籤')
+            : '已拒絕本隊 QO · 轉隊獲首輪補償籤',
+        );
+      } else if (pre && p.faType === 'B') {
+        h += tag('已拒絕 ' + code(p.former) + ' 仲裁（Type B）· 簽約不扣選秀權');
+      } else {
+        const lost = N.qoForfeitRound(
+          w,
+          w.me,
+          w.ps.filter(
+            (q) => q.qo === w.year && q.t === w.me && q.former !== w.me && O.forty(q) && (!pre || q.faType === 'A'),
+          ).length,
+          null,
+          p.faType,
+        );
+        h +=
+          '<span class="pill" style="background:rgba(196,65,45,.14);color:#9f2c1c;border-color:rgba(196,65,45,.32)">已拒絕 ' +
+          esc(code(p.former)) +
+          (pre ? ' 仲裁（Type A）· 簽約將轉讓第 ' : ' 合格報價 · 簽約將失第 ') +
+          lost +
+          ' 輪選秀權</span>';
+      }
     }
-    if (N.qoEligible(w, p, w.me)) h += btn('f-qo-' + p.id, '提出合格報價 · ' + money(N.qoPrice(w)));
+    if (N.qoEligible(w, p, w.me) && p.qoOffered !== w.year) {
+      h += btn(
+        'f-qo-' + p.id,
+        (pre ? '提出仲裁報價（Type ' + p.faType + '） · ' : '提出合格報價 · ') + money(N.offerPrice(w, p)),
+      );
+    }
     return wrap(h);
   }
   function clauses(fa) {
@@ -157,14 +179,29 @@ const Front = (() => {
                 '／年）。';
       }
       if (fa && p.qo === w.year && p.former && p.former !== w.me) {
-        const already = w.ps.filter((q) => q.qo === w.year && q.t === w.me && q.former !== w.me && O.forty(q)).length;
-        const lostRound = N.qoForfeitRound(w, w.me, already);
-        detail =
-          '注意：此球員已拒絕 ' +
-          code(p.former) +
-          ' 的合格報價（QO），若成功簽下他，本隊將失去明年選秀第 ' +
-          lostRound +
-          ' 輪選秀權，原隊將獲得首輪補償籤。';
+        const pre = w.year < 2012;
+        if (pre && p.faType === 'B') {
+          detail =
+            '提示：此球員為 ' +
+            code(p.former) +
+            ' 的 Type B 自由球員，本隊簽下他不會失去選秀權（原隊將獲首輪補償籤）。';
+        } else {
+          const already = w.ps.filter(
+            (q) => q.qo === w.year && q.t === w.me && q.former !== w.me && O.forty(q) && (!pre || q.faType === 'A'),
+          ).length;
+          const lostRound = N.qoForfeitRound(w, w.me, already, null, p.faType);
+          detail = pre
+            ? '注意：此球員為 ' +
+              code(p.former) +
+              ' 的 Type A 自由球員，若成功簽下他，本隊將把明年選秀第 ' +
+              lostRound +
+              ' 輪選秀權轉讓給原隊，原隊另獲首輪補償籤。'
+            : '注意：此球員已拒絕 ' +
+              code(p.former) +
+              ' 的合格報價（QO），若成功簽下他，本隊將失去明年選秀第 ' +
+              lostRound +
+              ' 輪選秀權，原隊將獲得首輪補償籤。';
+        }
       }
       $('ask').innerHTML =
         '經紀人開價 <b>' +
@@ -214,7 +251,8 @@ const Front = (() => {
       teamPlayers = my();
     const marked = teamPlayers.filter((p) => p.listing || p.requested);
     const options = teamPlayers.filter((p) => p.optionDue);
-    const wants = w.ps.filter((p) => N.qoEligible(w, p, w.me));
+    const pre = w.year < 2012;
+    const wants = w.ps.filter((p) => N.qoEligible(w, p, w.me) && p.qoOffered !== w.year);
     const mood = teamPlayers
       .filter((p) => O.forty(p) || p.requested)
       .map((p) => ({ p, ...E.mood(w, p) }))
@@ -241,10 +279,19 @@ const Front = (() => {
           : '') +
         (wants.length
           ? card(
-              '合格報價 · ' + money(N.qoPrice(w)),
+              pre ? '薪資仲裁補償（Type A / Type B）' : '合格報價 · ' + money(N.qoPrice(w)),
               desc(
-                '點選球員提出一年合約（約滿或合約跳脫皆具資格；2017 年起每人限一次）。拒絕後若休季改簽他隊大聯盟合約，本隊獲得首輪補償籤，簽約隊則失去明年選秀權。',
-              ) + bar(people(wants.map((p) => p.id))),
+                pre
+                  ? '1995–2011 年依同守位前 20%（Type A）／前 40%（Type B）分級。點選球員提出一年仲裁報價：Type A 拒絕轉隊可拿對方首／次輪籤＋首輪補償籤；Type B 拒絕轉隊可獲首輪補償籤（對方不扣籤）。'
+                  : '點選球員提出一年合約（約滿或合約跳脫皆具資格；2017 年起每人限一次）。拒絕後若休季改簽他隊大聯盟合約，本隊獲得首輪補償籤，簽約隊則失去明年選秀權。',
+              ) +
+                bar(
+                  wants
+                    .map((p) =>
+                      btn('p' + p.id, p.name + (pre ? '（Type ' + p.faType + '）' : ''), 'person28'),
+                    )
+                    .join(' '),
+                ),
             )
           : '') +
         '<div class="flex"><h3>自由球員談判 · ' +

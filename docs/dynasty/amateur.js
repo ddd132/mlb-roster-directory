@@ -83,10 +83,18 @@ const Amateur=(()=>{
   return {now:limit(p.current+jitter(7)*.7),future:limit(p.potential+jitter(8)),spread}
  }
  function slots(a){
-  const list=[],skip=new Set((a.forfeits||[]).map(f=>f.team+':'+f.round));
-  for(const t of a.order)if(!skip.has(t+':1'))list.push({team:t,round:1,comp:false});
+  const list=[],adj=new Map((a.forfeits||[]).map(f=>[f.team+':'+f.round,f]));
+  const push=(t,r)=>{
+   const f=adj.get(t+':'+r);
+   if(f){
+    if(f.to)list.push({team:f.to,round:r,comp:false,from:t});
+    return
+   }
+   list.push({team:t,round:r,comp:false})
+  };
+  for(const t of a.order)push(t,1);
   for(const t of a.comp||[])list.push({team:t,round:1,comp:true});
-  for(let r=2;r<=a.rounds;r++)for(const t of a.order)if(!skip.has(t+':'+r))list.push({team:t,round:r,comp:false});
+  for(let r=2;r<=a.rounds;r++)for(const t of a.order)push(t,r);
   return list
  }
  function run(w,d,x,api){

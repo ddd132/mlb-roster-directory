@@ -230,17 +230,60 @@ function negotiations({
     }
   }
   const qoBlocked = (w, p) => w.year >= 2017 && !!p?.qoUsed;
-  function qoEligible(w, p, t = w.me) {
-    return (
-      w.phase === 'winter' &&
-      w.year >= 2012 &&
-      p?.s === 'F' &&
-      p.qoYear === w.year &&
-      p.former === t &&
-      !qoBlocked(w, p)
-    );
+  const posGroup = (p) => {
+    if (p.r === 'P' || p.pos === 'SP/DH') return p.career?.units?.[0]?.mu?.[4] >= 49 || p.pos === 'SP' ? 'SP' : 'RP';
+    if (['LF', 'CF', 'RF', 'OF'].includes(p.pos)) return 'OF';
+    return p.pos || 'DH';
+  };
+  function classifyFreeAgents(w, recent) {
+    if (w.year >= 2012) return;
+    const groups = {};
+    for (const p of w.ps) {
+      if (p.s === 'X') continue;
+      if (p.sv < 172 && !p.active && !p.last?.mlb) continue;
+      const g = posGroup(p);
+      const r = recent?.get?.(p.id);
+      const war = r ? (r.war?.[0] || 0) * 0.6 + (r.war?.[1] || 0) * 0.4 : 0;
+      const score = (p.grade || 40) + Math.max(-6, Math.min(24, war * 4.5));
+      (groups[g] ??= []).push({ p, score });
+    }
+    const tiers = new Map();
+    for (const list of Object.values(groups)) {
+      list.sort((a, b) => b.score - a.score || a.p.id - b.p.id);
+      const cutA = Math.max(1, Math.ceil(list.length * 0.2));
+      const cutB = Math.max(cutA + 1, Math.ceil(list.length * 0.4));
+      list.forEach(({ p }, i) => {
+        if (i < cutA) tiers.set(p.id, 'A');
+        else if (i < cutB) tiers.set(p.id, 'B');
+      });
+    }
+    for (const p of w.ps) {
+      delete p.faType;
+      if (p.qoEligibleYear === w.year || p.qoYear === w.year) {
+        const tier = tiers.get(p.id);
+        if (tier) p.faType = tier;
+        else {
+          delete p.qoYear;
+          delete p.qoEligibleYear;
+        }
+      }
+    }
   }
-  function qoForfeitRound(w, t, alreadyLost = 0, order) {
+  function qoEligible(w, p, t = w.me) {
+    if (w.phase !== 'winter' || p?.s !== 'F' || p.qoYear !== w.year || p.former !== t) return false;
+    if (w.year < 2012) return p.faType === 'A' || p.faType === 'B';
+    return !qoBlocked(w, p);
+  }
+  function arbOfferPrice(w, p) {
+    const prev = p.prevPay || p.pay || 0;
+    const mkt = market(p, w.year + 1);
+    return Math.max(min(w.year + 1), round(Math.max(prev * 0.8, mkt * 0.88)));
+  }
+  function offerPrice(w, p) {
+    return w.year < 2012 && p ? arbOfferPrice(w, p) : qoPrice(w);
+  }
+  function qoForfeitRound(w, t, alreadyLost = 0, order, faType) {
+    if (w.year < 2012 && faType === 'B') return 0;
     let list = order;
     if (!list?.length && typeof Season !== 'undefined' && w.season?.byTeam) {
       try {
@@ -248,12 +291,21 @@ function negotiations({
       } catch {}
     }
     const idx = list?.length ? list.indexOf(t) : -1;
-    const base = w.year < 2017 ? (idx >= 0 && idx < 10 ? 2 : 1) : 2;
+    const base =
+      w.year < 2012
+        ? idx >= 0 && idx < 15
+          ? 2
+          : 1
+        : w.year < 2017
+          ? idx >= 0 && idx < 10
+            ? 2
+            : 1
+          : 2;
     return Math.min(5, base + alreadyLost);
   }
   function aiQualifyingOffers(w) {
-    if (w.year < 2012) return;
-    const price = qoPrice(w);
+    const pre = w.year < 2012;
+    const baseQo = pre ? 0 : qoPrice(w);
     const candidates = w.ps.filter(
       (p) =>
         p.s === 'F' &&
@@ -261,15 +313,20 @@ function negotiations({
         p.former &&
         p.former !== w.me &&
         w.teams[p.former] &&
-        !qoBlocked(w, p),
+        (pre ? p.faType === 'A' || p.faType === 'B' : !qoBlocked(w, p)),
     );
     for (const p of candidates) {
       const t = p.former;
-      const worth = market(p, w.year + 1) >= price * 0.92 || (p.grade >= 56 && ask(p, w, 1, true) >= price * 0.95);
+      const price = pre ? arbOfferPrice(w, p) : baseQo;
+      const mkt = market(p, w.year + 1);
+      const worth = pre
+        ? mkt >= price * 0.85 && (p.faType === 'A' || p.grade >= 50)
+        : mkt >= price * 0.92 || (p.grade >= 56 && ask(p, w, 1, true) >= price * 0.95);
       if (!worth) continue;
       const b = terms(w, p, { years: 1, pay: price });
       if (!room(w, p, t, b, false)) continue;
-      p.qoUsed = true;
+      if (!pre) p.qoUsed = true;
+      p.qoOffered = w.year;
       if (ask(p, w, 1, true) <= price) {
         sign(w, p, t, b);
       } else {
@@ -294,15 +351,29 @@ function negotiations({
       return;
     }
     if (x.op === 'qo') {
-      check(qoEligible(w, p, w.me) && !e.bids.some((b) => b.id === p.id), '不符合合格報價資格');
-      const pay = qoPrice(w),
+      const pre = w.year < 2012;
+      check(
+        qoEligible(w, p, w.me) && p.qoOffered !== w.year && !e.bids.some((b) => b.id === p.id),
+        pre ? '不符合 Type A / B 仲裁補償資格' : '不符合合格報價資格',
+      );
+      const pay = offerPrice(w, p),
         b = terms(w, p, { years: 1, pay });
       room(w, p, w.me, b, true);
-      p.qoUsed = true;
+      if (!pre) p.qoUsed = true;
+      p.qoOffered = w.year;
       if (ask(p, w, 1, true) <= pay) sign(w, p, w.me, b);
       else {
         p.qo = w.year;
-        note(w, p.name + ' 拒絕合格報價，若休季轉隊將獲首輪補償選秀權');
+        note(
+          w,
+          pre
+            ? p.name +
+                ' 拒絕仲裁報價（Type ' +
+                p.faType +
+                '），若休季轉隊將獲' +
+                (p.faType === 'A' ? '對方首／次輪籤＋首輪補償籤' : '首輪補償籤')
+            : p.name + ' 拒絕合格報價，若休季轉隊將獲首輪補償選秀權',
+        );
       }
       return;
     }
@@ -334,12 +405,15 @@ function negotiations({
     delete p.optionDue;
     if (b.openMarket || p.sv >= 1032) {
       p.former = p.t;
+      p.prevPay = p.pay;
       p.t = 'FA';
       p.s = 'F';
       p.pay = 0;
       p.years = 0;
       p.arb = null;
-      if (p.qoEligibleYear === w.year && !qoBlocked(w, p)) p.qoYear = w.year;
+      if (p.qoEligibleYear === w.year && (w.year < 2012 ? p.faType === 'A' || p.faType === 'B' : !qoBlocked(w, p))) {
+        p.qoYear = w.year;
+      }
     }
   }
   function options(w, p) {
@@ -374,12 +448,32 @@ function negotiations({
     const lost = {};
     for (const p of w.ps) {
       if (p.qo === w.year && p.t !== p.former && w.teams[p.t] && forty(p) && w.teams[p.former]) {
+        const pre = w.year < 2012;
         e.picks.push(p.former);
-        const round = qoForfeitRound(w, p.t, lost[p.t] || 0, order);
-        lost[p.t] = (lost[p.t] || 0) + 1;
-        e.forfeits.push({ team: p.t, round });
-        if (p.former === w.me || p.t === w.me) {
-          note(w, p.former + ' 獲得 ' + p.name + ' 的首輪補償選秀權，' + p.t + ' 失去第 ' + round + ' 輪選秀權');
+        if (pre && p.faType === 'B') {
+          if (p.former === w.me || p.t === w.me) {
+            note(w, p.former + ' 獲得 ' + p.name + '（Type B）的首輪補償選秀權（' + p.t + ' 不扣選秀權）');
+          }
+        } else {
+          const round = qoForfeitRound(w, p.t, lost[p.t] || 0, order, p.faType);
+          lost[p.t] = (lost[p.t] || 0) + 1;
+          const entry = pre && p.faType === 'A' ? { team: p.t, round, to: p.former } : { team: p.t, round };
+          e.forfeits.push(entry);
+          if (p.former === w.me || p.t === w.me) {
+            note(
+              w,
+              entry.to
+                ? p.former +
+                    ' 獲得 ' +
+                    p.name +
+                    '（Type A）的首輪補償籤，並取得 ' +
+                    p.t +
+                    ' 第 ' +
+                    round +
+                    ' 輪選秀權'
+                : p.former + ' 獲得 ' + p.name + ' 的首輪補償選秀權，' + p.t + ' 失去第 ' + round + ' 輪選秀權',
+            );
+          }
         }
       }
       if (p.optionDue) {
@@ -389,6 +483,20 @@ function negotiations({
       if (p.terms && p.terms.start + p.terms.years <= w.year + 1) delete p.terms;
     }
   }
-  return { quote, kinds, request, decide, options, compensate, qoPrice, qoEligible, qoForfeitRound, aiQualifyingOffers, utility };
+  return {
+    quote,
+    kinds,
+    request,
+    decide,
+    options,
+    compensate,
+    qoPrice,
+    offerPrice,
+    qoEligible,
+    qoForfeitRound,
+    classifyFreeAgents,
+    aiQualifyingOffers,
+    utility,
+  };
 }
 if (typeof module === 'object') module.exports = negotiations;

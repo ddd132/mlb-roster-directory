@@ -103,8 +103,10 @@ function recruitPage(){
  const head='<div class="flex"><h2>'+w.year+'　選秀與簽約</h2><div class="actions recruitNav">'+tabs+'</div>'+btn('r-find','查球員去向','ghost')+'</div>';
  if(board8==='history')return head+records8();
  const myComp=(a.comp||[]).filter(t=>t===w.me).length;
- const myLost=(a.forfeits||[]).filter(f=>f.team===w.me).map(f=>'第 '+f.round+' 輪');
- const qoNote=!intl&&(myComp||myLost.length)?'本屆 QO 選秀調整：'+(myComp?'獲得 '+myComp+' 支首輪補償籤':'')+(myComp&&myLost.length?'；':'')+(myLost.length?'因簽下他隊 QO 球員失去 '+myLost.join('、'):'')+'。':'';
+ const myGain=(a.forfeits||[]).filter(f=>f.to===w.me).map(f=>'自 '+code(f.team)+' 轉入第 '+f.round+' 輪');
+ const myLost=(a.forfeits||[]).filter(f=>f.team===w.me).map(f=>(f.to?'轉讓給 '+code(f.to)+' ':'失去')+'第 '+f.round+' 輪');
+ const parts=[myComp?'獲得 '+myComp+' 支首輪補償籤':'',myGain.length?myGain.join('、'):'',myLost.length?myLost.join('、'):''].filter(Boolean);
+ const qoNote=!intl&&parts.length?'本屆自由球員補償調整：'+parts.join('；')+'。':'';
  const my=a.order.indexOf(w.me)+1,n=a.opened?a.picks.length+1:my;
  const title=done?'本屆已結束':ready?(intl?'開放報價':a.opened?'輪到你選人':'選秀日'):'開放前球探報告';
  const detail=intl?International.mode(w.year)+' · 單筆可用 '+money(International.remaining(w,w.me)):'每隊 '+a.rounds+' 輪　·　'+(done?'已選 '+a.picks.length+' 人':a.opened?pickLabel(n):'首輪第 '+my+' 順位');

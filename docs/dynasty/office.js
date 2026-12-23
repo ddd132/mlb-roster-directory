@@ -717,7 +717,7 @@ function winter(w,data){
    return [role,total]
   })):null;
   const row=D.advance(p.career,data.model,{byRole,recent:recent.get(p.id),service:p.sv,guaranteed:p.years>1||!!p.ext,gmLevel:l,minor:minor?{...minor,role:p.r,ch:0,errors:0}:null,gmShare:l===7?p.active/len:p.entry?.year===y?Math.max(.05,1-p.entry.day/len):1,...staff,mlb:l===7?(mlb||{role:p.r,n:0,k:0,bb:0,hr:0,h:0,sb:0,cs:0,ch:0,errors:0}):null,missed:w.season.injuries[p.id]||0});
-  const qoReady=!row.retired&&w.year>=2012&&w.teams[p.t]&&p.sv>=1032&&!p.ext&&!(w.year>=2017&&p.qoUsed)&&
+  const qoReady=!row.retired&&w.teams[p.t]&&p.sv>=1032&&!p.ext&&!(w.year>=2017&&p.qoUsed)&&
    (!p.joined||p.joined.year<w.year||p.joined.day===0)&&Object.keys(p.orgDays||{}).every(t=>t===p.t);
   if(qoReady)p.qoEligibleYear=w.year;
   if(!row.retired)N.options(w,p);
@@ -761,11 +761,12 @@ function winter(w,data){
  sup.slice(0,R(sup.length*rules(y).super)).forEach(p=>p.super=true);
  const t=expenses;w.history.push({year:y,spend:t.pay+t.dev+t.fees,club:w.me,budget:t.budget});
  for(const p of w.ps)if(w.teams[p.t]&&p.years===1&&p.sv>=1032&&!p.r5&&!p.ext){
-  p.former=p.t;delete p.terms;
+  p.former=p.t;p.prevPay=p.pay;delete p.terms;
   if(p.t===w.me)note(w,p.name+' 合約期滿，進入自由市場');
   p.t='FA';p.s='F';p.pay=0;p.years=0;p.arb=null;
  }
- if(w.year>=2012)N.aiQualifyingOffers(w);
+ if(w.year<2012)N.classifyFreeAgents(w,recent);
+ N.aiQualifyingOffers(w);
  for(const p of watched)if(p.s==='F'){if(ownRecruit(w,p))p.entry.marketYear=y;if(personalTrade(w,p))p.tradedPick.marketYear=y}
  internationalFA(w,data.model);
  note(w,'球季結束。請處理薪資仲裁、續約及 Rule 5 保護。')
@@ -858,7 +859,7 @@ function newYear(w,data){
  }
  for(const p of w.ps){
   if(p.s==='X')continue;
-  p.active=p.md=p.times=p.recall=0;p.used=false;delete p.qoEligibleYear;
+  p.active=p.md=p.times=p.recall=0;p.used=false;delete p.qoEligibleYear;delete p.faType;delete p.prevPay;delete p.qoOffered;
   if(!w.teams[p.t])continue;
   const pay=nextPay(p,w);
   p.years=p.ext?p.ext.years:p.years>1?p.years-1:pay>0?1:0;p.pay=pay;

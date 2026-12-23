@@ -138,3 +138,71 @@ const commit = (w, op, x = {}) => O.commit(w, d, { op, ...x });
  assert.equal(slots2015.length, order.length * 5 + 2 - 2, 'Total slots = base + comp - forfeits');
  console.log('PASS 4: Draft slots place all comp picks in 1st-round comp round and skip forfeited picks accurately');
 }
+
+// 5. 1995-2011 Type A / Type B positional classification and arbitration offers
+{
+ const w = structuredClone(base);
+ w.phase = 'winter';
+ w.year = w.season.year = w.recruit.year = 2005;
+ const sss = w.ps.filter(p => p.s === 'A' && p.pos === 'SS');
+ assert(sss.length >= 10, 'Need enough SS players to classify top 20% and 40%');
+ sss.forEach((p, i) => { p.sv = 1200; p.grade = 75 - i * 2; p.active = 150; });
+ const elite = sss[0];
+ const mid = sss[Math.ceil(sss.length * 0.25)];
+ const low = sss[sss.length - 1];
+ for (const p of [elite, mid, low]) {
+  p.qoYear = 2005; p.qoEligibleYear = 2005; p.former = w.me; p.prevPay = 2000000; p.t = 'FA'; p.s = 'F';
+ }
+ O.N.classifyFreeAgents(w);
+ assert.equal(elite.faType, 'A', 'Top 20% SS should be classified Type A');
+ assert.equal(mid.faType, 'B', '21%-40% SS should be classified Type B');
+ assert.equal(low.faType, undefined, 'Bottom 60% SS should not receive Type A/B status');
+ assert.equal(O.N.qoEligible(w, elite, w.me), true);
+ assert.equal(O.N.qoEligible(w, mid, w.me), true);
+ assert.equal(O.N.qoEligible(w, low, w.me), false);
+
+ w.teams[w.me].budget = 2e8;
+ const offered = commit(w, 'qo', { id: elite.id });
+ assert.equal(O.by(offered, elite.id).qo, 2005, 'Star Type A player should reject 1-year arbitration offer');
+ assert.equal(O.by(offered, elite.id).qoOffered, 2005);
+ console.log('PASS 5: 1995-2011 Type A/B classification and arbitration offers work accurately');
+}
+
+// 6. Type A transfers signing club's Round 1 (or Round 2 if top-15 protected) + 1st-round comp; Type B gives 1st-round comp with ZERO signing loss
+{
+ const w = structuredClone(base);
+ w.phase = 'winter';
+ w.year = w.season.year = w.recruit.year = 2008;
+ const order = Object.keys(w.teams);
+ const top15Club = order[5];     // 6th overall (protected in top-15 -> gives Round 2)
+ const contender = order[22];    // 23rd overall (unprotected -> gives Round 1)
+ const formerA1 = order[10];
+ const formerA2 = order[11];
+ const formerB = order[12];
+
+ const fas = w.ps.filter(p => p.s === 'F').slice(0, 3);
+ Object.assign(fas[0], { qo: 2008, faType: 'A', former: formerA1, t: contender, s: 'R' });
+ Object.assign(fas[1], { qo: 2008, faType: 'A', former: formerA2, t: top15Club, s: 'R' });
+ Object.assign(fas[2], { qo: 2008, faType: 'B', former: formerB, t: contender, s: 'R' });
+
+ O.N.compensate(w, order);
+ assert.deepEqual(w.exchange.picks, [formerA1, formerA2, formerB], 'All three former teams get 1st-round comp picks');
+ assert.deepEqual(w.exchange.forfeits, [
+  { team: contender, round: 1, to: formerA1 },
+  { team: top15Club, round: 2, to: formerA2 }
+ ], 'Type A transfers signing team pick (with top-15 protection); Type B forfeits nothing');
+
+ const slots = Amateur.slots({ order, rounds: 3, comp: w.exchange.picks, forfeits: w.exchange.forfeits });
+ const r1 = slots.filter(s => s.round === 1 && !s.comp);
+ const comp = slots.filter(s => s.comp);
+ const r2 = slots.filter(s => s.round === 2);
+
+ assert.equal(r1.length, order.length, 'Type A transfer keeps Round 1 size intact while transferring slot');
+ assert.equal(r1[22].team, formerA1, 'Contender Round 1 slot transferred directly to formerA1');
+ assert.equal(r1[22].from, contender);
+ assert.equal(r2[5].team, formerA2, 'Protected top-15 club Round 2 slot transferred directly to formerA2');
+ assert.equal(r2[5].from, top15Club);
+ assert.deepEqual(comp.map(s => s.team), [formerA1, formerA2, formerB], 'All comp picks sit in 1st-round comp round');
+ assert.equal(r2.filter(s => s.team === contender).length, 1, 'Signing Type B player did not cost contender any pick');
+ console.log('PASS 6: Type A transfers Round 1/2 pick + 1st-round comp; Type B gives 1st-round comp with zero signing penalty');
+}
