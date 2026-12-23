@@ -86,7 +86,7 @@ function draw(){
   if(departures.length)$('guide').textContent+=' 本季合約期滿進入自由市場的球員有 '+departures.join('、')+'。';
  }
  if(w.phase==='season'&&['A','R','M'].includes(tab)){
-  $('guide').innerHTML+='<div class="actions rosterTools">'+btn('fill','預覽新秀補位','go')+'<small>推進日曆時自動補人 · 隊內排名與農場層級各占 50%</small></div>'
+  $('guide').innerHTML+='<div class="actions rosterTools">'+btn('fill','手動補滿名單','go')+'<small>自動補位優先：重點培養 ＞ 親選球員 ＞ 球探總評與 40 人預備；推進時不自動塞滿 40 人空位</small></div>'
  }
  if(tab==='W'&&w.phase==='season'){
   const pending=my().filter(p=>p.s==='D').length;

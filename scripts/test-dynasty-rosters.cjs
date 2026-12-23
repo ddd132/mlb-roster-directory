@@ -8,12 +8,10 @@ global.Season=require(root+'season.js');
 const w=O.start(d),club=O.club(w),mine=s=>club.filter(p=>p.s===s);
 const commit=(base,op,x={})=>O.commit(base,d,{op,...x});
 const reserve=mine('R')[0],active=mine('A').find(p=>!O.canDown(w,p)),out={op:'down',id:active.id};
-const ranked=O.boardRows(w,club);
-const scores=ranked.map(({p},i)=>({p,score:(ranked.length-1-i)*5+(O.farmLevel(p)-1)*(ranked.length-1)})).sort((a,b)=>b.score-a.score);
-const expected=scores.filter(({p})=>p.s==='M'&&!O.canDown(w,p)).map(({p})=>p);
+const expected=O.priority(w,club).filter(p=>p.s==='M'&&!O.canDown(w,p));
 let count=0;
 function test(label,f){f();console.log('PASS',++count,label)}
-test('1995 開局與 40 人自家新秀順位',()=>{
+test('1995 開局與 40 人自家順位',()=>{
  assert.equal(w.ps.length,5694);
  assert.equal(O.info(w).n40,38);
  const a=commit(w,'fill');
@@ -59,9 +57,7 @@ test('一軍補位跨 40 人內外比較，遵守召回與投手上限',()=>{
  const players=O.club(a),bats=players.filter(p=>p.s==='A'&&p.r==='B'&&p.pos!=='C');
  for(const p of bats.slice(0,3)){p.s='R';p.recall=10}
  assert.equal(O.info(a).pitch,13);
- const ranked=O.boardRows(a,players);
- const top=ranked.map(({p},i)=>({p,score:(ranked.length-1-i)*5+(O.farmLevel(p)-1)*(ranked.length-1)}))
-  .filter(({p})=>p.r==='B'&&['M','R'].includes(p.s)&&!p.recall).sort((x,y)=>y.score-x.score)[0].p;
+ const top=O.priority(a,players).find(p=>p.r==='B'&&['M','R'].includes(p.s)&&!p.recall);
  const b=commit(a,'fill');
  assert.equal(O.info(b).pitch,13);assert.equal(O.info(b).n,26);assert.equal(O.by(b,top.id).s,'A');
  assert.ok(O.spaceOptions(b,O.club(b).find(p=>p.s==='R'&&p.r==='P'),'up').options.every(o=>o.q.r==='P'));
@@ -70,7 +66,7 @@ test('一軍補位跨 40 人內外比較，遵守召回與投手上限',()=>{
 test('傷兵補位優先同角色，保留 60 天 IL 空間，未簽 FA',()=>{
  const a=structuredClone(w),q=mine('A').find(p=>p.r==='P');
  a.season.usage[q.id]={until:60,ilType:60};O.health(a);O.validate(a);
- assert.equal(O.info(a).n,28);assert.equal(O.info(a).pitch,13);assert.equal(O.info(a).n40,39);
+ assert.equal(O.info(a).n,28);assert.equal(O.info(a).pitch,13);assert.equal(O.info(a).n40,37);
  assert.equal(O.by(a,q.id).s,'I');assert.equal(a.ps.filter(p=>p.s==='F').length,w.ps.filter(p=>p.s==='F').length)
 });
 test('預算不足不強行填滿 40 人，預留撤回 DFA 空間',()=>{
@@ -79,16 +75,16 @@ test('預算不足不強行填滿 40 人，預留撤回 DFA 空間',()=>{
  const b=commit(w,'dfa',{id:reserve.id,consent:true});
  assert.equal(O.info(commit(b,'fill')).n40,39)
 });
-test('實跑七天，既有縮編不反彈，存檔可讀回',()=>{
+test('實跑七天，既有縮編不反彈且不自動塞滿 40 人，存檔可讀回',()=>{
  const a=commit(w,'trim'),b=commit(a,'clock',{days:7});
  assert.equal(b.day,7);assert.ok(b.season.results.length>0);assert.equal(O.info(b).n,25);
- assert.equal(O.info(b).n40,40);O.validate(O.migrate(JSON.parse(JSON.stringify(b))));
+ assert.equal(O.info(b).n40,38);O.validate(O.migrate(JSON.parse(JSON.stringify(b))));
  console.log('Games:',b.season.results.length)
 });
-test('交易後由榜上新秀補進一軍，合約與預覽相符',()=>{
+test('交易後依優先順序補進一軍，合約與預覽相符',()=>{
  const give=mine('A').sort((a,b)=>b.grade-a.grade)[0],get=w.ps.find(p=>p.t==='NYA'&&p.s==='M'&&p.grade<40);
  const z=O.deal(w,[give.id],[get.id]);
- assert.ok(z.yes);assert.equal(z.mine.up[0].s,'M');
+ assert.ok(z.yes);assert.ok(['R','M'].includes(z.mine.up[0].s));
  const b=commit(w,'trade',{give:[give.id],get:[get.id]});
  assert.equal(O.by(b,z.mine.up[0].id).s,'A');assert.equal(O.info(b).free,z.mine.free);
  assert.equal(O.info(b).n40,z.mine.n40);assert.equal(O.future(b).free,z.mine.later)
