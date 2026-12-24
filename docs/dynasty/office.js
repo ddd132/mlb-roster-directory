@@ -1092,14 +1092,22 @@ function validate(w){
   check(Number.isFinite(p.pay)&&p.pay>=0&&p.opts>=0&&p.sv>=0&&Number.isFinite(p.grade),'球員狀態異常');
   if(p.r5)check(w.phase==='winter'||w.day===0||['A','I','D','W'].includes(p.s),'Rule 5 限制違反')
  }
- for(const t in w.teams)check(info(w,t).n40<=40,'40 人名單超限')
+ const byTeam=clubs(w);
+ for(const t in w.teams)check(info(w,t,byTeam.get(t)).n40<=40,'40 人名單超限')
  return true
 }
 function copyWorld(world){
- const {archive,...live}=world;const copied=typeof structuredClone==='function'?structuredClone(live):JSON.parse(JSON.stringify(live));if(archive)copied.archive={...archive};return copied
+ const {archive,ps,...rest}=world;
+ const livePs=[],retiredPs=[];
+ if(Array.isArray(ps))for(const p of ps)(p.s==='X'&&p.t==='RET'?retiredPs:livePs).push(p);
+ const payload=Array.isArray(ps)?{...rest,ps:livePs}:rest;
+ const copied=typeof structuredClone==='function'?structuredClone(payload):JSON.parse(JSON.stringify(payload));
+ if(retiredPs.length)copied.ps.push(...retiredPs);
+ if(archive)copied.archive={...archive};
+ return copied
 }
-function commit(w,d,x){
- const next=copyWorld(w);E.init(next);doAction(next,d,x);E.prune(next);E.track(next);
+function commit(w,d,x,opts){
+ const next=opts?.inPlace?w:copyWorld(w);E.init(next);doAction(next,d,x);E.prune(next);E.track(next);
  for(const p of next.ps)if(p.focusTeam&&(p.focusTeam!==next.me||p.t!==next.me||!['A','R','M','I'].includes(p.s)))delete p.focusTeam;
  Season.syncFields(next);H.init(next);validate(next);return next
 }
@@ -1135,6 +1143,6 @@ function migrate(raw,detached=false,model){
  }
  E.init(w);E.prune(w);Season.syncFields(w);H.init(w);H.history(w);validate(w);return w
 }
-return {M,E,N,contract,pendingFA,personal,personalRecruit,personalTrade,activeTradeRecord,ownRecruit,retention,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,onRoster,canExtend,eligible,rule5Years,boardRows,priority,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min,archiveYear:H.archiveYear,clubs}
+return {M,E,N,contract,pendingFA,personal,personalRecruit,personalTrade,activeTradeRecord,ownRecruit,retention,health,migrate,start,rules,info,club,by,decision,nextPay,future,service,live,forty,onRoster,canExtend,eligible,rule5Years,boardRows,priority,farmLevel,spaceOptions,market,ask,canDown,value,tradeGrade,deal,validate,commit,date,status,codes,arbitration,min,archiveYear:H.archiveYear,clearArchiveCache:H.clearArchiveCache,clubs}
 })();
 if(typeof module==='object')module.exports=Office;

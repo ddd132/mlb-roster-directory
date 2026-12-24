@@ -62,6 +62,8 @@ async function simulate(action){
   try{
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
     const y=w.year;
+    if(typeof TeamHall!=='undefined'&&TeamHall.clearArchiveCache)TeamHall.clearArchiveCache();
+    if(d?.classes)for(const k of Object.keys(d.classes))if(+k<y-2)delete d.classes[k];
     if(action.op==='next'&&y>=1995&&y<=2026&&!d.intake[y]){
       const block=1995+Math.floor((y-1995)/4)*4;
       const data=await dataFile('intake-'+block);
@@ -71,32 +73,46 @@ async function simulate(action){
       d.intake=data
     }
     const result=await calculate(action);
-    if(action.manual&&result.season.post?.live){candidate=result;working=false;cmd('yes')}
+    if(action.manual&&result?.season?.post?.live){candidate=result;working=false;cmd('yes')}
     else preview(action,result)
   }catch(err){problem(err)}
   finally{
     $('busy').hidden=true;
     document.querySelector('header').inert=false;
     $('game').inert=false;
-    working=false
+    working=false;
   }
 }
 startLeague();
 
 async function calculate(action){
  if(!['clock','playoffs'].includes(action.op)||typeof Worker==='undefined'||!globalThis.structuredClone)return O.commit(w,d,action);
- const end=Math.min(w.day+(action.days||0),O.rules(w.year).len);
+ const len=O.rules(w.year).len;
+ const end=Math.min(w.day+(action.days||0),len);
+ const activePs=[],retiredPs=[];
+ for(const p of w.ps)(p.s==='X'&&p.t==='RET'&&!Amateur.pros?.[p.id]?retiredPs:activePs).push(p);
+ const needArchive=action.op==='playoffs'||w.day+(action.days||0)>=len;
+ const slimArchive={};
+ if(needArchive&&w.archive){
+  for(const yr of [w.year-1,w.year-2])if(w.archive[yr]!=null)slimArchive[yr]=w.archive[yr];
+ }
+ const slimWorld={...w,ps:activePs,archive:slimArchive};
  let worker;
  try{
-  worker=new Worker('./simulate.js?v=54-perf');
-  return await new Promise((resolve,reject)=>{
+  worker=new Worker('./simulate.js?v=55-oom-fix');
+  const next=await new Promise((resolve,reject)=>{
    worker.onerror=e=>{e.preventDefault();resolve(null)};
    worker.onmessage=({data})=>{
     if(data.failed)return reject(Error(data.failed));
     if(data.day!=null){$('busy-label').textContent='模擬賽事中　'+data.day+' / '+end+' 天';return}
     resolve(data.world)
    };
-   worker.postMessage({world:w,model:d.model,action})
-  })
+   worker.postMessage({world:slimWorld,model:d.model,action})
+  });
+  if(next){
+   next.archive=w.archive?{...w.archive}:{};
+   if(retiredPs.length)next.ps.push(...retiredPs);
+  }
+  return next
  }finally{worker?.terminate()}
 }

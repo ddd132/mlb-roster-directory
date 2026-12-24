@@ -285,7 +285,6 @@ function exchange({ club, by, check, M, info, tradeGrade, deal, note, date, rule
   function track(w, paid = false) {
     const e = init(w);
     if (!e.trades.length) return;
-    const map = new Map(w.ps.map((p) => [p.id, p]));
     for (const x of e.trades)
       for (const [t, set] of [
         [x.a, x.left],
@@ -293,7 +292,7 @@ function exchange({ club, by, check, M, info, tradeGrade, deal, note, date, rule
       ])
         for (const r of set) {
           if (r.end != null) continue;
-          const p = map.get(r.id);
+          const p = by(w, r.id);
           if (p?.t !== t) {
             r.end = w.year;
             r.final = JSON.parse(JSON.stringify(w.season.byTeam[t]?.stats[r.id] || null));
@@ -303,8 +302,14 @@ function exchange({ club, by, check, M, info, tradeGrade, deal, note, date, rule
   function tick(w) {
     track(w, true);
     if (w.day % 30 === 0) {
+      const byTeam = new Map();
+      for (const t in w.teams) byTeam.set(t, []);
+      for (const p of w.ps) {
+        const g = byTeam.get(p.t);
+        if (g) g.push(p);
+      }
       for (const t in w.teams) {
-        const team = club(w, t);
+        const team = byTeam.get(t);
         w.teams[t].leadership = Math.round(
           team.filter((p) => p.s === 'A').reduce((s, p) => s + traits(w, p).leader - 50, 0) / 55,
         );

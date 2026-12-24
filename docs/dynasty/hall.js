@@ -40,19 +40,28 @@ const TeamHall = (() => {
     }
   }
   const archiveCache = new Map();
+  const ARCHIVE_CACHE_MAX = 4;
   const archivedObjects = new WeakSet();
   const archiveWarCache = new WeakMap();
+  function clearArchiveCache() {
+    archiveCache.clear();
+  }
   function archiveYear(w, y) {
     const raw = w?.archive?.[y];
     if (!raw) return null;
     if (typeof raw !== 'string') return raw;
     const key = String(y),
       hit = archiveCache.get(key);
-    if (hit && hit.raw === raw) return hit.data;
+    if (hit && hit.raw === raw) {
+      archiveCache.delete(key);
+      archiveCache.set(key, hit);
+      return hit.data;
+    }
     const data = JSON.parse(raw);
     archivedObjects.add(data);
+    archiveCache.delete(key);
     archiveCache.set(key, { raw, data });
-    if (archiveCache.size > 120) archiveCache.delete(archiveCache.keys().next().value);
+    while (archiveCache.size > ARCHIVE_CACHE_MAX) archiveCache.delete(archiveCache.keys().next().value);
     return data;
   }
   function buildWarFor(s) {
@@ -306,6 +315,6 @@ const TeamHall = (() => {
     }
     b.hofPending = b.hofPending.filter((id) => !x.auto && !hall.some((m) => m.playerId === id));
   }
-  return { labels, init, history, finish, profile, nominate, apply, score, warFor, archiveYear };
+  return { labels, init, history, finish, profile, nominate, apply, score, warFor, archiveYear, clearArchiveCache };
 })();
 if (typeof module === 'object') module.exports = TeamHall;

@@ -128,7 +128,8 @@ const DynastyStore = (() => {
       const raw = new TextEncoder().encode(JSON.stringify(value));
       const bytes = gzip ? new Uint8Array(await transform(raw, new CompressionStream('gzip'))) : raw;
       sizes.push(bytes.length);
-      for (let i = 0; i < bytes.length; i += 524288) parts.push(bytes.slice(i, i + 524288));
+      if (bytes.length <= 524288) parts.push(bytes);
+      else for (let i = 0; i < bytes.length; i += 524288) parts.push(bytes.slice(i, i + 524288));
       if (performance.now() - last > 35) {
         await yieldTask();
         last = performance.now();
