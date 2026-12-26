@@ -1206,6 +1206,8 @@ const Interactive = (() => {
               '</b></div></div>',
           )
           .join('');
+        const sPlusKey = role === 'P' ? 'ERA+' : 'OPS+';
+        const sPlusVal = metrics.season.rates[sPlusKey];
         bodyHtml =
           '<div class="radarMeta"><span><b>' +
           w.year +
@@ -1213,7 +1215,9 @@ const Interactive = (() => {
           metrics.season.raw.G +
           ' 場 · ' +
           (role === 'P' ? metrics.season.rates.IP + ' 局' : metrics.season.raw.PA + ' 打席') +
-          '</span><span>當季 WAR <b>' +
+          '</span><span>' +
+          (sPlusVal != null ? sPlusKey + ' <b>' + metric6(sPlusKey, sPlusVal) + '</b> · ' : '') +
+          '當季 WAR <b>' +
           metric6('WAR', metrics.season.war) +
           '</b></span></div>' +
           '<div class="scoutVisual"><div class="scoutRadarWrap">' +
@@ -1256,6 +1260,8 @@ const Interactive = (() => {
               '</b></div></div>',
           )
           .join('');
+        const cPlusKey = role === 'P' ? 'ERA+' : 'OPS+';
+        const cPlusVal = metrics.career.rates[cPlusKey];
         bodyHtml =
           '<div class="radarMeta"><span><b>MLB 生涯累積</b> · ' +
           metrics.career.seasons +
@@ -1263,7 +1269,9 @@ const Interactive = (() => {
           metrics.career.raw.G +
           ' 場（' +
           esc(metrics.career.teams.join(' / ')) +
-          '）</span><span>生涯 WAR <b>' +
+          '）</span><span>' +
+          (cPlusVal != null ? cPlusKey + ' <b>' + metric6(cPlusKey, cPlusVal) + '</b> · ' : '') +
+          '生涯 WAR <b>' +
           metric6('WAR', metrics.career.war) +
           '</b></span></div>' +
           '<div class="scoutVisual"><div class="scoutRadarWrap">' +
